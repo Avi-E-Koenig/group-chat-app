@@ -1,0 +1,313 @@
+{
+  "$schema": "./guest-script.schema.json",
+  "about": "A scripted timeline for guest mode. Each event fires \"at\" seconds after the guest arrives, through the same code path as real-time events. Message times are the moment they play. See data/README.md.",
+  "startClubId": "club_run",
+  "startChannelId": "ch_run_thursday_run",
+  "events": [
+    {
+      "at": 3,
+      "type": "presence",
+      "userId": "u_nell",
+      "presence": "online"
+    },
+    {
+      "at": 4,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_gareth",
+      "seconds": 5
+    },
+    {
+      "at": 9,
+      "type": "message",
+      "message": {
+        "id": "gs_01",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_gareth",
+        "body": "Head torch charged. See you at the bridge."
+      }
+    },
+    {
+      "at": 13,
+      "type": "reaction",
+      "messageId": "m_0033",
+      "emoji": "🔥",
+      "userId": "u_nell"
+    },
+    {
+      "at": 16,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "parentId": "m_0025",
+      "userId": "u_callum",
+      "seconds": 3
+    },
+    {
+      "at": 19,
+      "type": "message",
+      "message": {
+        "id": "gs_02",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_callum",
+        "parentId": "m_0025",
+        "body": "Bought a head torch on the way home. Ready."
+      }
+    },
+    {
+      "at": 24,
+      "type": "rsvp",
+      "meetupId": "mu_run_thursday_run",
+      "userId": "u_nell",
+      "going": true
+    },
+    {
+      "at": 27,
+      "type": "message",
+      "message": {
+        "id": "gs_03",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_nell",
+        "body": "Count me in. First one back since my knee, so I'll be at the back of the 6:30s."
+      }
+    },
+    {
+      "at": 30,
+      "type": "presence",
+      "userId": "u_becky",
+      "presence": "online"
+    },
+    {
+      "at": 31,
+      "type": "reaction",
+      "messageId": "gs_03",
+      "emoji": "🙌",
+      "userId": "u_fran"
+    },
+    {
+      "at": 33,
+      "type": "reaction",
+      "messageId": "gs_03",
+      "emoji": "💪",
+      "userId": "u_becky"
+    },
+    {
+      "at": 38,
+      "type": "message",
+      "message": {
+        "id": "gs_04",
+        "channelId": "ch_run_race_day",
+        "authorId": "u_dele",
+        "body": "Pens confirmed: wave B gathers by the blue flags."
+      }
+    },
+    {
+      "at": 44,
+      "type": "presence",
+      "userId": "u_mei",
+      "presence": "online"
+    },
+    {
+      "at": 46,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_mei",
+      "seconds": 5
+    },
+    {
+      "at": 51,
+      "type": "message",
+      "message": {
+        "id": "gs_05",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_mei",
+        "body": "Laces double knotted. On my way.",
+        "attachments": [
+          {
+            "type": "image",
+            "url": "https://images.unsplash.com/photo-1679769177248-727f4d1047a5?w=1200&h=800&fit=crop&q=75&auto=format",
+            "width": 1200,
+            "height": 800,
+            "alt": "A runner crouched to tie her shoe on a lit road at night"
+          }
+        ]
+      }
+    },
+    {
+      "at": 62,
+      "type": "message",
+      "message": {
+        "id": "gs_06",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_hattie",
+        "body": "<@agent_pacer> who has the bibs tonight?"
+      }
+    },
+    {
+      "at": 63,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "agent_pacer",
+      "seconds": 3
+    },
+    {
+      "at": 66,
+      "type": "agentReply",
+      "message": {
+        "id": "gs_07",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "agent_pacer",
+        "body": ""
+      },
+      "chunks": [
+        "Dele has them",
+        " in his boot.",
+        " He said there are",
+        " only nine,",
+        " so group leaders",
+        " and first-timers first.",
+        " Worth asking him",
+        " to keep one back."
+      ],
+      "chunkMs": 280
+    },
+    {
+      "at": 74,
+      "type": "reaction",
+      "messageId": "gs_06",
+      "emoji": "👍",
+      "userId": "u_dele"
+    },
+    {
+      "at": 76,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_dele",
+      "seconds": 4
+    },
+    {
+      "at": 80,
+      "type": "message",
+      "message": {
+        "id": "gs_08",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_dele",
+        "body": "Bibs are in the boot. Leaders, grab yours first, and I'll keep one back for Hattie."
+      }
+    },
+    {
+      "at": 82,
+      "type": "presence",
+      "userId": "u_jordan",
+      "presence": "online"
+    },
+    {
+      "at": 86,
+      "type": "message",
+      "message": {
+        "id": "gs_09",
+        "channelId": "ch_gaming_squad_night",
+        "authorId": "u_jordan",
+        "body": "Router's free tonight. Anyone for a warm-up?"
+      }
+    },
+    {
+      "at": 104,
+      "type": "message",
+      "message": {
+        "id": "gs_10",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_gareth",
+        "body": "Forecast says drizzle later. The forecast is always wrong."
+      }
+    },
+    {
+      "at": 106,
+      "type": "presence",
+      "userId": "u_sanjay",
+      "presence": "online"
+    },
+    {
+      "at": 108,
+      "type": "reaction",
+      "messageId": "gs_10",
+      "emoji": "😂",
+      "userId": "u_sanjay"
+    },
+    {
+      "at": 120,
+      "type": "presence",
+      "userId": "u_tomasz",
+      "presence": "online"
+    },
+    {
+      "at": 122,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_tomasz",
+      "seconds": 6
+    },
+    {
+      "at": 128,
+      "type": "message",
+      "message": {
+        "id": "gs_11",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_tomasz",
+        "body": "Leaving now. Save me a spot at the back of the 6:00s."
+      }
+    },
+    {
+      "at": 135,
+      "type": "presence",
+      "userId": "u_ines",
+      "presence": "away"
+    },
+    {
+      "at": 140,
+      "type": "presence",
+      "userId": "u_yusuf",
+      "presence": "online"
+    },
+    {
+      "at": 148,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_yusuf",
+      "seconds": 5
+    },
+    {
+      "at": 150,
+      "type": "typing",
+      "channelId": "ch_run_thursday_run",
+      "userId": "u_fran",
+      "seconds": 5
+    },
+    {
+      "at": 153,
+      "type": "message",
+      "message": {
+        "id": "gs_12",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_yusuf",
+        "body": "Bringing my brother tonight. His first run with us, so be nice."
+      }
+    },
+    {
+      "at": 155,
+      "type": "message",
+      "message": {
+        "id": "gs_13",
+        "channelId": "ch_run_thursday_run",
+        "authorId": "u_fran",
+        "body": "See you all soon. The bridge, not the car park!"
+      }
+    },
+    {
+      "at": 158,
+      "type": "reaction",
+      "messageId": "gs_13",
+      "emoji": "👍",
+      "userId": "u_dele"
+    }
+  ]
+}

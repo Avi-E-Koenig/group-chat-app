@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Usuals guest script",
+  "description": "The shape of guest-script.json. data/README.md explains how to play it.",
+  "type": "object",
+  "required": [
+    "about",
+    "startClubId",
+    "startChannelId",
+    "events"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "about": {
+      "type": "string"
+    },
+    "startClubId": {
+      "$ref": "#/$defs/id"
+    },
+    "startChannelId": {
+      "$ref": "#/$defs/id"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scriptEvent"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque, and matches the ids in sample-clubs.json."
+    },
+    "at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Seconds after the guest arrives."
+    },
+    "scriptEvent": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/scriptPresence"
+        },
+        {
+          "$ref": "#/$defs/scriptTyping"
+        },
+        {
+          "$ref": "#/$defs/scriptMessage"
+        },
+        {
+          "$ref": "#/$defs/scriptReaction"
+        },
+        {
+          "$ref": "#/$defs/scriptRsvp"
+        },
+        {
+          "$ref": "#/$defs/scriptAgentReply"
+        }
+      ]
+    },
+    "scriptPresence": {
+      "type": "object",
+      "required": [
+        "at",
+        "type",
+        "userId",
+        "presence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "presence"
+        },
+        "userId": {
+          "$ref": "#/$defs/id"
+        },
+        "presence": {
+          "enum": [
+            "online",
+            "away",
+            "offline"
+          ]
+        }
+      }
+    },
+    "scriptTyping": {
+      "type": "object",
+      "required": [
+        "at",
+        "type",
+        "channelId",
+        "userId",
+        "seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "typing"
+        },
+        "channelId": {
+          "$ref": "#/$defs/id"
+        },
+        "parentId": {
+          "$ref": "#/$defs/id",
+          "description": "Set when they're typing in a thread."
+        },
+        "userId": {
+          "$ref": "#/$defs/id"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long they type. Stop early if they send."
+        }
+      }
+    },
+    "scriptMessage": {
+      "type": "object",
+      "required": [
+        "at",
+        "type",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "message"
+        },
+        "message": {
+          "$ref": "#/$defs/scriptMessageBody"
+        }
+      }
+    },
+    "scriptReaction": {
+      "type": "object",
+      "required": [
+        "at",
+        "type",
+        "messageId",
+        "emoji",
+        "userId"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "reaction"
+        },
+        "messageId": {
+          "$ref": "#/$defs/id",
+          "description": "A message in sample-clubs.json, or one the script already sent."
+        },
+        "emoji": {
+          "type": "string"
+        },
+        "userId": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "scriptRsvp": {
+      "type": "object",
+      "required": [
+        "at",
+        "type",
+        "meetupId",
+        "userId",
+        "going"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "rsvp"
+        },
+        "meetupId": {
+          "$ref": "#/$defs/id"
+        },
+        "userId": {
+          "$ref": "#/$defs/id"
+        },
+        "going": {
+          "type": "boolean"
+        }
+      }
+    },
+    "scriptAgentReply": {
+      "type": "object",
+      "description": "An agent streams a reply: the message arrives with an empty body, then the chunks one at a time. Only needed for the agents differentiator.",
+      "required": [
+        "at",
+        "type",
+        "message",
+        "chunks",
+        "chunkMs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/at"
+        },
+        "type": {
+          "const": "agentReply"
+        },
+        "message": {
+          "$ref": "#/$defs/scriptMessageBody"
+        },
+        "chunks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "chunkMs": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "scriptMessageBody": {
+      "type": "object",
+      "description": "Shaped like a message in sample-clubs.json, without createdAt or reactions: it's created when it plays, with no reactions.",
+      "required": [
+        "id",
+        "channelId",
+        "authorId",
+        "body"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "channelId": {
+          "$ref": "#/$defs/id"
+        },
+        "parentId": {
+          "$ref": "#/$defs/id",
+          "description": "Makes it a thread reply."
+        },
+        "authorId": {
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/image"
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "type",
+        "url",
+        "width",
+        "height",
+        "alt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alt": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

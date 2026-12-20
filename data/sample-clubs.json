@@ -1,0 +1,3329 @@
+{
+  "$schema": "./sample-clubs.schema.json",
+  "about": "Pre-loaded data for the \"Try as guest\" experience: four clubs, with the run club fully populated. Every time is relative to \"now\"; see data/README.md for rebasing.",
+  "now": "2026-11-05T18:15:00Z",
+  "guest": {
+    "id": "guest",
+    "displayName": "Guest",
+    "avatarSeed": "guest",
+    "presence": "online",
+    "status": null
+  },
+  "users": [
+    {
+      "id": "u_fran",
+      "displayName": "Fran Whitlock",
+      "avatarSeed": "fran",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_dele",
+      "displayName": "Dele Adeyemi",
+      "avatarSeed": "dele",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_becky",
+      "displayName": "Becky O'Hara",
+      "avatarSeed": "becky",
+      "presence": "away",
+      "status": {
+        "emoji": "🔦",
+        "text": "Leading the 6:30s tonight",
+        "clearAt": "2026-11-05T23:00:00Z"
+      }
+    },
+    {
+      "id": "u_tomasz",
+      "displayName": "Tomasz Nowak",
+      "avatarSeed": "tomasz",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_ines",
+      "displayName": "Ines Duarte",
+      "avatarSeed": "ines",
+      "presence": "online",
+      "status": {
+        "emoji": "🏃",
+        "text": "Tapering for Sunday",
+        "clearAt": "2026-11-08T14:00:00Z"
+      }
+    },
+    {
+      "id": "u_callum",
+      "displayName": "Callum Reid",
+      "avatarSeed": "callum",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_hattie",
+      "displayName": "Hattie Moss",
+      "avatarSeed": "hattie",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_yusuf",
+      "displayName": "Yusuf Kaya",
+      "avatarSeed": "yusuf",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_sanjay",
+      "displayName": "Sanjay Iyer",
+      "avatarSeed": "sanjay",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_gareth",
+      "displayName": "Gareth Pryce",
+      "avatarSeed": "gareth",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_mei",
+      "displayName": "Mei Zhou",
+      "avatarSeed": "mei",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_nell",
+      "displayName": "Nell Cartwright",
+      "avatarSeed": "nell",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_kofi",
+      "displayName": "Kofi Mensah",
+      "avatarSeed": "kofi",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_lena",
+      "displayName": "Lena Brandt",
+      "avatarSeed": "lena",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_ama",
+      "displayName": "Ama Owusu-Fairweather",
+      "avatarSeed": "ama",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_jordan",
+      "displayName": "Jordan Pike",
+      "avatarSeed": "jordan",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_rui",
+      "displayName": "Rui Costa",
+      "avatarSeed": "rui",
+      "presence": "online",
+      "status": {
+        "emoji": "🎮",
+        "text": "Grinding placements",
+        "clearAt": null
+      }
+    },
+    {
+      "id": "u_theo",
+      "displayName": "Theo Barnes",
+      "avatarSeed": "theo",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_hannah",
+      "displayName": "Hannah Okoro",
+      "avatarSeed": "hannah",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_will",
+      "displayName": "Will Carter",
+      "avatarSeed": "will",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_saoirse",
+      "displayName": "Saoirse Byrne",
+      "avatarSeed": "saoirse",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_meera",
+      "displayName": "Meera Shah",
+      "avatarSeed": "meera",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_tom",
+      "displayName": "Tom Hale",
+      "avatarSeed": "tom",
+      "presence": "online",
+      "status": {
+        "emoji": "📖",
+        "text": "Behind, as usual",
+        "clearAt": null
+      }
+    },
+    {
+      "id": "u_ade",
+      "displayName": "Ade Bello",
+      "avatarSeed": "ade",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_ruth",
+      "displayName": "Ruth Adair",
+      "avatarSeed": "ruth",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_nadia",
+      "displayName": "Nadia Rahman",
+      "avatarSeed": "nadia",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_ollie",
+      "displayName": "Ollie Grant",
+      "avatarSeed": "ollie",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_femi",
+      "displayName": "Femi Ade",
+      "avatarSeed": "femi",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_clara",
+      "displayName": "Clara Jensen",
+      "avatarSeed": "clara",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_sam",
+      "displayName": "Sam Whitaker",
+      "avatarSeed": "sam",
+      "presence": "online",
+      "status": {
+        "emoji": "🎬",
+        "text": "Rewatching Wenders",
+        "clearAt": null
+      }
+    },
+    {
+      "id": "u_tess",
+      "displayName": "Tess Marlow",
+      "avatarSeed": "tess",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "u_owen",
+      "displayName": "Owen Price",
+      "avatarSeed": "owen",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "u_bea",
+      "displayName": "Bea Lindqvist",
+      "avatarSeed": "bea",
+      "presence": "away",
+      "status": null
+    },
+    {
+      "id": "u_kit",
+      "displayName": "Kit Ferris",
+      "avatarSeed": "kit",
+      "presence": "offline",
+      "status": null
+    },
+    {
+      "id": "agent_pacer",
+      "displayName": "Pacer",
+      "isAgent": true,
+      "clubId": "club_run",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "agent_lobby",
+      "displayName": "Lobby",
+      "isAgent": true,
+      "clubId": "club_gaming",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "agent_bookmark",
+      "displayName": "Bookmark",
+      "isAgent": true,
+      "clubId": "club_book",
+      "presence": "online",
+      "status": null
+    },
+    {
+      "id": "agent_projectionist",
+      "displayName": "Projectionist",
+      "isAgent": true,
+      "clubId": "club_film",
+      "presence": "online",
+      "status": null
+    }
+  ],
+  "clubs": [
+    {
+      "id": "club_run",
+      "name": "Lockside Runners",
+      "description": "Every Thursday, every pace. Canal runs from Brindley Bridge.",
+      "crest": "run",
+      "colors": {
+        "pair": "towpath",
+        "club": "#1E4A36",
+        "accent": "#FFD60A"
+      },
+      "ownerId": "u_fran",
+      "inviteCode": "run-fran-2026",
+      "members": [
+        {
+          "userId": "u_fran",
+          "role": "owner"
+        },
+        {
+          "userId": "u_dele",
+          "role": "admin"
+        },
+        {
+          "userId": "u_becky",
+          "role": "admin"
+        },
+        {
+          "userId": "u_tomasz",
+          "role": "member"
+        },
+        {
+          "userId": "u_ines",
+          "role": "member"
+        },
+        {
+          "userId": "u_callum",
+          "role": "member"
+        },
+        {
+          "userId": "u_hattie",
+          "role": "member"
+        },
+        {
+          "userId": "u_yusuf",
+          "role": "member"
+        },
+        {
+          "userId": "u_sanjay",
+          "role": "member"
+        },
+        {
+          "userId": "u_gareth",
+          "role": "member"
+        },
+        {
+          "userId": "u_mei",
+          "role": "member"
+        },
+        {
+          "userId": "u_nell",
+          "role": "member"
+        },
+        {
+          "userId": "guest",
+          "role": "guest"
+        },
+        {
+          "userId": "agent_pacer",
+          "role": "agent"
+        }
+      ],
+      "channels": [
+        {
+          "id": "ch_run_thursday_run",
+          "name": "thursday-run",
+          "topic": "Every Thursday, every pace. The route goes up by 5pm.",
+          "isPrivate": false,
+          "creatorId": "u_fran",
+          "memberIds": [
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_tomasz",
+            "u_ines",
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "guest",
+            "agent_pacer"
+          ],
+          "pinnedMessageIds": [
+            "m_0025"
+          ]
+        },
+        {
+          "id": "ch_run_race_day",
+          "name": "race-day",
+          "topic": "Races we enter together, and cheering for the ones we don't.",
+          "isPrivate": false,
+          "creatorId": "u_dele",
+          "memberIds": [
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_tomasz",
+            "u_ines",
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "guest"
+          ],
+          "pinnedMessageIds": [
+            "m_0037"
+          ]
+        },
+        {
+          "id": "ch_run_routes",
+          "name": "routes",
+          "topic": "Our regular routes, all from Brindley Bridge.",
+          "isPrivate": false,
+          "creatorId": "u_fran",
+          "memberIds": [
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_tomasz",
+            "u_ines",
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "guest"
+          ],
+          "pinnedMessageIds": [
+            "m_0049"
+          ]
+        },
+        {
+          "id": "ch_run_kit_swap",
+          "name": "kit-swap",
+          "topic": "Outgrown it, over it, never worn it.",
+          "isPrivate": false,
+          "creatorId": "u_hattie",
+          "memberIds": [
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_tomasz",
+            "u_ines",
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_run_committee",
+          "name": "committee",
+          "topic": "Club admin.",
+          "isPrivate": true,
+          "creatorId": "u_fran",
+          "memberIds": [
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_gareth",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        }
+      ]
+    },
+    {
+      "id": "club_gaming",
+      "name": "The Couch Co-op",
+      "description": "Ranked most nights, casual the rest.",
+      "crest": "game",
+      "colors": {
+        "pair": "slate",
+        "club": "#24273D",
+        "accent": "#FF8A3D"
+      },
+      "ownerId": "u_kofi",
+      "inviteCode": "gaming-kofi-2026",
+      "members": [
+        {
+          "userId": "u_kofi",
+          "role": "owner"
+        },
+        {
+          "userId": "u_lena",
+          "role": "member"
+        },
+        {
+          "userId": "u_ama",
+          "role": "admin"
+        },
+        {
+          "userId": "u_jordan",
+          "role": "member"
+        },
+        {
+          "userId": "u_rui",
+          "role": "member"
+        },
+        {
+          "userId": "u_theo",
+          "role": "member"
+        },
+        {
+          "userId": "guest",
+          "role": "guest"
+        },
+        {
+          "userId": "agent_lobby",
+          "role": "agent"
+        }
+      ],
+      "channels": [
+        {
+          "id": "ch_gaming_squad_night",
+          "name": "squad-night",
+          "topic": "Ranked most nights. Say if you're in.",
+          "isPrivate": false,
+          "creatorId": "u_kofi",
+          "memberIds": [
+            "u_kofi",
+            "u_lena",
+            "u_ama",
+            "u_jordan",
+            "u_rui",
+            "u_theo",
+            "guest",
+            "agent_lobby"
+          ],
+          "pinnedMessageIds": [
+            "m_0070"
+          ]
+        },
+        {
+          "id": "ch_gaming_clips",
+          "name": "clips",
+          "topic": "Best and worst moments.",
+          "isPrivate": false,
+          "creatorId": "u_kofi",
+          "memberIds": [
+            "u_kofi",
+            "u_lena",
+            "u_ama",
+            "u_jordan",
+            "u_rui",
+            "u_theo",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_gaming_looking_for_group",
+          "name": "looking-for-group",
+          "topic": "Short a player? Ask here.",
+          "isPrivate": false,
+          "creatorId": "u_kofi",
+          "memberIds": [
+            "u_kofi",
+            "u_lena",
+            "u_ama",
+            "u_jordan",
+            "u_rui",
+            "u_theo",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_gaming_patch_notes",
+          "name": "patch-notes",
+          "topic": "What changed, and whether it ruins everything.",
+          "isPrivate": false,
+          "creatorId": "u_kofi",
+          "memberIds": [
+            "u_kofi",
+            "u_lena",
+            "u_ama",
+            "u_jordan",
+            "u_rui",
+            "u_theo",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_gaming_admins",
+          "name": "admins",
+          "topic": "Server admin.",
+          "isPrivate": true,
+          "creatorId": "u_kofi",
+          "memberIds": [
+            "u_kofi",
+            "u_ama",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        }
+      ]
+    },
+    {
+      "id": "club_book",
+      "name": "The Late Returns",
+      "description": "One book a month, discussed upstairs at the Crown.",
+      "crest": "book",
+      "colors": {
+        "pair": "oxblood",
+        "club": "#6B1F2A",
+        "accent": "#F2B33D"
+      },
+      "ownerId": "u_hannah",
+      "inviteCode": "book-hannah-2026",
+      "members": [
+        {
+          "userId": "u_hannah",
+          "role": "owner"
+        },
+        {
+          "userId": "u_will",
+          "role": "admin"
+        },
+        {
+          "userId": "u_saoirse",
+          "role": "member"
+        },
+        {
+          "userId": "u_meera",
+          "role": "member"
+        },
+        {
+          "userId": "u_tom",
+          "role": "member"
+        },
+        {
+          "userId": "u_ade",
+          "role": "member"
+        },
+        {
+          "userId": "u_ruth",
+          "role": "member"
+        },
+        {
+          "userId": "guest",
+          "role": "guest"
+        },
+        {
+          "userId": "agent_bookmark",
+          "role": "agent"
+        }
+      ],
+      "channels": [
+        {
+          "id": "ch_book_this_month",
+          "name": "this-month",
+          "topic": "This month's book. Spoilers go in the spoilers channel.",
+          "isPrivate": false,
+          "creatorId": "u_hannah",
+          "memberIds": [
+            "u_hannah",
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth",
+            "guest",
+            "agent_bookmark"
+          ],
+          "pinnedMessageIds": [
+            "m_0098"
+          ]
+        },
+        {
+          "id": "ch_book_spoilers_ch_1_12",
+          "name": "spoilers-ch-1-12",
+          "topic": "Chapters 1 to 12 only. Say the chapter before you say anything.",
+          "isPrivate": false,
+          "creatorId": "u_hannah",
+          "memberIds": [
+            "u_hannah",
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth",
+            "guest",
+            "agent_bookmark"
+          ],
+          "pinnedMessageIds": [
+            "m_0113"
+          ]
+        },
+        {
+          "id": "ch_book_next_pick",
+          "name": "next-pick",
+          "topic": "Nominations and votes for next month.",
+          "isPrivate": false,
+          "creatorId": "u_will",
+          "memberIds": [
+            "u_hannah",
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_book_meetup",
+          "name": "meetup",
+          "topic": "Where and when.",
+          "isPrivate": false,
+          "creatorId": "u_hannah",
+          "memberIds": [
+            "u_hannah",
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_book_organizers",
+          "name": "organizers",
+          "topic": "Picking books and booking rooms.",
+          "isPrivate": true,
+          "creatorId": "u_hannah",
+          "memberIds": [
+            "u_hannah",
+            "u_will",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        }
+      ]
+    },
+    {
+      "id": "club_film",
+      "name": "Back Row",
+      "description": "One film a fortnight, then the pub.",
+      "crest": "film",
+      "colors": {
+        "pair": "petrol",
+        "club": "#0F3D5C",
+        "accent": "#F0584F"
+      },
+      "ownerId": "u_nadia",
+      "inviteCode": "film-nadia-2026",
+      "members": [
+        {
+          "userId": "u_nadia",
+          "role": "owner"
+        },
+        {
+          "userId": "u_ollie",
+          "role": "admin"
+        },
+        {
+          "userId": "u_femi",
+          "role": "member"
+        },
+        {
+          "userId": "u_clara",
+          "role": "member"
+        },
+        {
+          "userId": "u_sam",
+          "role": "member"
+        },
+        {
+          "userId": "u_tess",
+          "role": "member"
+        },
+        {
+          "userId": "u_owen",
+          "role": "member"
+        },
+        {
+          "userId": "u_bea",
+          "role": "member"
+        },
+        {
+          "userId": "u_kit",
+          "role": "member"
+        },
+        {
+          "userId": "guest",
+          "role": "guest"
+        },
+        {
+          "userId": "agent_projectionist",
+          "role": "agent"
+        }
+      ],
+      "channels": [
+        {
+          "id": "ch_film_friday_film",
+          "name": "friday-film",
+          "topic": "One film a fortnight, then the pub.",
+          "isPrivate": false,
+          "creatorId": "u_nadia",
+          "memberIds": [
+            "u_nadia",
+            "u_ollie",
+            "u_femi",
+            "u_clara",
+            "u_sam",
+            "u_tess",
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "guest",
+            "agent_projectionist"
+          ],
+          "pinnedMessageIds": [
+            "m_0134"
+          ]
+        },
+        {
+          "id": "ch_film_next_pick",
+          "name": "next-pick",
+          "topic": "Nominations for the next film.",
+          "isPrivate": false,
+          "creatorId": "u_nadia",
+          "memberIds": [
+            "u_nadia",
+            "u_ollie",
+            "u_femi",
+            "u_clara",
+            "u_sam",
+            "u_tess",
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "guest",
+            "agent_projectionist"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_film_reviews",
+          "name": "reviews",
+          "topic": "One line each after every film. No more.",
+          "isPrivate": false,
+          "creatorId": "u_nadia",
+          "memberIds": [
+            "u_nadia",
+            "u_ollie",
+            "u_femi",
+            "u_clara",
+            "u_sam",
+            "u_tess",
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_film_off_topic",
+          "name": "off-topic",
+          "topic": "Everything else.",
+          "isPrivate": false,
+          "creatorId": "u_nadia",
+          "memberIds": [
+            "u_nadia",
+            "u_ollie",
+            "u_femi",
+            "u_clara",
+            "u_sam",
+            "u_tess",
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "guest"
+          ],
+          "pinnedMessageIds": []
+        },
+        {
+          "id": "ch_film_private",
+          "name": "committee",
+          "topic": "Booking and money.",
+          "isPrivate": true,
+          "creatorId": "u_nadia",
+          "memberIds": [
+            "u_nadia",
+            "u_ollie",
+            "u_owen"
+          ],
+          "pinnedMessageIds": []
+        }
+      ]
+    }
+  ],
+  "meetups": [
+    {
+      "id": "mu_run_thursday_run",
+      "channelId": "ch_run_thursday_run",
+      "title": "Canal loop to Lock 17",
+      "place": "Brindley Bridge",
+      "startsAt": "2026-11-05T19:00:00Z",
+      "timeZone": "Europe/London",
+      "measure": "8.2 km",
+      "organizerId": "u_fran",
+      "goingIds": [
+        "u_fran",
+        "u_dele",
+        "u_becky",
+        "u_tomasz",
+        "u_ines",
+        "u_callum",
+        "u_hattie",
+        "u_yusuf",
+        "u_sanjay",
+        "u_gareth",
+        "u_mei"
+      ],
+      "canceledReason": null
+    },
+    {
+      "id": "mu_run_race_day",
+      "channelId": "ch_run_race_day",
+      "title": "Riverside Half",
+      "place": "Start pens, Riverside Park",
+      "startsAt": "2026-11-08T09:10:00Z",
+      "timeZone": "Europe/London",
+      "measure": "21.1 km",
+      "organizerId": "u_dele",
+      "goingIds": [
+        "u_dele",
+        "u_ines",
+        "u_yusuf",
+        "u_mei",
+        "u_sanjay",
+        "u_fran",
+        "u_gareth",
+        "u_tomasz"
+      ],
+      "canceledReason": null
+    },
+    {
+      "id": "mu_run_kit_swap",
+      "channelId": "ch_run_kit_swap",
+      "title": "Kit swap",
+      "place": "The Towpath Café",
+      "startsAt": "2026-11-14T10:00:00Z",
+      "timeZone": "Europe/London",
+      "measure": "1 hr",
+      "organizerId": "u_hattie",
+      "goingIds": [
+        "u_hattie",
+        "u_mei",
+        "u_tomasz"
+      ],
+      "canceledReason": "The café's closed for a private party. Next month instead."
+    },
+    {
+      "id": "mu_gaming_squad_night",
+      "channelId": "ch_gaming_squad_night",
+      "title": "Squad night: ranked, one win off promotion",
+      "place": "Usual server",
+      "startsAt": "2026-11-06T21:00:00Z",
+      "timeZone": "Europe/London",
+      "measure": "5-stack",
+      "organizerId": "u_kofi",
+      "goingIds": [
+        "u_kofi",
+        "u_lena",
+        "u_ama",
+        "u_rui"
+      ],
+      "canceledReason": null
+    },
+    {
+      "id": "mu_book_this_month",
+      "channelId": "ch_book_this_month",
+      "title": "The Buried Giant",
+      "place": "Upstairs at the Crown",
+      "startsAt": "2026-11-25T19:30:00Z",
+      "timeZone": "Europe/London",
+      "measure": "Ch. 1-12",
+      "organizerId": "u_hannah",
+      "goingIds": [
+        "u_hannah",
+        "u_will",
+        "u_saoirse",
+        "u_meera",
+        "u_ade",
+        "u_ruth",
+        "u_tom"
+      ],
+      "canceledReason": null
+    },
+    {
+      "id": "mu_film_friday_film",
+      "channelId": "ch_film_friday_film",
+      "title": "Paris, Texas (1984)",
+      "place": "Prince Charles Cinema",
+      "startsAt": "2026-11-13T19:45:00Z",
+      "timeZone": "Europe/London",
+      "measure": "147 min",
+      "organizerId": "u_nadia",
+      "goingIds": [
+        "u_nadia",
+        "u_ollie",
+        "u_femi",
+        "u_clara",
+        "u_sam",
+        "u_tess",
+        "u_owen",
+        "u_bea",
+        "u_kit"
+      ],
+      "canceledReason": null
+    }
+  ],
+  "directMessages": [
+    {
+      "id": "dm_run_fran",
+      "clubId": "club_run",
+      "participantIds": [
+        "guest",
+        "u_fran"
+      ]
+    },
+    {
+      "id": "dm_run_dele",
+      "clubId": "club_run",
+      "participantIds": [
+        "guest",
+        "u_dele"
+      ]
+    },
+    {
+      "id": "dm_run_pacer",
+      "clubId": "club_run",
+      "participantIds": [
+        "guest",
+        "agent_pacer"
+      ]
+    },
+    {
+      "id": "dm_gaming_kofi",
+      "clubId": "club_gaming",
+      "participantIds": [
+        "guest",
+        "u_kofi"
+      ]
+    },
+    {
+      "id": "dm_gaming_lobby",
+      "clubId": "club_gaming",
+      "participantIds": [
+        "guest",
+        "agent_lobby"
+      ]
+    },
+    {
+      "id": "dm_book_hannah",
+      "clubId": "club_book",
+      "participantIds": [
+        "guest",
+        "u_hannah"
+      ]
+    },
+    {
+      "id": "dm_book_bookmark",
+      "clubId": "club_book",
+      "participantIds": [
+        "guest",
+        "agent_bookmark"
+      ]
+    },
+    {
+      "id": "dm_film_nadia",
+      "clubId": "club_film",
+      "participantIds": [
+        "guest",
+        "u_nadia"
+      ]
+    },
+    {
+      "id": "dm_film_projectionist",
+      "clubId": "club_film",
+      "participantIds": [
+        "guest",
+        "agent_projectionist"
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "id": "m_0049",
+      "channelId": "ch_run_routes",
+      "authorId": "u_fran",
+      "body": "Our regular routes, all from Brindley Bridge:\n\n- Canal loop to Lock 17 and back, 8.2 km\n- Gasholders and back, 7 km, flat\n- Hill reps in the park, 6 km\n\nThursday's route goes up in <#ch_run_thursday_run> by 5pm.",
+      "createdAt": "2026-10-20T19:00:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_dele",
+            "u_becky",
+            "u_tomasz"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0050",
+      "channelId": "ch_run_routes",
+      "authorId": "u_gareth",
+      "body": "Can we add the reservoir loop for the summer?",
+      "createdAt": "2026-10-21T08:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0051",
+      "channelId": "ch_run_routes",
+      "authorId": "u_fran",
+      "body": "Yes, once the evenings are light again. I'll raise it in <#ch_run_committee>.",
+      "createdAt": "2026-10-21T08:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0053",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_hattie",
+      "body": "Size 6 trail shoes, worn twice, too narrow for me. Free to a good home.",
+      "createdAt": "2026-10-27T20:10:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0054",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_mei",
+      "parentId": "m_0053",
+      "body": "I'm a 6! Can I try them on Thursday?",
+      "createdAt": "2026-10-27T20:15:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0055",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_hattie",
+      "parentId": "m_0053",
+      "body": "They'll be in a bag on the bridge.",
+      "createdAt": "2026-10-27T20:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0098",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_hannah",
+      "body": "November's book is The Buried Giant by Kazuo Ishiguro. We'll discuss up to the end of chapter 12.",
+      "createdAt": "2026-10-28T20:00:00Z",
+      "reactions": [
+        {
+          "emoji": "📚",
+          "userIds": [
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0099",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_will",
+      "body": "The library has two copies. I have one of them. Sorry.",
+      "createdAt": "2026-10-29T08:15:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_ade",
+            "u_ruth",
+            "u_hannah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0001",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "body": "Route tonight: gasholders and back, 7 km, flat all the way. Meet under Brindley Bridge at 7.",
+      "createdAt": "2026-10-29T16:30:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_dele"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0002",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_gareth",
+      "body": "Is the bridge lit yet, or is it still the one dead lamp?",
+      "createdAt": "2026-10-29T16:52:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0003",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "body": "Still dead. The council says next week. The council says next week every week.",
+      "createdAt": "2026-10-29T16:55:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0004",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_mei",
+      "body": "Running five minutes late, don't wait for me",
+      "createdAt": "2026-10-29T18:58:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0005",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "body": "We'll do the warm-up slowly 😉",
+      "createdAt": "2026-10-29T19:01:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0006",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_dele",
+      "body": "Great one tonight. Ten of us, the best October turnout since the club started.",
+      "createdAt": "2026-10-29T20:14:00Z",
+      "reactions": [
+        {
+          "emoji": "🙌",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran",
+            "u_becky",
+            "u_tomasz",
+            "u_ines"
+          ]
+        },
+        {
+          "emoji": "❤️",
+          "userIds": [
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0007",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_yusuf",
+      "body": "Who left a blue fleece on the bridge?",
+      "createdAt": "2026-10-29T20:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0008",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_sanjay",
+      "body": "Mine. I've been looking for that since August.",
+      "createdAt": "2026-10-29T20:24:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran",
+            "u_dele"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0009",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_hattie",
+      "body": "PB on the way out, then died on the way back. Classic.",
+      "createdAt": "2026-10-29T20:31:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0010",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_hattie",
+      "body": "Worth it though",
+      "createdAt": "2026-10-29T20:32:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0011",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_tomasz",
+      "body": "Anyone get photos last night? My mum doesn't believe I run.",
+      "createdAt": "2026-10-30T08:10:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran",
+            "u_dele",
+            "u_becky",
+            "u_ines"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0012",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_dele",
+      "parentId": "m_0011",
+      "body": "I've got a couple, I'll dig them out tonight.",
+      "createdAt": "2026-10-30T08:40:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0013",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "parentId": "m_0011",
+      "body": "Tell her the 6:30s vouch for you.",
+      "createdAt": "2026-10-30T08:52:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0014",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_tomasz",
+      "parentId": "m_0011",
+      "body": "She says that's what a fake running club would say.",
+      "createdAt": "2026-10-30T09:15:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0100",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_meera",
+      "body": "Started it on the bus and missed my stop.",
+      "createdAt": "2026-10-30T21:40:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_ruth",
+            "u_hannah",
+            "u_will",
+            "u_saoirse"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0131",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_ollie",
+      "body": "Still thinking about In the Mood for Love. That corridor.",
+      "createdAt": "2026-10-30T23:10:00Z",
+      "reactions": [
+        {
+          "emoji": "❤️",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "u_nadia",
+            "u_femi"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0132",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_clara",
+      "body": "The music! I've had it on loop all evening.",
+      "createdAt": "2026-10-30T23:15:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0152",
+      "channelId": "ch_film_reviews",
+      "authorId": "u_owen",
+      "body": "In the Mood for Love: two people, one corridor, no notes.",
+      "createdAt": "2026-10-31T09:00:00Z",
+      "reactions": [
+        {
+          "emoji": "❤️",
+          "userIds": [
+            "u_sam",
+            "u_tess",
+            "u_bea",
+            "u_kit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0153",
+      "channelId": "ch_film_reviews",
+      "authorId": "u_bea",
+      "body": "In the Mood for Love: I want every single one of those dresses.",
+      "createdAt": "2026-10-31T09:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0133",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_nadia",
+      "body": "Next up: Paris, Texas on the 13th, on 35mm at the Prince Charles. I'll book tickets this week.",
+      "createdAt": "2026-10-31T10:00:00Z",
+      "reactions": [
+        {
+          "emoji": "🎟️",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "u_ollie",
+            "u_femi",
+            "u_clara"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0037",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_dele",
+      "body": "Eight of us in the Riverside Half on Sunday. Start pens close half an hour before the gun, so get there early.",
+      "createdAt": "2026-11-01T10:00:00Z",
+      "reactions": [
+        {
+          "emoji": "🏃",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0038",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_ines",
+      "body": "Taper week. Please stop posting cake.",
+      "createdAt": "2026-11-01T10:20:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0090",
+      "channelId": "ch_gaming_looking_for_group",
+      "authorId": "u_theo",
+      "body": "Need one for casual tonight, anyone?",
+      "createdAt": "2026-11-01T15:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0091",
+      "channelId": "ch_gaming_looking_for_group",
+      "authorId": "u_rui",
+      "body": "Me. Ten minutes.",
+      "createdAt": "2026-11-01T15:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0113",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_hannah",
+      "body": "Chapter number first, then the thought. Up to 12 only.",
+      "createdAt": "2026-11-01T20:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0015",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "body": "Heads up for Thursday: the route depends on the towpath. Lock 12 floods after heavy rain and it's rained since Saturday.",
+      "createdAt": "2026-11-02T09:15:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0016",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_gareth",
+      "body": "It's rained since 2019",
+      "createdAt": "2026-11-02T09:30:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_mei",
+            "u_nell",
+            "u_fran"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0127",
+      "channelId": "ch_book_meetup",
+      "authorId": "u_hannah",
+      "body": "The Crown confirmed: the upstairs room from 19:30 on the 25th, and they'll do food until 9.",
+      "createdAt": "2026-11-02T10:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0128",
+      "channelId": "ch_book_meetup",
+      "authorId": "u_ruth",
+      "body": "Their chips are reason enough.",
+      "createdAt": "2026-11-02T10:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0017",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_nell",
+      "body": "Is anyone doing the hill reps on Saturday? I need someone to shame me into it.",
+      "createdAt": "2026-11-02T12:04:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0018",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_sanjay",
+      "body": "I will shame you. Then I will also not go.",
+      "createdAt": "2026-11-02T12:20:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0039",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_yusuf",
+      "body": "Car share from the bridge? I can take two.",
+      "createdAt": "2026-11-02T18:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0040",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_mei",
+      "parentId": "m_0039",
+      "body": "Yes please",
+      "createdAt": "2026-11-02T18:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0041",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_sanjay",
+      "parentId": "m_0039",
+      "body": "Me too",
+      "createdAt": "2026-11-02T18:09:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0042",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_yusuf",
+      "parentId": "m_0039",
+      "body": "That's me full. Leaving the bridge at 7:15 sharp.",
+      "createdAt": "2026-11-02T18:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0056",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_tomasz",
+      "body": "Anyone selling a head torch? Mine died after one run.",
+      "createdAt": "2026-11-02T18:40:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0057",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_gareth",
+      "body": "The cheap one from the big sports shop is £15 and survives anything.",
+      "createdAt": "2026-11-02T18:52:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0101",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_ade",
+      "body": "Chapter 3 is where it got me.",
+      "createdAt": "2026-11-02T19:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0158",
+      "channelId": "ch_film_private",
+      "authorId": "u_nadia",
+      "body": "Christmas screening: The Thing or It's a Wonderful Life?",
+      "createdAt": "2026-11-02T19:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0058",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_tomasz",
+      "body": "Ordered. Thanks!",
+      "createdAt": "2026-11-02T19:01:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0159",
+      "channelId": "ch_film_private",
+      "authorId": "u_owen",
+      "body": "We all know the answer.",
+      "createdAt": "2026-11-02T19:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0160",
+      "channelId": "ch_film_private",
+      "authorId": "u_ollie",
+      "body": "The Thing.",
+      "createdAt": "2026-11-02T19:06:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0095",
+      "channelId": "ch_gaming_admins",
+      "authorId": "u_kofi",
+      "body": "Jordan's cousin wants to join. Thoughts?",
+      "createdAt": "2026-11-02T20:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0096",
+      "channelId": "ch_gaming_admins",
+      "authorId": "u_ama",
+      "body": "Only if he stops shouting into the mic.",
+      "createdAt": "2026-11-02T20:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0097",
+      "channelId": "ch_gaming_admins",
+      "authorId": "u_kofi",
+      "body": "Fair.",
+      "createdAt": "2026-11-02T20:13:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0043",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_becky",
+      "body": "Cheer squad at mile 10, by the boathouse. Bring a bell or a saucepan.",
+      "createdAt": "2026-11-03T08:30:00Z",
+      "reactions": [
+        {
+          "emoji": "🔔",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0155",
+      "channelId": "ch_film_off_topic",
+      "authorId": "u_kit",
+      "body": "Anyone want two tickets to a Thursday preview screening? I can't go.",
+      "createdAt": "2026-11-03T13:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0156",
+      "channelId": "ch_film_off_topic",
+      "authorId": "u_tess",
+      "body": "Yes!! Which film?",
+      "createdAt": "2026-11-03T13:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0157",
+      "channelId": "ch_film_off_topic",
+      "authorId": "u_kit",
+      "body": "No idea, that's the fun of it.",
+      "createdAt": "2026-11-03T13:21:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0122",
+      "channelId": "ch_book_next_pick",
+      "authorId": "u_will",
+      "body": "Nominations for December in the thread, please. One each.",
+      "createdAt": "2026-11-03T19:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0123",
+      "channelId": "ch_book_next_pick",
+      "authorId": "u_meera",
+      "parentId": "m_0122",
+      "body": "Piranesi",
+      "createdAt": "2026-11-03T19:10:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0124",
+      "channelId": "ch_book_next_pick",
+      "authorId": "u_ade",
+      "parentId": "m_0122",
+      "body": "Small Things Like These, short for December",
+      "createdAt": "2026-11-03T19:22:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0060",
+      "channelId": "ch_run_committee",
+      "authorId": "u_fran",
+      "body": "New club vests: green or yellow?",
+      "createdAt": "2026-11-03T20:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0125",
+      "channelId": "ch_book_next_pick",
+      "authorId": "u_ruth",
+      "parentId": "m_0122",
+      "body": "Tomorrow, and Tomorrow, and Tomorrow",
+      "createdAt": "2026-11-03T20:01:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0061",
+      "channelId": "ch_run_committee",
+      "authorId": "u_dele",
+      "body": "Yellow. We want to be seen on the towpath.",
+      "createdAt": "2026-11-03T20:06:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0062",
+      "channelId": "ch_run_committee",
+      "authorId": "u_becky",
+      "body": "Yellow, with the crest on the back please.",
+      "createdAt": "2026-11-03T20:15:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0063",
+      "channelId": "ch_run_committee",
+      "authorId": "u_gareth",
+      "body": "Yellow. Also can we talk about the bridge lamp again",
+      "createdAt": "2026-11-03T20:40:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0129",
+      "channelId": "ch_book_organizers",
+      "authorId": "u_hannah",
+      "body": "Shortlist for December once nominations close: top three by reactions?",
+      "createdAt": "2026-11-03T21:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0019",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_sanjay",
+      "body": "Did anyone else do the stairs at the station after Saturday? My calves are writing letters of complaint.",
+      "createdAt": "2026-11-03T21:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0130",
+      "channelId": "ch_book_organizers",
+      "authorId": "u_will",
+      "body": "Works for me. Vote closes Friday.",
+      "createdAt": "2026-11-03T21:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0020",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_mei",
+      "body": "The station stairs are my enemy now",
+      "createdAt": "2026-11-03T21:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0065",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_lena",
+      "body": "GG all. That last round was a crime.",
+      "createdAt": "2026-11-03T22:40:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_theo",
+            "u_kofi",
+            "u_ama"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0066",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_jordan",
+      "body": "I maintain the dam map is cursed",
+      "createdAt": "2026-11-03T22:41:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0067",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_kofi",
+      "body": "One more win and we're promoted. Friday?",
+      "createdAt": "2026-11-03T22:43:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_theo",
+            "u_lena",
+            "u_ama",
+            "u_jordan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0084",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_kofi",
+      "body": "Ama's last round is up on the drive. Watch it twice.",
+      "createdAt": "2026-11-03T22:50:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0021",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_dele",
+      "body": "Bibs are washed and in my boot. Only nine though, so group leaders and first-timers first.",
+      "createdAt": "2026-11-04T07:45:00Z",
+      "reactions": [
+        {
+          "emoji": "🙏",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0064",
+      "channelId": "ch_run_committee",
+      "authorId": "u_fran",
+      "body": "Yellow it is. I'll order 20 this week, so new members get one too.",
+      "createdAt": "2026-11-04T08:00:00Z",
+      "reactions": [
+        {
+          "emoji": "🙌",
+          "userIds": [
+            "u_becky",
+            "u_gareth",
+            "u_dele"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0059",
+      "channelId": "ch_run_kit_swap",
+      "authorId": "u_hattie",
+      "body": "The café's closed next Saturday, so the kit swap is off. Next month instead.",
+      "createdAt": "2026-11-04T09:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0093",
+      "channelId": "ch_gaming_patch_notes",
+      "authorId": "u_kofi",
+      "body": "Patch 4.2 is out. The dam map is gone from ranked.",
+      "createdAt": "2026-11-04T10:00:00Z",
+      "reactions": [
+        {
+          "emoji": "🎉",
+          "userIds": [
+            "u_theo",
+            "u_lena",
+            "u_ama",
+            "u_jordan",
+            "u_rui"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0094",
+      "channelId": "ch_gaming_patch_notes",
+      "authorId": "u_jordan",
+      "body": "Told you it was cursed",
+      "createdAt": "2026-11-04T10:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0022",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "body": "Reminder that the clocks have gone back. It's properly dark by five now, so head torches please!",
+      "createdAt": "2026-11-04T12:20:00Z",
+      "reactions": [
+        {
+          "emoji": "🔦",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0147",
+      "channelId": "ch_film_next_pick",
+      "authorId": "u_nadia",
+      "body": "Nominations for the one after Paris, Texas. One each, please.",
+      "createdAt": "2026-11-04T18:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0044",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_ines",
+      "body": "Kit check: race number, safety pins, gels, a bin bag for the start. Anything else?",
+      "createdAt": "2026-11-04T19:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0045",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_dele",
+      "body": "Vaseline. Trust me.",
+      "createdAt": "2026-11-04T19:41:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_fran",
+            "u_becky"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0068",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_ama",
+      "body": "On for an hour of casual if anyone's around",
+      "createdAt": "2026-11-04T21:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0069",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_rui",
+      "body": "Joining in five",
+      "createdAt": "2026-11-04T21:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0023",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_yusuf",
+      "body": "It's Bonfire Night, so the dogs on the towpath will be wild tonight.",
+      "createdAt": "2026-11-05T07:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0024",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "body": "Good shout. If the fireworks get silly we'll stay on the lit section and loop it.",
+      "createdAt": "2026-11-05T07:10:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0164",
+      "conversationId": "dm_run_pacer",
+      "authorId": "agent_pacer",
+      "body": "Hi, I'm Pacer, the club's agent. Mention me in a channel to ask about runs, routes or who's going.",
+      "createdAt": "2026-11-05T09:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0166",
+      "conversationId": "dm_gaming_lobby",
+      "authorId": "agent_lobby",
+      "body": "Hi, I'm Lobby. Mention me in a channel to find out who's on or who's in.",
+      "createdAt": "2026-11-05T09:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0168",
+      "conversationId": "dm_book_bookmark",
+      "authorId": "agent_bookmark",
+      "body": "Hi, I'm Bookmark. Mention me in a channel to check where everyone is up to.",
+      "createdAt": "2026-11-05T09:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0171",
+      "conversationId": "dm_film_projectionist",
+      "authorId": "agent_projectionist",
+      "body": "Hi, I'm Projectionist. Mention me in a channel to check nominations or who's coming.",
+      "createdAt": "2026-11-05T09:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0148",
+      "channelId": "ch_film_next_pick",
+      "authorId": "u_femi",
+      "body": "Past Lives",
+      "createdAt": "2026-11-05T09:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0149",
+      "channelId": "ch_film_next_pick",
+      "authorId": "u_ollie",
+      "body": "The Thing. It's nearly Christmas, it counts.",
+      "createdAt": "2026-11-05T09:40:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0114",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_saoirse",
+      "body": "Ch. 6: I did not expect to laugh this much.",
+      "createdAt": "2026-11-05T10:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0150",
+      "channelId": "ch_film_next_pick",
+      "authorId": "u_clara",
+      "body": "Aftersun",
+      "createdAt": "2026-11-05T10:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0115",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_meera",
+      "body": "Ch. 7: the knight is my favorite person in the whole book so far.",
+      "createdAt": "2026-11-05T10:15:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0116",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_meera",
+      "body": "Ch. 7 again: I would follow him anywhere, slowly.",
+      "createdAt": "2026-11-05T10:16:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_ruth",
+            "u_hannah",
+            "u_will"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0154",
+      "channelId": "ch_film_reviews",
+      "authorId": "u_bea",
+      "body": "<@guest> we each write one line after every film, no more. Add yours after the 13th.",
+      "createdAt": "2026-11-05T11:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0117",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_hannah",
+      "body": "Ch. 9: is anyone else suspicious of the monks?",
+      "createdAt": "2026-11-05T11:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0151",
+      "channelId": "ch_film_next_pick",
+      "authorId": "u_nadia",
+      "body": "Perfect Days",
+      "createdAt": "2026-11-05T11:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0118",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_saoirse",
+      "body": "Ch. 9: VERY.",
+      "createdAt": "2026-11-05T11:42:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0126",
+      "channelId": "ch_book_next_pick",
+      "authorId": "u_will",
+      "body": "<@guest> you're new, so you get a vote on December's book too. Nominations are in the thread.",
+      "createdAt": "2026-11-05T12:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0119",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_will",
+      "body": "Ch. 8: only just got here, I've muted the rest for now.",
+      "createdAt": "2026-11-05T12:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0085",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_ama",
+      "body": "I would like to thank my chair",
+      "createdAt": "2026-11-05T12:10:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0086",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_lena",
+      "body": "That flick was disgusting. Compliment.",
+      "createdAt": "2026-11-05T12:14:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_theo",
+            "u_kofi"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0134",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_nadia",
+      "body": "Booked row K, ten seats together, with one spare for anyone new. Tickets are in your email, pay me back whenever.",
+      "createdAt": "2026-11-05T12:15:00Z",
+      "editedAt": "2026-11-05T12:17:00Z",
+      "reactions": [
+        {
+          "emoji": "🙌",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "u_ollie",
+            "u_femi",
+            "u_clara",
+            "u_sam",
+            "u_tess"
+          ]
+        },
+        {
+          "emoji": "🎟️",
+          "userIds": [
+            "u_ollie",
+            "u_femi",
+            "u_clara"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0135",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_ollie",
+      "parentId": "m_0134",
+      "body": "Legend. Sending it now.",
+      "createdAt": "2026-11-05T12:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0136",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_femi",
+      "parentId": "m_0134",
+      "body": "Is it the 35mm print?",
+      "createdAt": "2026-11-05T12:28:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0087",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_jordan",
+      "body": "Uploading mine to the drive, it's mostly me falling off a ledge",
+      "createdAt": "2026-11-05T12:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0088",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_rui",
+      "body": "Peak content",
+      "createdAt": "2026-11-05T12:31:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0140",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_ollie",
+      "body": "Is this the one with the peep-show scene? I've only ever seen the poster.",
+      "createdAt": "2026-11-05T12:31:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0141",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_femi",
+      "body": "Yes, and it'll wreck you. Bring tissues.",
+      "createdAt": "2026-11-05T12:34:00Z",
+      "reactions": [
+        {
+          "emoji": "😭",
+          "userIds": [
+            "u_tess",
+            "u_owen",
+            "u_bea",
+            "u_kit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0142",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_femi",
+      "body": "Also it's 147 minutes. Eat first.",
+      "createdAt": "2026-11-05T12:35:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0137",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_nadia",
+      "parentId": "m_0134",
+      "body": "It is. They only show it twice a year.",
+      "createdAt": "2026-11-05T12:40:00Z",
+      "reactions": [
+        {
+          "emoji": "😍",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "u_ollie"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0169",
+      "conversationId": "dm_film_nadia",
+      "authorId": "u_nadia",
+      "body": "Welcome to Back Row! We go every other Friday, pub after.",
+      "createdAt": "2026-11-05T12:45:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0170",
+      "conversationId": "dm_film_nadia",
+      "authorId": "u_nadia",
+      "body": "I've held a seat in row K for you if you want it on the 13th.",
+      "createdAt": "2026-11-05T12:46:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0138",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_clara",
+      "parentId": "m_0134",
+      "body": "Then I'm finally seeing it properly.",
+      "createdAt": "2026-11-05T12:51:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0173",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_ollie",
+      "body": "Ticket money's all in, thanks everyone. Receipts are in <#ch_film_private>.",
+      "createdAt": "2026-11-05T13:00:00Z",
+      "reactions": [
+        {
+          "emoji": "🙏",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0089",
+      "channelId": "ch_gaming_clips",
+      "authorId": "u_theo",
+      "body": "Can confirm, watched it four times",
+      "createdAt": "2026-11-05T13:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0139",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_ollie",
+      "parentId": "m_0134",
+      "body": "Pub after is the Phoenix?",
+      "createdAt": "2026-11-05T13:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0046",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_fran",
+      "body": "Start times are out. Wave B for most of us, 9:10.",
+      "createdAt": "2026-11-05T13:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0120",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_ade",
+      "body": "Ch. 10: the tunnels. That's all.",
+      "createdAt": "2026-11-05T13:10:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0143",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_clara",
+      "body": "Last time at the Prince Charles. Row K, as usual.",
+      "createdAt": "2026-11-05T13:10:00Z",
+      "attachments": [
+        {
+          "type": "image",
+          "url": "https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?w=1200&h=800&fit=crop&q=75&auto=format",
+          "width": 1200,
+          "height": 800,
+          "alt": "A cinema audience in red seats"
+        }
+      ],
+      "reactions": [
+        {
+          "emoji": "🍿",
+          "userIds": [
+            "u_owen",
+            "u_bea",
+            "u_kit",
+            "u_nadia",
+            "u_ollie",
+            "u_femi"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0121",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "authorId": "u_hannah",
+      "body": "Ch. 10: THE TUNNELS.",
+      "createdAt": "2026-11-05T13:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0047",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_mei",
+      "body": "I'm in wave C, someone wave at me",
+      "createdAt": "2026-11-05T13:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0092",
+      "channelId": "ch_gaming_looking_for_group",
+      "authorId": "u_lena",
+      "body": "<@guest> want to make up a five on Sunday afternoon? Casual, no pressure.",
+      "createdAt": "2026-11-05T14:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0144",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_sam",
+      "body": "<@agent_projectionist> what's nominated for the one after?",
+      "createdAt": "2026-11-05T14:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0145",
+      "channelId": "ch_film_friday_film",
+      "authorId": "agent_projectionist",
+      "body": "Four nominations so far:\n\nFemi: Past Lives\nOllie: The Thing\nClara: Aftersun\nNadia: Perfect Days",
+      "createdAt": "2026-11-05T14:02:40Z",
+      "reactions": [],
+      "agentAction": {
+        "requestedBy": "u_sam",
+        "description": "Post the four nominations in <#ch_film_next_pick> for a vote by reaction, closing Sunday at 20:00?",
+        "confirmLabel": "Post nominations",
+        "status": "pending"
+      }
+    },
+    {
+      "id": "m_0146",
+      "channelId": "ch_film_friday_film",
+      "authorId": "u_tess",
+      "body": "Putting my vote in now: The Thing. Sorry, Clara.",
+      "createdAt": "2026-11-05T14:20:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_sam",
+            "u_owen"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0102",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_hannah",
+      "body": "Reminder: we're discussing up to the end of chapter 12 on the 25th. Upstairs at the Crown, they've saved us the big table.",
+      "createdAt": "2026-11-05T15:05:00Z",
+      "editedAt": "2026-11-05T15:09:00Z",
+      "reactions": [
+        {
+          "emoji": "📚",
+          "userIds": [
+            "u_will",
+            "u_saoirse",
+            "u_meera",
+            "u_tom",
+            "u_ade",
+            "u_ruth"
+          ]
+        },
+        {
+          "emoji": "🍷",
+          "userIds": [
+            "u_tom",
+            "u_ade"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0052",
+      "channelId": "ch_run_routes",
+      "authorId": "u_fran",
+      "body": "<@guest> welcome! These are our regular routes. Come to any group tonight, no need to sign up.",
+      "createdAt": "2026-11-05T15:10:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0103",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_will",
+      "parentId": "m_0102",
+      "body": "Is the big table the one by the fire?",
+      "createdAt": "2026-11-05T15:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0161",
+      "conversationId": "dm_run_fran",
+      "authorId": "u_fran",
+      "body": "Hi! Saw you joined. If you fancy tonight, the 6:30s are the friendliest group to start with.",
+      "createdAt": "2026-11-05T15:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0162",
+      "conversationId": "dm_run_fran",
+      "authorId": "u_fran",
+      "body": "No need to sign up, just turn up at the bridge.",
+      "createdAt": "2026-11-05T15:13:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0106",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_will",
+      "body": "Is it me, or is the fog doing a lot of the heavy lifting?",
+      "createdAt": "2026-11-05T15:20:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_ade",
+            "u_ruth",
+            "u_hannah",
+            "u_saoirse",
+            "u_meera"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0107",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_saoirse",
+      "body": "It's doing all of it. Not saying more in here.",
+      "createdAt": "2026-11-05T15:24:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0108",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_saoirse",
+      "body": "Ask me again on the 25th.",
+      "createdAt": "2026-11-05T15:25:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0104",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_saoirse",
+      "parentId": "m_0102",
+      "body": "That one. Get there early, it goes fast.",
+      "createdAt": "2026-11-05T15:28:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0163",
+      "conversationId": "dm_run_dele",
+      "authorId": "u_dele",
+      "body": "Spare bib in my boot if you need one tonight.",
+      "createdAt": "2026-11-05T15:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0105",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_meera",
+      "parentId": "m_0102",
+      "body": "Then I'm not moving all night.",
+      "createdAt": "2026-11-05T15:40:00Z",
+      "reactions": [
+        {
+          "emoji": "🔥",
+          "userIds": [
+            "u_ruth",
+            "u_hannah"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0070",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_kofi",
+      "body": "Five-stack tomorrow? We're one win off promotion and I'm not doing it with randoms again.",
+      "createdAt": "2026-11-05T16:02:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_theo",
+            "u_lena",
+            "u_ama",
+            "u_jordan"
+          ]
+        },
+        {
+          "emoji": "😤",
+          "userIds": [
+            "u_jordan",
+            "u_rui"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0109",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_meera",
+      "body": "Reading outside while it's still dry enough. Not the Ishiguro, before anyone asks.",
+      "createdAt": "2026-11-05T16:02:00Z",
+      "attachments": [
+        {
+          "type": "image",
+          "url": "https://images.unsplash.com/photo-1476275466078-4007374efbbe?w=1200&h=800&fit=crop&q=75&auto=format",
+          "width": 1200,
+          "height": 800,
+          "alt": "A thick book lying open on the grass, ringed by fallen yellow leaves"
+        }
+      ],
+      "reactions": [
+        {
+          "emoji": "❤️",
+          "userIds": [
+            "u_ruth",
+            "u_hannah",
+            "u_will",
+            "u_saoirse"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0071",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_lena",
+      "parentId": "m_0070",
+      "body": "Same map pool as last season?",
+      "createdAt": "2026-11-05T16:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0072",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_kofi",
+      "parentId": "m_0070",
+      "body": "Minus the dam.",
+      "createdAt": "2026-11-05T16:09:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0077",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_lena",
+      "body": "In from 9. Need to eat first.",
+      "createdAt": "2026-11-05T16:10:00Z",
+      "editedAt": "2026-11-05T16:11:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0078",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_jordan",
+      "body": "Can do half nine. My brother's on the router till then.",
+      "createdAt": "2026-11-05T16:11:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_lena",
+            "u_ama",
+            "u_rui"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0079",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_jordan",
+      "body": "Or I'll tether off my phone, if that counts.",
+      "createdAt": "2026-11-05T16:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0073",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_jordan",
+      "parentId": "m_0070",
+      "body": "Thank god.",
+      "createdAt": "2026-11-05T16:14:00Z",
+      "reactions": [
+        {
+          "emoji": "😂",
+          "userIds": [
+            "u_lena",
+            "u_ama"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0048",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_yusuf",
+      "body": "Forecast for Sunday: dry and 9 degrees. Perfect.",
+      "createdAt": "2026-11-05T16:15:00Z",
+      "reactions": [
+        {
+          "emoji": "🙌",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_sanjay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0167",
+      "conversationId": "dm_book_hannah",
+      "authorId": "u_hannah",
+      "body": "Hi! Don't worry about catching up, a couple of us haven't started either.",
+      "createdAt": "2026-11-05T16:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0172",
+      "channelId": "ch_run_race_day",
+      "authorId": "u_becky",
+      "body": "Course map, if anyone wants to plan where to cheer: https://www.riversidehalf.example/course",
+      "createdAt": "2026-11-05T16:20:00Z",
+      "linkPreview": {
+        "url": "https://www.riversidehalf.example/course",
+        "title": "Course map | Riverside Half Marathon",
+        "description": "A flat, fast loop along the river and back through the park, with water stations every 5 km and the best cheering spots marked.",
+        "siteName": "Riverside Half",
+        "image": {
+          "url": "https://images.unsplash.com/photo-1598625797413-de94d6bfeedc?w=1200&h=630&fit=crop&q=75&auto=format",
+          "width": 1200,
+          "height": 630
+        }
+      },
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0074",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_ama",
+      "parentId": "m_0070",
+      "body": "I'll warm up in deathmatch from half eight.",
+      "createdAt": "2026-11-05T16:30:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0080",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_ama",
+      "body": "Watched the regionals at the weekend. That's us next season.",
+      "createdAt": "2026-11-05T16:40:00Z",
+      "attachments": [
+        {
+          "type": "image",
+          "url": "https://images.unsplash.com/photo-1542751371-adc38448a05e?w=1200&h=800&fit=crop&q=75&auto=format",
+          "width": 1200,
+          "height": 800,
+          "alt": "A player in a headset at a tournament desk, with event banners overhead"
+        }
+      ],
+      "reactions": [
+        {
+          "emoji": "🔥",
+          "userIds": [
+            "u_rui",
+            "u_theo",
+            "u_kofi",
+            "u_lena",
+            "u_jordan"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0110",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_tom",
+      "body": "<@agent_bookmark> where's everyone up to? I don't want to spoil anyone.",
+      "createdAt": "2026-11-05T16:40:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0111",
+      "channelId": "ch_book_this_month",
+      "authorId": "agent_bookmark",
+      "body": "Here's where people say they're up to:\n\nCh. 12+: Hannah, Saoirse, Meera\nCh. 8-11: Will, Ade\nNot started: Tom, Ruth",
+      "createdAt": "2026-11-05T16:40:40Z",
+      "reactions": [],
+      "agentAction": {
+        "requestedBy": "u_tom",
+        "description": "Post a reminder in <#ch_book_spoilers_ch_1_12> that the safe line is the end of chapter 8?",
+        "confirmLabel": "Post reminder",
+        "status": "pending"
+      }
+    },
+    {
+      "id": "m_0075",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_lena",
+      "parentId": "m_0070",
+      "body": "Same. Invite me.",
+      "createdAt": "2026-11-05T16:41:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0025",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "body": "Route for tonight: canal loop out to Lock 17 and back, 8.2 km, three pace groups. Meet under Brindley Bridge, not the car park. It's flooded again.",
+      "createdAt": "2026-11-05T16:42:00Z",
+      "editedAt": "2026-11-05T16:44:00Z",
+      "reactions": [
+        {
+          "emoji": "👍",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_nell",
+            "u_dele",
+            "u_becky"
+          ]
+        },
+        {
+          "emoji": "🔦",
+          "userIds": [
+            "u_sanjay",
+            "u_gareth",
+            "u_mei"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0076",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_jordan",
+      "parentId": "m_0070",
+      "body": "Don't start without me.",
+      "createdAt": "2026-11-05T16:48:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0165",
+      "conversationId": "dm_gaming_kofi",
+      "authorId": "u_kofi",
+      "body": "Welcome to the couch. Squad night's tomorrow, and there's always room on the bench.",
+      "createdAt": "2026-11-05T17:00:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0030",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_tomasz",
+      "body": "Is the towpath lit past Lock 12? It was pitch black last week.",
+      "createdAt": "2026-11-05T17:05:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0031",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "body": "Lit as far as 14, then it's head torches. Bring yours.",
+      "createdAt": "2026-11-05T17:07:00Z",
+      "reactions": [
+        {
+          "emoji": "🙏",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0032",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "body": "And it's gravel from 14 to 17, so not the new road shoes.",
+      "createdAt": "2026-11-05T17:08:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0026",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_tomasz",
+      "parentId": "m_0025",
+      "body": "Which group are you leading?",
+      "createdAt": "2026-11-05T17:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0027",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_fran",
+      "parentId": "m_0025",
+      "body": "The 6:00s. Dele has the 5:30s and Becky the 6:30s.",
+      "createdAt": "2026-11-05T17:20:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0033",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_dele",
+      "body": "From the summer, when we still had the light",
+      "createdAt": "2026-11-05T17:31:00Z",
+      "attachments": [
+        {
+          "type": "image",
+          "url": "https://images.unsplash.com/photo-1739368732843-800f36a9b7d0?w=1200&h=800&fit=crop&q=75&auto=format",
+          "width": 1200,
+          "height": 800,
+          "alt": "A group of runners on a riverside path at sunset"
+        }
+      ],
+      "reactions": [
+        {
+          "emoji": "🔥",
+          "userIds": [
+            "u_callum",
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay",
+            "u_gareth",
+            "u_mei",
+            "u_fran"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0081",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_rui",
+      "body": "<@agent_lobby> who's actually in tomorrow, and what's our best five?",
+      "createdAt": "2026-11-05T17:31:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0082",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "agent_lobby",
+      "body": "4 confirmed for 21:00, Jordan from 21:30.\n\nEntry: Kofi\nSupport: Ama\nFlex: Lena, Rui\n21:30: Jordan",
+      "createdAt": "2026-11-05T17:31:40Z",
+      "reactions": [],
+      "agentAction": {
+        "requestedBy": "u_rui",
+        "description": "Ping Jordan at 21:25 tomorrow with the lineup, so he joins straight in?",
+        "confirmLabel": "Ping Jordan",
+        "status": "pending"
+      }
+    },
+    {
+      "id": "m_0028",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_callum",
+      "parentId": "m_0025",
+      "body": "First time coming. Is it fine to just turn up?",
+      "createdAt": "2026-11-05T17:44:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0112",
+      "channelId": "ch_book_this_month",
+      "authorId": "u_ruth",
+      "body": "Not started, but I've got a long train on Saturday. I'll catch up.",
+      "createdAt": "2026-11-05T17:52:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0029",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_becky",
+      "parentId": "m_0025",
+      "body": "<@u_callum> yes! Look for the yellow bibs and we'll sort you out.",
+      "createdAt": "2026-11-05T17:58:00Z",
+      "reactions": [
+        {
+          "emoji": "🙌",
+          "userIds": [
+            "u_hattie",
+            "u_yusuf",
+            "u_sanjay"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m_0083",
+      "channelId": "ch_gaming_squad_night",
+      "authorId": "u_kofi",
+      "body": "Whoever's last on tomorrow brings the snacks.",
+      "createdAt": "2026-11-05T18:02:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0034",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_ines",
+      "body": "<@agent_pacer> who's in tonight, and how do the pace groups look?",
+      "createdAt": "2026-11-05T18:12:00Z",
+      "reactions": []
+    },
+    {
+      "id": "m_0035",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "agent_pacer",
+      "body": "11 going so far.\n\n5:30/km: Dele, Ines, Callum\n6:00/km: Fran, Tomasz, Hattie, Yusuf\n6:30/km+: Becky, Sanjay, Gareth, Mei",
+      "createdAt": "2026-11-05T18:12:40Z",
+      "reactions": [],
+      "agentAction": {
+        "requestedBy": "u_ines",
+        "description": "Message Dele, Fran and Becky their groups, so each leader knows who to wait for?",
+        "confirmLabel": "Message leaders",
+        "status": "pending"
+      }
+    },
+    {
+      "id": "m_0036",
+      "channelId": "ch_run_thursday_run",
+      "authorId": "u_hattie",
+      "body": "Running straight from work. Can someone grab me a bib?",
+      "createdAt": "2026-11-05T18:14:00Z",
+      "reactions": []
+    }
+  ],
+  "readState": [
+    {
+      "userId": "guest",
+      "conversationId": "dm_run_fran",
+      "lastReadAt": "2026-11-05T15:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_run_dele",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_run_pacer",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_gaming_kofi",
+      "lastReadAt": "2026-11-05T16:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_gaming_lobby",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_book_hannah",
+      "lastReadAt": "2026-11-05T16:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_book_bookmark",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_film_nadia",
+      "lastReadAt": "2026-11-05T12:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "conversationId": "dm_film_projectionist",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_run_thursday_run",
+      "lastReadAt": "2026-11-05T18:13:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_run_race_day",
+      "lastReadAt": "2026-11-05T12:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_run_routes",
+      "lastReadAt": "2026-11-05T15:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_run_kit_swap",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_run_committee",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_gaming_squad_night",
+      "lastReadAt": "2026-11-05T17:40:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_gaming_clips",
+      "lastReadAt": "2026-11-05T12:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_gaming_looking_for_group",
+      "lastReadAt": "2026-11-05T13:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_gaming_patch_notes",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_gaming_admins",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_book_this_month",
+      "lastReadAt": "2026-11-05T17:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_book_spoilers_ch_1_12",
+      "lastReadAt": "2026-11-05T10:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_book_next_pick",
+      "lastReadAt": "2026-11-05T11:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_book_meetup",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_book_organizers",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_film_friday_film",
+      "lastReadAt": "2026-11-05T14:10:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_film_next_pick",
+      "lastReadAt": "2026-11-05T09:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_film_reviews",
+      "lastReadAt": "2026-11-05T10:00:00Z"
+    },
+    {
+      "userId": "guest",
+      "channelId": "ch_film_off_topic",
+      "lastReadAt": "2026-11-05T18:15:00Z"
+    }
+  ]
+}
