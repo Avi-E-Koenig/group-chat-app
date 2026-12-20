@@ -2,10 +2,11 @@
 
 One file per lasting decision. Each records **who decided** (Avi), who drafted or reviewed it (Claude, GPT), the options and the reason.
 
-| #                                            | Decision                                                           | Status   |
-| -------------------------------------------- | ------------------------------------------------------------------ | -------- |
-| [0001](0001-build-in-the-open-with-ai.md)    | Build in the open: record AI involvement in the repo               | Accepted |
-| [0002](0002-stack.md)                        | Stack: Next.js + Supabase + Vercel                                 | Accepted |
-| [0003](0003-message-ordering.md)             | Message ordering: per-channel seq + (createdAt, id)                | Accepted |
-| [0004](0004-live-events-postgres-changes.md) | Live events: Postgres Changes for durable, Broadcast for ephemeral | Accepted |
-| [0005](0005-preview-images-copied.md)        | Link-preview images copied to our storage                          | Accepted |
+| #                                            | Decision                                                                   | Status             |
+| -------------------------------------------- | -------------------------------------------------------------------------- | ------------------ |
+| [0001](0001-build-in-the-open-with-ai.md)    | Build in the open: record AI involvement in the repo                       | Accepted           |
+| [0002](0002-stack.md)                        | Stack: Next.js + Supabase + Vercel                                         | Superseded by 0006 |
+| [0003](0003-message-ordering.md)             | Message ordering: per-channel seq + (createdAt, id)                        | Accepted           |
+| [0004](0004-live-events-postgres-changes.md) | Live events: Postgres Changes for durable, Broadcast for ephemeral         | Accepted           |
+| [0005](0005-preview-images-copied.md)        | Link-preview images copied to our storage                                  | Accepted           |
+| [0006](0006-stack-neon-ably.md)              | Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage | Proposed           |

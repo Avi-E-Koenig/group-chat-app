@@ -1,6 +1,6 @@
 # 0002. Stack: Next.js + Supabase + Vercel
 
-- **Status:** accepted, 2026-12-20
+- **Status:** superseded by [ADR 0006](0006-stack-neon-ably.md) (proposed, 2026-12-20). Accepted 2026-12-20; the Supabase free plan had no project slot left.
 - **Decided by:** Avi, after asking for an independent recommendation: "consult GPT and recommend a stack based on the product we are making."
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([stack review](../ai/reviews/2026-12-20-stack-gpt.md)).
 
