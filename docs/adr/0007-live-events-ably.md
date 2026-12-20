@@ -1,7 +1,7 @@
 # 0007. Live events: Ably as a hint channel, scoped tokens, revocation on removal
 
 - **Status:** proposed, 2026-12-20. Supersedes [ADR 0004](0004-live-events-postgres-changes.md).
-- **Decided by:** Avi chose Ably; this design is pending his review. Two parts are open choices for him (marked below).
+- **Decided by:** Avi chose Ably, the row-lock fix for the token race and invalidation for catch-up (2026-12-20). The rest of the design is pending his review.
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
 - **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 2.
 
@@ -37,7 +37,7 @@ Postgres is the truth (unchanged from plan v3). An event says only _that_ someth
 2. After commit, the server runs the job: **revoke the user's tokens by clientId** first, then publish the hint. A failed job stays in the table and a scheduled sweep retries it. A crash after commit can't leave a removed member with access for the token's remaining hour.
 3. The client reconnects with a token that no longer includes the channel. In the spike: cut off in 70–190 ms, with nothing received after the revoke call returned. A re-attach was refused (40160) while another member kept receiving every message.
 
-### Open choice for Avi (1): the token-issue race
+### Token-issue race: Avi chose (a), the row lock
 
 A token endpoint can read memberships just before a removal commits, and hand out a token _after_ the revocation. That token is newer than the revocation, so it isn't revoked, and it still includes the channel.
 
@@ -49,7 +49,7 @@ A token endpoint can read memberships just before a removal commits, and hand ou
 - A new membership needs a new capability: the `user:` hint tells the client to re-authenticate (`auth.authorize()`).
 - On reconnect and on focus, the client also **refetches its memberships from Postgres**. It subscribes to new channels, and unsubscribes from and **purges cached data of** channels it lost. A lost join or removal hint is therefore repaired.
 
-### Open choice for Avi (2): catching up on edits, reactions and RSVPs
+### Catch-up for edits, reactions and RSVPs: Avi chose (a), invalidation
 
 `seq > lastSeq` catches up new messages but misses changes to old ones: edits, deletes, reactions, RSVPs and previews. Plan v3 had this gap too.
 
