@@ -38,13 +38,14 @@ Supabase's free plan allows 2 active projects per owner, and both are in use. Av
 
 ### File storage (photos)
 
-| Option           | Free tier                                                                                                                            | Notes                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| **Backblaze B2** | 10 GB, no card; egress free up to 3× stored ([pricing](https://www.backblaze.com/cloud-storage/pricing))                             | S3 API: presigned upload URLs, private bucket, reads we sign after a membership check, exactly as the spec describes. Portable skill. |
-| Vercel Blob      | 1 GB, **2,000 uploads/month**; going over blocks Blob for 30 days ([pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing)) | The lockout is a risk for a live demo                                                                                                 |
-| UploadThing      | 2 GB (secondary; 16 MB per file on free, one source)                                                                                 | Simple DX; privacy model unverified                                                                                                   |
-| Cloudinary       | 25 credits/month ([docs](https://cloudinary.com/documentation/developer_onboarding_faq_free_plan))                                   | Built-in resizing; private delivery may be paid                                                                                       |
-| Cloudflare R2    | 10 GB free                                                                                                                           | Needs a card to enable, so it's out                                                                                                   |
+| Option                                             | Free tier                                                                                                                            | Notes                                                                                                                                                                                                                                   |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Neon Object Storage** (added after provisioning) | 5 GB per project on Free, egress shares the project's 5 GB/month ([plans](https://neon.com/docs/introduction/plans#object-storage))  | S3 API with presigned PUT/GET, private buckets. Lives in the Neon project we already have, and files branch with the database (copy-on-write), so every PR preview gets its own files. **Chosen**, see [provisioning](provisioning.md). |
+| **Backblaze B2**                                   | 10 GB, no card; egress free up to 3× stored ([pricing](https://www.backblaze.com/cloud-storage/pricing))                             | S3 API: presigned upload URLs, private bucket, reads we sign after a membership check, exactly as the spec describes. Portable skill.                                                                                                   |
+| Vercel Blob                                        | 1 GB, **2,000 uploads/month**; going over blocks Blob for 30 days ([pricing](https://vercel.com/docs/vercel-blob/usage-and-pricing)) | The lockout is a risk for a live demo                                                                                                                                                                                                   |
+| UploadThing                                        | 2 GB (secondary; 16 MB per file on free, one source)                                                                                 | Simple DX; privacy model unverified                                                                                                                                                                                                     |
+| Cloudinary                                         | 25 credits/month ([docs](https://cloudinary.com/documentation/developer_onboarding_faq_free_plan))                                   | Built-in resizing; private delivery may be paid                                                                                                                                                                                         |
+| Cloudflare R2                                      | 10 GB free                                                                                                                           | Needs a card to enable, so it's out                                                                                                                                                                                                     |
 
 ### The rest
 
@@ -53,7 +54,7 @@ Supabase's free plan allows 2 active projects per owner, and both are in use. Av
 - **Link previews:** Vercel Node function with `after()`, unchanged.
 - **Retrying event publishes:** events are hints (plan v3) and clients catch up from Postgres, so publishing after commit is best-effort by design. A Durable Object can also be called straight from the send action.
 
-## Candidate stack (Claude's lean, pending GPT and Avi)
+## Candidate stack (Claude's lean before GPT and Avi; outcome below)
 
 Next.js on Vercel · **Neon** (branch per PR) · **Drizzle** + RLS via `set_config` · **Better Auth** · **Cloudflare Durable Objects** for realtime · **Backblaze B2** for photos · Forward Email SMTP.
 
@@ -77,3 +78,10 @@ Full text: [review](../ai/reviews/2026-12-20-backend-options-gpt.md). In short:
 - **Before committing:** a 1–2 day spike proving pooled RLS isolation, private-channel revocation when a notification is dropped, and browser-to-B2 uploads.
 
 After the review, Claude found that Ably has a Token Revocation API, which addresses GPT's main concern about Ably.
+
+## Outcome so far (2026-12-20)
+
+- **Realtime: Ably** (Avi, GPT's pick) over Cloudflare Durable Objects. Less code we own; token revocation covers removed members.
+- **Storage: Neon Object Storage** (Avi) over Backblaze B2. Found while provisioning Neon; checked before choosing, see [provisioning](provisioning.md).
+- **Neon Realtime (beta)** was also found and is noted, not chosen: no RLS support yet and no typing/presence, which the spec needs.
+- **Nothing is final until the proving spike passes.** Its results go in `docs/spikes/` and decide the ADRs that supersede 0002 and 0004.
