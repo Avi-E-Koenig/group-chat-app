@@ -11,3 +11,7 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Claude** folded every finding into [plan v1](../plan/architecture.md).
 - **Avi** asked for this repo to be public from the start, with the plan as the first PR and the AI process recorded ([ADR 0001](../adr/0001-build-in-the-open-with-ai.md)).
 - **Open, waiting for Avi:** stack confirmation, link previews now or later, and the product decisions (threads, phone navigation, notifications) after reading the starter spec.
+- **Avi** clicked Start challenge on FM. Claude downloaded the starter in its own browser session, at Avi's request ("make sure to spin up your own browser"). It added the starter unmodified (PR #2); spec and guidance stay local under the starter's `.gitignore`.
+- **Claude** read the spec and revised the plan to v2: guest data layer, the spec's revocation, preview and keep-alive rules, delivery in FM's seven stages.
+- **GPT round 2** checked v2 against the spec ([review](reviews/2026-12-20-plan-v2-gpt.md)). Biggest catch: v1's periodic re-sync would break the spec's "no polling" rule. GPT retracted its own round-1 suggestion, and the plan now re-syncs only on reconnect, focus or a detected gap.
+- **Avi:** "open and close browser as you need info but don't keep it open when not used", to save resources for parallel sessions.
