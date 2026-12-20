@@ -44,16 +44,16 @@ Timing (from this laptop, Israel → Frankfurt): the HTTP driver did 300 transac
 
 **Risk:** a member removed from a private channel keeps receiving its live events.
 
-**Setup:** mirrors the planned flow. The server publishes (API key). The browser client connects with tokens from our auth endpoint, whose capability lists only the user's current channels plus their personal channel. On removal: delete the membership, then `revokeTokens([{ type: 'clientId', value }])`. During removal a message is published every 100 ms. 3 trials.
+**Setup:** mirrors the planned flow, plus a control member who stays subscribed. That proves the messages the removed user must not get were really delivered (added after GPT's review: the first version ignored publish failures). The server publishes (API key). The browser client connects with tokens from our auth endpoint, whose capability lists only the user's current channels plus their personal channel. On removal: delete the membership, then `revokeTokens([{ type: 'clientId', value }])`. During removal a message is published every 100 ms. 3 trials.
 
-| What                                                                      | Result                                |
-| ------------------------------------------------------------------------- | ------------------------------------- |
-| Delivery while a member                                                   | 67–225 ms                             |
-| Connection cut after the revoke call                                      | **70–190 ms** (`40141 token revoked`) |
-| Messages received after the revoke call returned                          | **0** in every trial                  |
-| Messages received after reconnecting                                      | **0**                                 |
-| Re-attach with a fresh token from our endpoint                            | **refused** `40160` (capability)      |
-| Client back online (other channels) with `disconnectedRetryTimeout: 2000` | ~3.1 s, no manual reconnect           |
+| What                                                                      | Result                                                                                                                       |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Delivery while a member                                                   | 67–225 ms                                                                                                                    |
+| Connection cut after the revoke call                                      | **70–190 ms** (`40141 token revoked`)                                                                                        |
+| Messages received after the revoke call returned                          | **0** in every trial, while a control member who stayed received all 15–16 published in the window (every publish succeeded) |
+| Messages received after reconnecting                                      | **0**                                                                                                                        |
+| Re-attach with a fresh token from our endpoint                            | **refused** `40160` (capability)                                                                                             |
+| Client back online (other channels) with `disconnectedRetryTimeout: 2000` | ~3.1 s, no manual reconnect                                                                                                  |
 
 Found along the way:
 
