@@ -1,0 +1,20 @@
+{
+  "name": "usuals-spike",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway proving spike: Neon pooled RLS, Ably revocation, Neon Object Storage browser uploads. Not app code.",
+  "scripts": {
+    "rls": "node rls.mjs",
+    "ably": "node ably-revoke.mjs",
+    "upload": "node upload.mjs"
+  },
+  "dependencies": {
+    "@ably/pubsub-device": "^3.4.1",
+    "@ably/pubsub-server": "^3.4.1",
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@aws-sdk/s3-request-presigner": "^3.1194.0",
+    "@neondatabase/serverless": "^1.2.2",
+    "pg": "^8.23.1",
+    "ws": "^8.23.4"
+  }
+}
