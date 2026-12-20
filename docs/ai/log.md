@@ -35,3 +35,12 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
   - **Database:** the transaction-local pattern held across 4,000+ pooled requests and fails closed. A deliberate negative control showed a session-level setting leaking to other requests, even across drivers. Claude's first run caught that by accident, because the control ran before a clean check. So the user-setting helper becomes a code-level rule with a CI check.
   - **Ably:** revocation cut a removed member off in 70–190 ms, with nothing delivered afterwards and rejoin refused. Found: new accounts bill per user and refuse the classic SDK, so the app moves to `@ably/pubsub-server` + `@ably/pubsub-device`. Also, a 1.4 s clock lag on this machine plus the token fetched during revocation locked the user out for ~20 s. Fixed with `queryTime` and a 2 s retry; Claude measured the skew before choosing the fix.
   - **Storage:** browser upload with progress, 5 s signed reads that expire, and enforced size all work out of the box. Content type was **not** enforced (an HTML file went through a JPEG link) until the header was signed, so uploads also get a real-type check.
+- **ADRs 0006–0009 drafted** (Avi: "yes make sure to PR and manage a clean organized professional commit history"). Claude marked Avi's decisions as decided and the rest as proposed. **GPT** reviewed the drafts ([review](reviews/2026-12-20-adrs-gpt.md)): accept 0006, revise 0007–0009. Claude checked every claim against the code first. Changes that came out of it:
+  - The spike's Ably check ignored publish failures. It now has a control member and has been rerun (fix on PR #4).
+  - Revocation now goes through an outbox.
+  - Typing gets its own channel, so clients can't forge hints.
+  - The database uses the WebSocket driver: the HTTP driver can't run interactive transactions.
+  - Uploads are staged, validated and copied. Claude checked that Neon storage supports server-side copy first.
+  - PR branches start from seed data.
+
+  Two choices are left for Avi in 0007: the token-issue race (row lock vs versioned channels), and catch-up for edits (invalidation, now Claude's pick too, vs a change counter).
