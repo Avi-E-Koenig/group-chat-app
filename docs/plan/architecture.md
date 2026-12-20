@@ -10,7 +10,7 @@
 - **v1** (2026-12-20): GPT review folded in; see [the review and what was accepted](../ai/reviews/2026-12-20-architecture-gpt.md).
 - **v2** (2026-12-20): read against the challenge's starter spec (`spec/technical-requirements.md`, `spec/milestones.md`). Added the guest data layer, the spec's revocation, preview and keep-alive rules, and delivery by FM's seven stages. Link previews are Core, so they're no longer optional. A second GPT round checked v2 against the spec ([review](../ai/reviews/2026-12-20-plan-v2-gpt.md)).
 - **v3** (2026-12-20): Avi's decisions recorded. Stack confirmed after GPT's independent pick ([review](../ai/reviews/2026-12-20-stack-gpt.md)). Durable events move from database Broadcast to **Postgres Changes**, so access is re-checked per event and topic versioning is dropped. Ordering and preview-image choices settled.
-- **v4** (2026-12-20): off Supabase, whose free plan had no project slot left. The new stack is Neon, Better Auth, Ably and Neon Object Storage, explored in the [options](backend-options.md), proven by the [spike](../spikes/2026-12-20-backend-proof.md) and accepted as [ADRs 0006–0009](../adr/).
+- **v4** (2026-12-20): off Supabase, whose free plan had no project slot left. The new stack is Neon, Better Auth, Ably and Neon Object Storage, explored in the [options](backend-options.md), proven by the [spike](../spikes/2026-12-20-backend-proof.md) and accepted as [ADRs 0006–0009](../adr/). Diagrams added for the system, the send and catch-up paths, removal, uploads and CI.
 
 ## Goal
 
@@ -20,6 +20,48 @@
 ## System ([ADR 0006](../adr/0006-stack-neon-ably.md))
 
 Next.js on Vercel is the only code we run. Everything private goes through it, and Ably only ever carries content-free hints.
+
+```mermaid
+flowchart LR
+  accTitle: System overview
+  accDescr: Next.js on Vercel is the only code we run; everything private goes through it, and Ably only carries content-free hints.
+
+  subgraph browser["Browser"]
+    member["Member UI<br>MemberSource"]:::client
+    guest["Guest UI<br>GuestSource, local store"]:::client
+  end
+
+  subgraph vercel["Vercel: Next.js"]
+    tokenApi["/api/ably/token"]:::server
+    actions["Server actions<br>withUser transaction"]:::server
+    guestApi["Guest-data route<br>private channels stubbed"]:::server
+  end
+
+  ably(["Ably<br>hints, typing, presence"]):::vendor
+
+  subgraph neon["Neon, Frankfurt"]
+    pg[("Postgres<br>RLS on every app table")]:::store
+    bucket[("Object Storage<br>private bucket")]:::store
+  end
+
+  mail(["Forward Email SMTP"]):::vendor
+
+  member <-. "subscribe: hints" .-> ably
+  member -- "token request" --> tokenApi
+  member -- "reads and writes" --> actions
+  member -- "presigned PUT and GET" --> bucket
+  guest -- "sample data + script, once" --> guestApi
+  tokenApi -- "requestToken" --> ably
+  tokenApi --> pg
+  actions -- "publish after commit" --> ably
+  actions --> pg
+  actions -- "auth email" --> mail
+
+  classDef client fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+  classDef server fill:#a7f3d0,stroke:#047857,color:#1f2937
+  classDef vendor fill:#ddd6fe,stroke:#6d28d9,color:#1f2937
+  classDef store fill:#fde68a,stroke:#b45309,color:#1f2937
+```
 
 - **Hosting:** Next.js App Router on Vercel (Avi's Pro team). Vercel Functions support WebSockets, but the spec warns against hosting a chat's connections there (instances don't share memory), so Ably is the socket layer. GPT agreed our own WebSocket server is unneeded at this scale.
 - **Database:** Neon Postgres 18 in Frankfurt, created through Vercel's Neon integration (Avi's Neon org is Vercel-managed). Drizzle for schema and migrations. Neon resumes a suspended compute on the next request, so no keep-alive ping is needed (Supabase paused after a week).
@@ -49,6 +91,30 @@ Next.js on Vercel is the only code we run. Everything private goes through it, a
 
 A send is one locked, idempotent transaction; the hint goes out only after it commits, and other clients fetch the message itself through RLS.
 
+```mermaid
+sequenceDiagram
+  accTitle: Sending a message
+  accDescr: A send is one locked, idempotent transaction; the hint goes out only after it commits, and other clients fetch the message itself through RLS.
+
+  participant sender as Sender
+  participant action as Server action
+  participant pg as Postgres
+  participant ably as Ably
+  participant other as Other member
+
+  sender->>action: send(channelId, clientMsgId, body)
+  action->>pg: withUser: BEGIN + set_config(app.user_id, true)
+  action->>pg: lock channel row, check clientMsgId
+  action->>pg: insert message, seq = 18
+  action->>pg: COMMIT
+  action-->>sender: row (seq 18)
+  action->>ably: publish ch:42 { type, channelId, id, seq }
+  ably-->>other: hint
+  other->>action: fetch seq > 17
+  action->>pg: withUser: SELECT under RLS
+  action-->>other: message 18
+```
+
 - Writes go through server actions running in `withUser`. The user's identity comes from the Better Auth session, never from the client.
 - **No duplicate sends:**
   1. The send takes the channel lock first.
@@ -76,6 +142,25 @@ A send is one locked, idempotent transaction; the hint goes out only after it co
 
 On every (re)connect the client buffers live hints while it fetches from Postgres, then drains the buffer, so nothing falls between the two.
 
+```mermaid
+sequenceDiagram
+  accTitle: Catch-up handshake
+  accDescr: On every reconnect the client buffers live hints while it fetches from Postgres, then drains the buffer, so nothing falls between the two.
+
+  participant client as Client
+  participant ably as Ably
+  participant server as Server action
+
+  client->>ably: subscribe ch:42
+  ably-->>client: attached
+  Note over client: buffer hints from here
+  client->>server: memberships, then messages seq > 17
+  server-->>client: rows 18..21 (RLS)
+  Note over client: merge, dedupe by id
+  Note over client: drain buffer, refetch on a gap
+  Note over client: purge lost channels, invalidate views
+```
+
 - Subscribe → wait for attached → buffer hints → fetch from the database → merge and dedupe → drain the buffer. Repeat on every reconnect.
 - The contiguous cursor only advances without gaps: if 103 arrives before 102, it stays at 101 and refetches.
 - **Edits, deletes, reactions, RSVPs and previews** are caught up by **invalidation** (Avi's choice): on reconnect, on focus and on a detected gap, every cached view that can change is refetched. That covers the open channel, other cached channels, threads, unread counts and meet-ups. Never on a timer: the spec forbids polling.
@@ -86,6 +171,31 @@ On every (re)connect the client buffers live hints while it fetches from Postgre
 ### Losing access
 
 Removal, leaving and sign-out go through an outbox, and the server revokes the user's Ably tokens before it publishes anything about the change.
+
+```mermaid
+sequenceDiagram
+  accTitle: Removing a member
+  accDescr: Removal goes through an outbox, and the server revokes the user's Ably tokens before it publishes anything about the change.
+
+  participant admin as Admin
+  participant action as Server
+  participant pg as Postgres
+  participant ably as Ably
+  participant removed as Removed member
+
+  admin->>action: remove(member)
+  action->>pg: withUser: delete membership + realtime_jobs row, COMMIT
+  action->>ably: revokeTokens(clientId)
+  rect rgba(220, 38, 38, 0.18)
+    Note over ably,removed: removal window ≈ 0.2 s, no content
+    ably-->>removed: disconnected (40141)
+  end
+  action->>ably: publish removal hint
+  removed->>action: new token
+  Note over action: memberships FOR SHARE,<br>requestToken before COMMIT
+  action-->>removed: capability without ch:42
+  removed-xably: attach ch:42 refused (40160)
+```
 
 - **Tokens:** `/api/ably/token` lists only current memberships plus the user's `user:` channel, with a 1-hour TTL.
   - It reads the memberships `FOR SHARE` and requests the token from Ably before committing (Avi's choice). So a token is either issued before a removal and covered by its revocation, or issued after it without the channel.
@@ -113,6 +223,26 @@ Removal, leaving and sign-out go through an outbox, and the server revokes the u
 
 A photo is uploaded to a staging key, checked, then copied to a key only the server writes, so a replayed upload can never replace a validated photo.
 
+```mermaid
+sequenceDiagram
+  accTitle: Uploading a photo
+  accDescr: A photo is uploaded to a staging key, checked, then copied to a key only the server writes, so a replayed upload can never replace a validated photo.
+
+  participant browser as Browser
+  participant action as Server action
+  participant bucket as Object Storage
+
+  browser->>action: intent(channelId, type, size)
+  Note over action: membership, type, size, daily quota
+  action-->>browser: presigned PUT incoming/{uploadId}
+  browser->>bucket: PUT, signed length + content-type
+  bucket-->>browser: progress events, 200
+  browser->>action: confirm(uploadId)
+  action->>bucket: read first bytes: magic number
+  action->>bucket: copy to c/{channelId}/{uuid}, delete staging
+  action-->>browser: attachment id
+```
+
 - Resized in the browser (2048 px), uploaded straight to the bucket with `XMLHttpRequest` for a progress bar (Vercel caps request bodies at 4.5 MB).
 - **Intent:** an `uploads` row binds uploader, channel and staging key. Only JPEG, PNG, WebP and GIF, at most 10 MB, within a per-user daily quota.
 - The signature covers the length **and** the content type. Without that, the spike stored an HTML file through a JPEG link.
@@ -129,6 +259,25 @@ A photo is uploaded to a staging key, checked, then copied to a key only the ser
 ## Guest data layer (from the spec; shapes the whole client)
 
 The UI talks to one `ChatSource` interface; members get the server, guests a local store that never touches the database, and private channels are stubbed before they leave the server.
+
+```mermaid
+flowchart TD
+  accTitle: Two data sources behind one interface
+  accDescr: The UI talks to one ChatSource interface; members get the server, guests a local store that never touches the database, and private channels are stubbed before they leave the server.
+
+  ui["UI components and hooks"]:::client --> source{{"ChatSource"}}:::client
+  source --> memberSrc["MemberSource<br>server actions + Ably"]:::client
+  source --> guestSrc["GuestSource<br>in-browser store"]:::client
+  memberSrc --> pg[("Postgres, RLS")]:::store
+  guestApi["Guest-data route<br>stubs to { id, isPrivate: true }"]:::server -- "data + script, via the same store action" --> guestSrc
+  samples[("data/sample-clubs.json")]:::store --> guestApi
+  script[("data/guest-script.json")]:::store --> guestApi
+  guestSrc -- "never" --x pg
+
+  classDef client fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+  classDef server fill:#a7f3d0,stroke:#047857,color:#1f2937
+  classDef store fill:#fde68a,stroke:#b45309,color:#1f2937
+```
 
 - Guests never touch the database, storage or Ably. They run on an **in-browser store** seeded from `data/sample-clubs.json`. Everything they do is lost on reload.
 - The UI talks to one **`ChatSource` interface** with two implementations: `MemberSource` (server actions + Ably) and `GuestSource` (local store). It's built in stage 1, because adding a second source later is the expensive way round.
@@ -177,6 +326,24 @@ The UI talks to one `ChatSource` interface; members get the server, guests a loc
 ## CI/CD: target app PR 3–5 min (was 6–19), release 3–6 min (was 8–10)
 
 A 10-second classifier sends each PR only to the jobs its files need, and one aggregate check is the only required status, so skipped jobs can't hide failures.
+
+```mermaid
+flowchart LR
+  accTitle: PR pipeline
+  accDescr: A 10-second classifier sends each PR only to the jobs its files need, and one aggregate check is the only required status, so skipped jobs can't hide failures.
+
+  pr(["Pull request"]):::client --> classify["changes classifier<br>10 s"]:::server
+  classify -- "any code" --> static["static: lint, types, unit<br>60 to 90 s"]:::server
+  classify -- "db, auth, contracts" --> db["db: migrations, RLS<br>Neon branch from seed, 2 to 3 min"]:::server
+  classify -- "app code" --> e2e["Chromium critical flows<br>3 to 5 min"]:::server
+  static --> gate{{"required: all-checks<br>fails on any unexpected skip"}}:::danger
+  db --> gate
+  e2e --> gate
+
+  classDef client fill:#bfdbfe,stroke:#1d4ed8,color:#1f2937
+  classDef server fill:#a7f3d0,stroke:#047857,color:#1f2937
+  classDef danger fill:#fecaca,stroke:#b91c1c,color:#1f2937
+```
 
 - **The classifier routes each PR to path-filtered parallel jobs:**
   - static (lint, types, unit): 60–90 s, on any code change (a docs-only PR runs only the aggregate check);
