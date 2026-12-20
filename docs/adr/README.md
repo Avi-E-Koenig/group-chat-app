@@ -9,7 +9,7 @@ One file per lasting decision. Each records **who decided** (Avi), who drafted o
 | [0003](0003-message-ordering.md)             | Message ordering: per-channel seq + (createdAt, id)                        | Accepted           |
 | [0004](0004-live-events-postgres-changes.md) | Live events: Postgres Changes for durable, Broadcast for ephemeral         | Superseded by 0007 |
 | [0005](0005-preview-images-copied.md)        | Link-preview images copied to our storage                                  | Accepted           |
-| [0006](0006-stack-neon-ably.md)              | Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage | Proposed           |
-| [0007](0007-live-events-ably.md)             | Live events: Ably as a hint channel, scoped tokens, revocation on removal  | Proposed           |
-| [0008](0008-database-access-rls.md)          | Database access: RLS with a transaction-local user, non-owner role         | Proposed           |
-| [0009](0009-photo-storage.md)                | Photos: Neon Object Storage, presigned uploads, short-lived signed reads   | Proposed           |
+| [0006](0006-stack-neon-ably.md)              | Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage | Accepted           |
+| [0007](0007-live-events-ably.md)             | Live events: Ably as a hint channel, scoped tokens, revocation on removal  | Accepted           |
+| [0008](0008-database-access-rls.md)          | Database access: RLS with a transaction-local user, non-owner role         | Accepted           |
+| [0009](0009-photo-storage.md)                | Photos: Neon Object Storage, presigned uploads, short-lived signed reads   | Accepted           |

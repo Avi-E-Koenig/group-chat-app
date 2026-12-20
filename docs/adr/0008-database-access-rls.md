@@ -1,7 +1,7 @@
 # 0008. Database access: RLS with a transaction-local user, non-owner role
 
-- **Status:** proposed, 2026-12-20.
-- **Decided by:** pending Avi.
+- **Status:** accepted, 2026-12-20 (Avi: "I approve").
+- **Decided by:** Avi.
 - **Drafted by:** Claude Code. **Raised by:** GPT as a P0 risk ([options review](../ai/reviews/2026-12-20-backend-options-gpt.md)). **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
 - **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 1.
 

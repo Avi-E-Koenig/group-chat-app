@@ -1,6 +1,6 @@
 # 0004. Live events: Postgres Changes for durable events, Broadcast/Presence for ephemeral ones
 
-- **Status:** superseded by [ADR 0007](0007-live-events-ably.md) (proposed, 2026-12-20), with the move off Supabase. Accepted 2026-12-20; superseded plan v2's "Broadcast from the database".
+- **Status:** superseded by [ADR 0007](0007-live-events-ably.md) (2026-12-20), with the move off Supabase. Accepted 2026-12-20; superseded plan v2's "Broadcast from the database".
 - **Decided by:** Avi (chose the recommended option). **Drafted by:** Claude Code. **Proposed by:** GPT, in the [stack review](../ai/reviews/2026-12-20-stack-gpt.md).
 
 ## Context

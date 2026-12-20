@@ -47,3 +47,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 
 - **Avi decided** both open choices in ADR 0007, taking the recommended option each time: mint Ably tokens under a membership row lock, and catch up on edits, reactions and RSVPs by refetching views on reconnect, focus or a gap.
 - **Avi chose Better Auth** as a library: "The part about better auth sounds good." Every component of ADR 0006 is now decided; the ADRs as a whole wait for his acceptance.
+- **Avi accepted ADRs 0006–0009** after a plain-language summary of each and its cost: "I approve." Next: plan v4, then resume the grilling.

@@ -1,6 +1,6 @@
 # 0006. Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage
 
-- **Status:** proposed, 2026-12-20. Supersedes [ADR 0002](0002-stack.md).
+- **Status:** accepted, 2026-12-20 (Avi: "I approve"). Supersedes [ADR 0002](0002-stack.md).
 - **Decided by:** Avi, every component: Neon instead of Supabase, Ably for realtime, Neon Object Storage for files, and Better Auth ("sounds good", 2026-12-20, after GPT agreed with it).
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([options review](../ai/reviews/2026-12-20-backend-options-gpt.md), [ADR review](../ai/reviews/2026-12-20-adrs-gpt.md): "accept 0006"), and the [proving spike](../spikes/2026-12-20-backend-proof.md).
 

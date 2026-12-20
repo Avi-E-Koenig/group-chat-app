@@ -1,7 +1,7 @@
 # 0009. Photos: Neon Object Storage, validated uploads, short-lived signed reads
 
-- **Status:** proposed, 2026-12-20.
-- **Decided by:** Avi chose Neon Object Storage over Backblaze B2 ([provisioning](../plan/provisioning.md)). The rules below are pending his review.
+- **Status:** accepted, 2026-12-20 (Avi: "I approve").
+- **Decided by:** Avi chose Neon Object Storage over Backblaze B2 ([provisioning](../plan/provisioning.md)). He accepted the rules below.
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
 - **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 3.
 
