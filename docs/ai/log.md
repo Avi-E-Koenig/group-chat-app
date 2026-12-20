@@ -46,3 +46,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
   Two choices are left for Avi in 0007: the token-issue race (row lock vs versioned channels), and catch-up for edits (invalidation, now Claude's pick too, vs a change counter).
 
 - **Avi decided** both open choices in ADR 0007, taking the recommended option each time: mint Ably tokens under a membership row lock, and catch up on edits, reactions and RSVPs by refetching views on reconnect, focus or a gap.
+- **Avi chose Better Auth** as a library: "The part about better auth sounds good." Every component of ADR 0006 is now decided; the ADRs as a whole wait for his acceptance.

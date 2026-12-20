@@ -1,9 +1,7 @@
 # 0006. Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage
 
 - **Status:** proposed, 2026-12-20. Supersedes [ADR 0002](0002-stack.md).
-- **Decided by:** Avi:
-  - **Decided:** Neon instead of Supabase, Ably for realtime, Neon Object Storage for files.
-  - **Pending:** Better Auth.
+- **Decided by:** Avi, every component: Neon instead of Supabase, Ably for realtime, Neon Object Storage for files, and Better Auth ("sounds good", 2026-12-20, after GPT agreed with it).
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([options review](../ai/reviews/2026-12-20-backend-options-gpt.md), [ADR review](../ai/reviews/2026-12-20-adrs-gpt.md): "accept 0006"), and the [proving spike](../spikes/2026-12-20-backend-proof.md).
 
 ## Context
@@ -18,7 +16,7 @@ Supabase bundled four things, each now replaced separately: database, auth, real
 | -------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Hosting  | Next.js on Vercel (Avi's Pro team)                                     | Unchanged from 0002                                                                                                                                                   |
 | Database | **Neon** Postgres 18, Frankfurt, Free plan, via the Vercel integration | A branch per PR fits the CI plan; scale-to-zero; 100 free projects. Avi's Neon org is Vercel-managed, so projects are created through Vercel                          |
-| Auth     | **Better Auth** as a library _(proposed)_                              | Users live in our Postgres: real foreign keys, RLS on our own tables, no vendor quota, runs fully offline in CI. Email through the existing Forward Email SMTP sender |
+| Auth     | **Better Auth** as a library                                           | Users live in our Postgres: real foreign keys, RLS on our own tables, no vendor quota, runs fully offline in CI. Email through the existing Forward Email SMTP sender |
 | Realtime | **Ably** Pub/Sub                                                       | GPT's pick over Cloudflare Durable Objects: +4–7 days of work against +8–14. Token revocation removes members live (spike: 70–190 ms)                                 |
 | Files    | **Neon Object Storage**                                                | Lives in the Neon project, branches with the database, S3 API (portable). Found while provisioning; [checked before choosing](../plan/provisioning.md)                |
 | ORM      | Drizzle                                                                | Typed SQL close to Postgres; runs `transaction()` with the access helper from [ADR 0008](0008-database-access-rls.md)                                                 |
