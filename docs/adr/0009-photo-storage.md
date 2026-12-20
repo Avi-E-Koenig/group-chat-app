@@ -1,0 +1,27 @@
+# 0009. Photos: Neon Object Storage, validated uploads, short-lived signed reads
+
+- **Status:** accepted, 2026-12-20 (Avi: "I approve").
+- **Decided by:** Avi chose Neon Object Storage over Backblaze B2 ([provisioning](../plan/provisioning.md)). He accepted the rules below.
+- **Drafted by:** Claude Code. **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
+- **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 3.
+
+## Context
+
+Photos in a private channel are private content. The spec wants uploads with progress, and link-preview images copied to our storage ([ADR 0005](0005-preview-images-copied.md)). A signed read link can't be revoked once issued, and anyone holding it can download the file again until it expires. So its lifetime is the leak window after a removal.
+
+## Decision
+
+- **One private bucket per environment.** Keys never contain file names.
+- **Upload intent:** the browser asks our server, which checks membership, type (JPEG, PNG, WebP, GIF), size (≤ 10 MB) and a per-user daily quota. It records an `uploads` row binding uploader, channel and a staging key `incoming/{uploadId}`, and returns a presigned PUT for that key. The signature covers the content length **and the content-type header** (`signableHeaders`); without that, the spike stored an HTML file through a JPEG link. The browser uploads directly, with `XMLHttpRequest` progress events.
+- **Confirm:** the server rechecks membership, reads the staged object's first bytes and checks the real type (magic bytes). Then it **copies** the object to a server-only key `c/{channelId}/{uuid}` and deletes the staging object. Only the copy is ever referenced. Replaying the presigned PUT can then only overwrite the dead staging key, never a validated photo. (Server-side copy was checked on Neon storage.)
+- **Read:** photos resolve through an authorized attachment row. The server signs a GET valid **60 seconds** after a membership check, with `Content-Type` forced to the stored type, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`. The client asks again when the link expires.
+- **Preview images** (ADR 0005) go through the same confirm step.
+- **Branches:** PR preview branches are created from a **seed branch with synthetic data**, never from production. Copy-on-write would otherwise hand production's private photos, and database rows, to every preview.
+
+## Consequences
+
+- A removed member's already-issued link works for up to 60 seconds.
+- CORS allows any origin (Neon's default). That's acceptable because every write needs our signature, and the staging-then-copy flow limits what a write can do.
+- Staged uploads that never get confirmed are deleted by a scheduled sweep.
+- The credentials API is marked beta. Each environment gets its own credential, rotated if leaked. The spike's non-expiring credential is replaced before real users.
+- Free plan: 5 GB of storage per project. Egress shares the project's 5 GB a month with Postgres, and exceeding it suspends compute. The upload quota protects this budget; client-side resizing alone wouldn't, because a client can skip it.

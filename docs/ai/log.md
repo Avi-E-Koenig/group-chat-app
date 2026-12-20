@@ -35,3 +35,23 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
   - **Database:** the transaction-local pattern held across 4,000+ pooled requests and fails closed. A deliberate negative control showed a session-level setting leaking to other requests, even across drivers. Claude's first run caught that by accident, because the control ran before a clean check. So the user-setting helper becomes a code-level rule with a CI check.
   - **Ably:** revocation cut a removed member off in 70–190 ms, with nothing delivered afterwards and rejoin refused. Found: new accounts bill per user and refuse the classic SDK, so the app moves to `@ably/pubsub-server` + `@ably/pubsub-device`. Also, a 1.4 s clock lag on this machine plus the token fetched during revocation locked the user out for ~20 s. Fixed with `queryTime` and a 2 s retry; Claude measured the skew before choosing the fix.
   - **Storage:** browser upload with progress, 5 s signed reads that expire, and enforced size all work out of the box. Content type was **not** enforced (an HTML file went through a JPEG link) until the header was signed, so uploads also get a real-type check.
+- **ADRs 0006–0009 drafted** (Avi: "yes make sure to PR and manage a clean organized professional commit history"). Claude marked Avi's decisions as decided and the rest as proposed. **GPT** reviewed the drafts ([review](reviews/2026-12-20-adrs-gpt.md)): accept 0006, revise 0007–0009. Claude checked every claim against the code first. Changes that came out of it:
+  - The spike's Ably check ignored publish failures. It now has a control member and has been rerun (fix on PR #4).
+  - Revocation now goes through an outbox.
+  - Typing gets its own channel, so clients can't forge hints.
+  - The database uses the WebSocket driver: the HTTP driver can't run interactive transactions.
+  - Uploads are staged, validated and copied. Claude checked that Neon storage supports server-side copy first.
+  - PR branches start from seed data.
+
+  Two choices are left for Avi in 0007: the token-issue race (row lock vs versioned channels), and catch-up for edits (invalidation, now Claude's pick too, vs a change counter).
+
+- **Avi decided** both open choices in ADR 0007, taking the recommended option each time: mint Ably tokens under a membership row lock, and catch up on edits, reactions and RSVPs by refetching views on reconnect, focus or a gap.
+- **Avi chose Better Auth** as a library: "The part about better auth sounds good." Every component of ADR 0006 is now decided; the ADRs as a whole wait for his acceptance.
+- **Avi accepted ADRs 0006–0009** after a plain-language summary of each and its cost: "I approve." Next: plan v4, then resume the grilling.
+- **Detour: diagrams.** Avi pointed Claude at an open-source Mermaid skill (https://github.com/mgranberry/mermaid-diagram-skill) and asked for one "tailored for you". It has no license, so Claude wrote its own user-level skill from the ideas, without copying files:
+  - when to draw and when not;
+  - accessible titles and descriptions;
+  - a palette that works in GitHub's light and dark modes;
+  - a checker that renders every diagram in both, which Claude then looks at.
+- **Plan v4 with diagrams** (Avi: "let's go over the design markdown and architecture and add some visuals"). `DESIGN.md` was left alone: it is FM's visual design spec (tokens and swatches), where a diagram would be decoration. The plan was still v3 (Supabase), and diagrams must match the accepted ADRs, so Claude rewrote it as v4 and added seven diagrams. Rendering caught three layout problems (crossing lines, dark-mode text hidden by a highlight, an ambiguous edge); each was fixed and re-checked.
+- **GPT** checked v4 against the ADRs and the spec ([review](reviews/2026-12-20-plan-v4-gpt.md)); Claude verified the spec claims and folded in all 21 gaps.
