@@ -12,7 +12,7 @@
 // Ably accounts on MAU pricing refuse the classic `ably` package (error 40168):
 // servers use @ably/pubsub-server (not counted as users), browsers use
 // @ably/pubsub-device (counted by clientId).
-import { createHttpClient } from '@ably/pubsub-server'
+import { createHttpClient, createRealtimeClient } from '@ably/pubsub-server'
 import { createClient } from '@ably/pubsub-device'
 
 const key = process.env.ABLY_API_KEY
@@ -56,6 +56,11 @@ async function trial(n) {
   b.connection.on((s) => log(`connection ${s.previous}→${s.current}${s.reason ? ` (${s.reason.code} ${s.reason.message.slice(0, 60)})` : ''}`))
   const ch = b.channels.get(channelName)
   ch.on((s) => log(`channel ${s.previous}→${s.current}${s.reason ? ` (${s.reason.code})` : ''}`))
+  // Control observer: a member who stays, proving the messages B must not get
+  // were really published and delivered.
+  const control = createRealtimeClient({ key })
+  const controlGot = []
+  await control.channels.get(channelName).subscribe((m) => controlGot.push(m.data))
   const received = []
   await ch.subscribe((m) => received.push({ name: m.data, ms: t0 ? Math.round(now() - t0) : null }))
 
@@ -72,7 +77,9 @@ async function trial(n) {
   t0 = now()
   log('revoke: start')
   let k = 0
-  const ticker = setInterval(() => pubCh.publish('msg', `after-${k++}`).catch(() => {}), 100)
+  let pubOk = 0
+  let pubFail = 0
+  const ticker = setInterval(() => pubCh.publish('msg', `after-${k++}`).then(() => pubOk++, () => pubFail++), 100)
   const res = await rest.auth.revokeTokens([{ type: 'clientId', value: userId }])
   const revokedAt = Math.round(now() - t0)
   log(`revoke: done (${res.successCount} ok, ${res.failureCount} failed)`)
@@ -102,19 +109,21 @@ async function trial(n) {
 
   const leaked = received.filter((r) => r.name.startsWith('after-'))
   const leakedAfterRevokeReturned = leaked.filter((l) => l.ms > revokedAt)
+  const controlAfter = controlGot.filter((d) => d.startsWith('after-')).length
+  control.close()
   b.close()
-  return { n, deliveryMs, events, leaked, leakedAfterRevokeReturned, revokedAt, sentAfter: k, rejoin, gotAfterReconnect }
+  return { n, delivered: received.some((r) => r.name === 'before-removal'), revokeOk: res.successCount === 1 && res.failureCount === 0, pubOk, pubFail, controlAfter, deliveryMs, events, leaked, leakedAfterRevokeReturned, revokedAt, sentAfter: k, rejoin, gotAfterReconnect }
 }
 
 const results = []
 for (let i = 1; i <= TRIALS; i++) {
   const r = await trial(i)
   results.push(r)
-  console.log(`\n--- trial ${i}: member delivery ${r.deliveryMs} ms; ${r.sentAfter} msgs published after revoke started; received after revoke started: ${r.leaked.length}, after it returned (+${r.revokedAt} ms): ${r.leakedAfterRevokeReturned.length}`)
+  console.log(`\n--- trial ${i}: member delivery ${r.deliveryMs} ms; ${r.sentAfter} msgs published after revoke started; publishes ok/failed ${r.pubOk}/${r.pubFail}, control member received ${r.controlAfter} of them; B received after revoke started: ${r.leaked.length}, after it returned (+${r.revokedAt} ms): ${r.leakedAfterRevokeReturned.length}`)
   for (const l of r.leaked) console.log(`   received ${l.name} at +${l.ms} ms`)
   for (const e of r.events) console.log(`   ${e.ms === null ? '   ' : `+${e.ms}ms`.padStart(9)} ${e.what}`)
 }
 const lastLeak = Math.max(0, ...results.flatMap((r) => r.leaked.map((l) => l.ms)))
-const ok = results.every((r) => r.rejoin.startsWith('refused') && r.leakedAfterRevokeReturned.length === 0 && r.gotAfterReconnect === 0)
+const ok = results.every((r) => r.delivered && r.revokeOk && r.pubFail === 0 && r.controlAfter >= r.pubOk && r.pubOk > 0 && r.rejoin.startsWith('refused') && r.leakedAfterRevokeReturned.length === 0 && r.gotAfterReconnect === 0)
 console.log(`\n${ok ? 'PASS' : 'FAIL'} nothing received after revoke returned or after reconnect, rejoin refused (all trials); latest message received after revoke started: +${lastLeak} ms`)
 console.log('JSON', JSON.stringify(results))
