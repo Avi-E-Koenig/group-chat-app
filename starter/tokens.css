@@ -1,0 +1,136 @@
+:root {
+  color-scheme: light;
+  --club: #1e4a36;
+  --accent: #ffd60a;
+
+  --shell: #121417;
+  --shell-line: #2a2e34;
+  --shell-text: #e4e7eb;
+  --shell-muted: #9ba1a9;
+  --presence: #4ade80;
+  --danger: #c2362b;
+  --danger-tint: oklch(from var(--danger) 0.975 0.015 h);
+
+  --ground: #ffffff;
+
+  --font-display: "Antonio", "Arial Narrow", sans-serif;
+  --font-text: "Albert Sans", system-ui, sans-serif;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+
+  --display-2xs: 0.6875rem;
+  --display-xs: 0.875rem;
+  --display-sm: 1.0625rem;
+  --display-md: 1.375rem;
+  --display-lg: 2.125rem;
+  --display-xl: 3.5rem;
+  --display-2xl: 5rem;
+
+  --leading-hero: 0.95;
+  --leading-none: 1;
+  --leading-heading: 1.1;
+  --leading-ui: 1.3;
+  --leading-compact: 1.4;
+  --leading-body: 1.55;
+
+  --tracking-heading: 0.01em;
+  --tracking-display: 0.02em;
+  --tracking-label: 0.06em;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+
+  --radius-xs: 0.375rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1.125rem;
+  --radius-full: 9999rem;
+
+  --elevation-sm: 0 0.25rem 0.75rem rgb(18 20 23 / 0.08);
+  --elevation-md: 0 0.25rem 0.875rem rgb(18 20 23 / 0.18);
+  --elevation-lg: 0 1rem 2.5rem rgb(18 20 23 / 0.16);
+  --elevation-sheet: 0 -0.75rem 2.5rem rgb(18 20 23 / 0.16);
+
+  --switcher-width: 4.75rem;
+  --rail-width: 17rem;
+  --thread-width: 25rem;
+  --log-max-width: 55rem;
+  --page-max-width: 80rem;
+
+  --motion: 180ms;
+}
+
+:root,
+[data-club] {
+  --card: oklch(from var(--club) 0.965 min(calc(c * 0.18), 0.014) h);
+  --rule: oklch(from var(--club) 0.925 min(calc(c * 0.2), 0.012) h);
+  --rule-strong: oklch(from var(--club) 0.87 min(calc(c * 0.3), 0.03) h);
+  --rule-control: oklch(from var(--club) 0.6 min(calc(c * 0.3), 0.03) h);
+  --ink: oklch(from var(--club) 0.22 0.02 h);
+  --ink-2: oklch(from var(--club) 0.42 0.02 h);
+  --ink-3: oklch(from var(--club) 0.5 0.018 h);
+  --club-ink: var(--club);
+  --club-deep: oklch(from var(--club) calc(l - 0.045) c h);
+  --club-active: oklch(from var(--club) calc(l + 0.06) calc(c * 1.05) h);
+  --on-club: #ffffff;
+  --on-club-muted: oklch(from var(--club) 0.86 min(calc(c * 0.45), 0.06) h);
+  --on-accent: oklch(from var(--club) 0.22 0.02 h);
+  --mention: oklch(from var(--accent) 0.945 min(calc(c * 0.35), 0.07) h);
+}
+
+[data-club="towpath"] { --club: #1e4a36; --accent: #ffd60a; }
+[data-club="slate"] { --club: #24273d; --accent: #ff8a3d; }
+[data-club="oxblood"] { --club: #6b1f2a; --accent: #f2b33d; }
+[data-club="petrol"] { --club: #0f3d5c; --accent: #f0584f; }
+[data-club="plum"] { --club: #3b1f4a; --accent: #7ee0b5; }
+[data-club="midnight"] { --club: #1f2a68; --accent: #ff9ec4; }
+[data-club="lagoon"] { --club: #0d4a47; --accent: #ffb088; }
+[data-club="cocoa"] { --club: #4a2d1e; --accent: #8ed1ff; }
+[data-club="neutral"] { --club: #121417; --accent: #e4e7eb; }
+
+:root[data-theme="dark"],
+:root[data-theme="dark"] [data-club] {
+  color-scheme: dark;
+  --danger: #ff8a7e;
+  --danger-tint: oklch(from var(--danger) 0.3 0.06 h);
+  --ground: oklch(from var(--club) 0.21 min(calc(c * 0.2), 0.016) h);
+  --card: oklch(from var(--club) 0.26 min(calc(c * 0.25), 0.02) h);
+  --rule: oklch(from var(--club) 0.31 min(calc(c * 0.25), 0.02) h);
+  --rule-strong: oklch(from var(--club) 0.4 min(calc(c * 0.3), 0.03) h);
+  --rule-control: oklch(from var(--club) 0.58 min(calc(c * 0.3), 0.03) h);
+  --ink: oklch(from var(--club) 0.95 0.01 h);
+  --ink-2: oklch(from var(--club) 0.8 0.015 h);
+  --ink-3: oklch(from var(--club) 0.7 0.015 h);
+  --club-ink: oklch(from var(--club) 0.8 min(calc(c * 1.4), 0.12) h);
+  --mention: oklch(from var(--accent) 0.34 min(calc(c * 0.45), 0.08) h);
+  --elevation-sm: 0 0.25rem 0.75rem rgb(0 0 0 / 0.3);
+  --elevation-md: 0 0.25rem 0.875rem rgb(0 0 0 / 0.4);
+  --elevation-lg: 0 1rem 2.5rem rgb(0 0 0 / 0.45);
+  --elevation-sheet: 0 -0.75rem 2.5rem rgb(0 0 0 / 0.45);
+}
+
+@layer base {
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--font-text);
+  }
+}

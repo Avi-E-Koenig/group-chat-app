@@ -1,0 +1,779 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Usuals sample clubs",
+  "description": "The shape of sample-clubs.json. data/README.md explains the conventions (mention tokens, avatars) and how to rebase the times.",
+  "type": "object",
+  "required": [
+    "about",
+    "now",
+    "guest",
+    "users",
+    "clubs",
+    "meetups",
+    "directMessages",
+    "messages",
+    "readState"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "about": {
+      "type": "string"
+    },
+    "now": {
+      "$ref": "#/$defs/time",
+      "description": "The moment the data was written for. Every other time is relative to it."
+    },
+    "guest": {
+      "$ref": "#/$defs/guest"
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/user"
+      }
+    },
+    "clubs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/club"
+      }
+    },
+    "meetups": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/meetup"
+      }
+    },
+    "directMessages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/directMessage"
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "readState": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/readState"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque. Never sort by it."
+    },
+    "time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, ISO 8601."
+    },
+    "presence": {
+      "enum": [
+        "online",
+        "away",
+        "offline"
+      ]
+    },
+    "status": {
+      "description": "A custom status, or null for none.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "emoji",
+            "text",
+            "clearAt"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "emoji": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "clearAt": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "When it clears, or null to keep it until cleared."
+            }
+          }
+        }
+      ]
+    },
+    "guest": {
+      "type": "object",
+      "required": [
+        "id",
+        "displayName",
+        "avatarSeed",
+        "presence",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "guest"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "avatarSeed": {
+          "type": "string"
+        },
+        "presence": {
+          "$ref": "#/$defs/presence"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      }
+    },
+    "user": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/person"
+        },
+        {
+          "$ref": "#/$defs/agent"
+        }
+      ]
+    },
+    "person": {
+      "type": "object",
+      "required": [
+        "id",
+        "displayName",
+        "avatarSeed",
+        "presence",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "avatarSeed": {
+          "type": "string",
+          "description": "The DiceBear seed for the avatar."
+        },
+        "presence": {
+          "$ref": "#/$defs/presence"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      }
+    },
+    "agent": {
+      "type": "object",
+      "description": "A club's agent. Only needed for the agents differentiator.",
+      "required": [
+        "id",
+        "displayName",
+        "isAgent",
+        "clubId",
+        "presence",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "isAgent": {
+          "const": true
+        },
+        "clubId": {
+          "$ref": "#/$defs/id"
+        },
+        "presence": {
+          "$ref": "#/$defs/presence"
+        },
+        "status": {
+          "$ref": "#/$defs/status"
+        }
+      }
+    },
+    "club": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "description",
+        "crest",
+        "colors",
+        "ownerId",
+        "inviteCode",
+        "members",
+        "channels"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "crest": {
+          "enum": [
+            "run",
+            "game",
+            "book",
+            "film"
+          ]
+        },
+        "colors": {
+          "type": "object",
+          "required": [
+            "pair",
+            "club",
+            "accent"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "pair": {
+              "enum": [
+                "towpath",
+                "slate",
+                "oxblood",
+                "petrol",
+                "plum",
+                "midnight",
+                "lagoon",
+                "cocoa"
+              ],
+              "description": "The curated pair's name in starter/tokens.css."
+            },
+            "club": {
+              "$ref": "#/$defs/hex"
+            },
+            "accent": {
+              "$ref": "#/$defs/hex"
+            }
+          }
+        },
+        "ownerId": {
+          "$ref": "#/$defs/id"
+        },
+        "inviteCode": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "userId",
+              "role"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "userId": {
+                "$ref": "#/$defs/id"
+              },
+              "role": {
+                "enum": [
+                  "owner",
+                  "admin",
+                  "member",
+                  "guest",
+                  "agent"
+                ]
+              }
+            }
+          }
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/channel"
+              },
+              {
+                "$ref": "#/$defs/channelStub"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "channel": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "topic",
+        "isPrivate",
+        "creatorId",
+        "memberIds",
+        "pinnedMessageIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "isPrivate": {
+          "type": "boolean"
+        },
+        "creatorId": {
+          "$ref": "#/$defs/id"
+        },
+        "memberIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "pinnedMessageIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "channelStub": {
+      "type": "object",
+      "description": "A private channel the viewer isn't in, as it reaches the browser: render it as a locked \"private channel\". The data file has none; your build creates them (see data/README.md).",
+      "required": [
+        "id",
+        "isPrivate"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "isPrivate": {
+          "const": true
+        }
+      }
+    },
+    "meetup": {
+      "type": "object",
+      "required": [
+        "id",
+        "channelId",
+        "title",
+        "place",
+        "startsAt",
+        "timeZone",
+        "measure",
+        "organizerId",
+        "goingIds",
+        "canceledReason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "channelId": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        },
+        "startsAt": {
+          "$ref": "#/$defs/time"
+        },
+        "timeZone": {
+          "type": "string",
+          "description": "An IANA time zone, such as Europe/London."
+        },
+        "measure": {
+          "type": "string"
+        },
+        "organizerId": {
+          "$ref": "#/$defs/id"
+        },
+        "goingIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true
+        },
+        "canceledReason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null unless the meet-up is canceled."
+        }
+      }
+    },
+    "directMessage": {
+      "type": "object",
+      "required": [
+        "id",
+        "clubId",
+        "participantIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "clubId": {
+          "$ref": "#/$defs/id"
+        },
+        "participantIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        }
+      }
+    },
+    "reaction": {
+      "type": "object",
+      "required": [
+        "emoji",
+        "userIds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "emoji": {
+          "type": "string"
+        },
+        "userIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "type",
+        "url",
+        "width",
+        "height",
+        "alt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "alt": {
+          "type": "string"
+        }
+      }
+    },
+    "linkPreview": {
+      "type": "object",
+      "description": "The preview your server built from the linked page's Open Graph tags, stored with the message. Only for the first link in a message.",
+      "required": [
+        "url",
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "description": "The link it previews, as it appears in the body."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "siteName": {
+          "type": "string"
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "description": "Width and height are optional: many pages don't give them. Without them, hold the image's space with a fixed aspect ratio."
+        }
+      }
+    },
+    "agentAction": {
+      "type": "object",
+      "description": "A change an agent proposes, waiting for the person who asked. Only needed for the agents differentiator.",
+      "required": [
+        "requestedBy",
+        "description",
+        "confirmLabel",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "requestedBy": {
+          "$ref": "#/$defs/id"
+        },
+        "description": {
+          "type": "string"
+        },
+        "confirmLabel": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "pending in the data; your build records what happens next."
+        }
+      }
+    },
+    "message": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/channelMessage"
+        },
+        {
+          "$ref": "#/$defs/dmMessage"
+        }
+      ]
+    },
+    "channelMessage": {
+      "type": "object",
+      "description": "A message in a channel. Thread replies have a parentId.",
+      "required": [
+        "id",
+        "channelId",
+        "authorId",
+        "body",
+        "createdAt",
+        "reactions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "channelId": {
+          "$ref": "#/$defs/id"
+        },
+        "parentId": {
+          "$ref": "#/$defs/id"
+        },
+        "authorId": {
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "type": "string",
+          "description": "Plain text with mention tokens such as <@u_fran> and <#ch_run_routes>."
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "editedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reaction"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/image"
+          },
+          "minItems": 1
+        },
+        "linkPreview": {
+          "$ref": "#/$defs/linkPreview"
+        },
+        "agentAction": {
+          "$ref": "#/$defs/agentAction"
+        }
+      }
+    },
+    "dmMessage": {
+      "type": "object",
+      "description": "A message in a DM. Thread replies have a parentId.",
+      "required": [
+        "id",
+        "conversationId",
+        "authorId",
+        "body",
+        "createdAt",
+        "reactions"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "conversationId": {
+          "$ref": "#/$defs/id"
+        },
+        "parentId": {
+          "$ref": "#/$defs/id"
+        },
+        "authorId": {
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "type": "string",
+          "description": "Plain text with mention tokens such as <@u_fran> and <#ch_run_routes>."
+        },
+        "createdAt": {
+          "$ref": "#/$defs/time"
+        },
+        "editedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reaction"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/image"
+          },
+          "minItems": 1
+        },
+        "linkPreview": {
+          "$ref": "#/$defs/linkPreview"
+        },
+        "agentAction": {
+          "$ref": "#/$defs/agentAction"
+        }
+      }
+    },
+    "readState": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/channelReadState"
+        },
+        {
+          "$ref": "#/$defs/dmReadState"
+        }
+      ]
+    },
+    "channelReadState": {
+      "type": "object",
+      "required": [
+        "userId",
+        "channelId",
+        "lastReadAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "userId": {
+          "$ref": "#/$defs/id"
+        },
+        "channelId": {
+          "$ref": "#/$defs/id"
+        },
+        "lastReadAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "description": "Where the guest has read up to in a channel."
+    },
+    "dmReadState": {
+      "type": "object",
+      "required": [
+        "userId",
+        "conversationId",
+        "lastReadAt"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "userId": {
+          "$ref": "#/$defs/id"
+        },
+        "conversationId": {
+          "$ref": "#/$defs/id"
+        },
+        "lastReadAt": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "description": "Where the guest has read up to in a DM."
+    }
+  }
+}
