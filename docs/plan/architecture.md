@@ -1,6 +1,6 @@
 # Architecture and delivery plan
 
-> **Status:** v2, proposed. Not yet approved by Avi; open decisions are at the end.
+> **Status:** v3. Stack and transport decided by Avi (see [ADRs](../adr/)); the three design challenges are decided per stage.
 > **Authors:** drafted by Claude Code, red-teamed by GPT (Codex CLI), decided by Avi.
 > This plan is expected to change. Each revision gets a line below and a PR, so the history shows how it moved.
 
@@ -9,15 +9,16 @@
 - **v0** (2026-12-20): Claude's first draft from Avi's brief (focus: sockets/events, code quality, a faster split CI/CD).
 - **v1** (2026-12-20): GPT review folded in; see [the review and what was accepted](../ai/reviews/2026-12-20-architecture-gpt.md).
 - **v2** (2026-12-20): read against the challenge's starter spec (`spec/technical-requirements.md`, `spec/milestones.md`). Added the guest data layer, the spec's revocation, preview and keep-alive rules, and delivery by FM's seven stages. Link previews are Core, so they're no longer optional. A second GPT round checked v2 against the spec ([review](../ai/reviews/2026-12-20-plan-v2-gpt.md)).
+- **v3** (2026-12-20): Avi's decisions recorded. Stack confirmed after GPT's independent pick ([review](../ai/reviews/2026-12-20-stack-gpt.md)). Durable events move from database Broadcast to **Postgres Changes**, so access is re-checked per event and topic versioning is dropped. Ordering and preview-image choices settled.
 
 ## Goal
 
 - Guru product challenge, full-stack portfolio demo: a reviewer sees live chat working within 60 s (guest URL with the live script; two member accounts for cross-window).
 - Interview signal this time: getting real-time right (ordering, missed messages, reconnects, no duplicate sends), not just CRUD.
 
-## Stack (your call)
+## Stack ([ADR 0002](../adr/0002-stack.md))
 
-- Reuse Next.js App Router + Supabase (Postgres, Auth, Storage, Realtime) + Vercel. The pipeline is known and the row-level-security (RLS) work carries over.
+- Next.js App Router + Supabase (Postgres, Auth, Storage, Realtime) + Vercel. GPT, asked without being told our preference, ranked it first of six; Convex was second.
 - Vercel functions can't hold sockets, so Supabase Realtime is the socket layer. Our own WebSocket server was rejected: GPT agrees it's unneeded at this scale.
 - Email: reuse the Forward Email SMTP sender already set up for the previous project (Supabase's built-in mailer only reaches the project team).
 - Keep-alive: a scheduled ping that reaches the database (a free Supabase project pauses after a week idle). Vercel's daily cron is enough; check that its log shows the pings.
@@ -30,15 +31,14 @@
 - No duplicate sends: the send RPC takes the channel lock first, then checks unique (sender_id, client_msg_id), then allocates the seq. Concurrent retries are serialized, and a retry returns the original row, so seq stays gapless.
 - Sending and failed states live only on the client: reconnect with backoff, a visible connection state, and a failed message offering retry or discard.
 - Each channel has a gapless seq from a locked counter row (negligible contention at this scale). Deletes leave tombstones, so seq stays gapless. **Differs from the spec**, which suggests a (timestamp, id) cursor with a catch-up from a little before it, because a message can commit after a later-timestamped one. A seq is allocated at commit under the lock, so it has no such window. Timestamps are still stored as `timestamptz(3)` (JavaScript's precision). History pagination uses a (createdAt, id) cursor; seq is for catch-up.
-- Fan-out: triggers call realtime.send with explicit, versioned payloads (zod contracts), not row-shaped broadcast_changes. Private topics are checked by RLS SELECT policies on realtime.messages, and the project's "Allow public access" is off from stage 1.
-- Ephemeral state uses separate topics: typing is a client broadcast (debounced, expires on its own); presence is scoped to the active club. INSERT policies stop clients from forging message events.
-- Subscriptions: one active conversation topic plus a private per-user inbox topic for sidebar/unread updates. We never subscribe to every channel.
+- Durable events (messages, edits, reactions, RSVPs, previews) reach clients through **Postgres Changes** ([ADR 0004](../adr/0004-live-events-postgres-changes.md)). Realtime checks the table's RLS for each event as it's delivered, so membership is live: a removed member stops receiving at once, with no topic versioning. Deletes aren't filtered by RLS, so rows are soft-deleted (tombstones). Payloads are table rows (parsed by the zod contracts), so event tables hold nothing a member of that channel shouldn't see, and channel names appear only as mention tokens resolved per viewer. Scale cost (one RLS check per subscriber per event) is irrelevant at tens of users. "Allow public access" is off from stage 1.
+- Ephemeral state uses Broadcast/Presence on private topics: typing is a client broadcast (debounced, expires on its own); presence is scoped to the active club. INSERT policies on `realtime.messages` stop clients from forging them. Broadcast access is checked only at subscribe time, so a removed member's own tabs unsubscribe and refresh their token (BroadcastChannel); the leak window is typing/presence only, never content.
+- Subscriptions: one Postgres Changes subscription per durable table for the signed-in user (RLS narrows it to their channels, which also drives unread counts for background channels), plus Broadcast/Presence for the active conversation only.
 - Catch-up handshake: subscribe → wait for SUBSCRIBED → buffer events → fetch from the DB → merge and dedupe → drain the buffer. Repeat on reconnect.
 - The contiguous cursor only advances without gaps: if 103 arrives before 102, it stays at 101 and refetches.
 - Re-sync the visible window on reconnect, on focus and when a gap is detected; never on a timer (the spec forbids polling). Trade-off: a dropped _last_ event, with no later event to reveal the gap, waits for the next focus or reconnect.
 - Unread: a per-member last_read_seq that only moves forward (GREATEST), only when the message was actually seen. Own messages don't count. Notifications are rows keyed by (recipient, event), separate from read position.
-- Leaving or being removed: Supabase checks Broadcast/Presence access only at subscribe time and keeps it until the token refreshes. So the user's own clients unsubscribe and refresh the token in **every open tab** (a BroadcastChannel between tabs), and the server stops sending to them. A hostile or offline client would keep its old subscription until its token expires, so topics carry a membership version (`chan:<id>:v<n>`) that is bumped on removal: new events go to a topic the removed user can't join. Tested with a live socket.
-- Realtime Replay covers at most 25 messages, so catch-up always comes from the database, never from replay.
+- Neither transport guarantees delivery (Broadcast Replay covers at most 25 private database broadcasts), so catch-up always comes from the database.
 - Link previews (Core #12, following the spec's checklist): a Node.js route, never edge or Deno. http/https on standard ports only. Every DNS answer is checked with `ipaddr.js` ≥ 2.4 (unmapped first; `::/96` refused by hand), and a host that is already an IP literal is checked too, brackets stripped. The connection goes to the checked address (undici `Agent` with a custom `lookup`, answering `all: true` with an array). At most 3 redirects, each followed manually and re-checked. A 5 s total deadline and a 1 MB cap, 2xx `text/html` only. Reads og:title, description, image (+ width/height) and site_name, falling back to `<title>` and meta description, with entities decoded, relative image URLs resolved against the final URL, and https images only. Results are cached by URL, failures too (shorter), and each account has a rate limit. The message is sent first; the preview is fetched in `after()` and arrives as a follow-up event. No pg_net.
 - Photos: resized in the browser (2048 px), uploaded straight to a private bucket with a signed upload URL (XHR or TUS, for a progress bar; Vercel caps request bodies at 4.5 MB). RLS by membership, signed read URLs.
 - Meet-ups: stored as a local wall time plus an IANA time zone, so "tonight" and the countdown are right for a member who is travelling.
@@ -96,14 +96,11 @@
 
 Every stage: works at 375 px, keyboard-checked against `guidance/accessibility.md`, and works as a guest.
 
-## Open decisions for you
+## Decisions
 
-1. Same stack (Next.js + Supabase + Vercel, Supabase Realtime)? Recommended: yes. The spec recommends this exact free stack.
-2. Ordering: per-channel seq for catch-up plus (createdAt, id) for history (recommended; GPT agrees) or only the spec's (timestamp, id) cursor with an overlap window (simpler, matches the sample data)?
-3. Preview images: copy them to our storage with the same address checks and a 1 MB cap (recommended; GPT agrees: protects members' privacy) or load them from the other site (it sees our members' visits)?
-4. The three design challenges (threads, phone navigation, notifications): a grilling session before the spec.
-5. A differentiator, later: #4 multi-user e2e tests fits the plan's testing focus; #1 agents in the chat is the flashiest.
-
-## Next steps
-
-- Download the starter → read spec + brand kit → grill → /to-spec → tickets → orchestrator + parallel workers. Build the CI skeleton first, so workers never wait on it.
+- Stack: Next.js + Supabase + Vercel ([ADR 0002](../adr/0002-stack.md)).
+- Ordering: per-channel seq for catch-up, (createdAt, id) for history ([ADR 0003](../adr/0003-message-ordering.md)).
+- Live events: Postgres Changes for durable events, Broadcast/Presence for ephemeral ones ([ADR 0004](../adr/0004-live-events-postgres-changes.md)).
+- Preview images: copied to our storage with the same address checks and a 1 MB cap ([ADR 0005](../adr/0005-preview-images-copied.md)).
+- Design challenges (threads, moving between clubs and channels, notification controls): decided when their stage comes (stages 3–5).
+- Later: whether to build a differentiator (#4 multi-user e2e fits the testing focus; #1 agents in the chat is the flashiest).

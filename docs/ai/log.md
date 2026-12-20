@@ -15,3 +15,10 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Claude** read the spec and revised the plan to v2: guest data layer, the spec's revocation, preview and keep-alive rules, delivery in FM's seven stages.
 - **GPT round 2** checked v2 against the spec ([review](reviews/2026-12-20-plan-v2-gpt.md)). Biggest catch: v1's periodic re-sync would break the spec's "no polling" rule. GPT retracted its own round-1 suggestion, and the plan now re-syncs only on reconnect, focus or a detected gap.
 - **Avi:** "open and close browser as you need info but don't keep it open when not used", to save resources for parallel sessions.
+- **Decisions by Avi:**
+  - Ordering: per-channel seq + (createdAt, id) ([ADR 0003](../adr/0003-message-ordering.md)).
+  - Preview images: copied to our storage ([ADR 0005](../adr/0005-preview-images-copied.md)).
+  - Design challenges: decided per stage.
+  - Stack: "I want you to consult GPT and recommend a stack based on the product we are making."
+- **GPT round 3** recommended a stack independently: Next.js + Supabase + Vercel first of six. It also proposed Postgres Changes for durable events, because access is checked per event ([review](reviews/2026-12-20-stack-gpt.md)). **Avi accepted both** ([ADR 0002](../adr/0002-stack.md), [ADR 0004](../adr/0004-live-events-postgres-changes.md)). Plan → v3.
+- **Process fix.** Avi spotted that GPT runs had hung silently several times, and that neither Claude nor GPT noticed until he asked. Claude found the cause (an open stdin pipe), and designed a watchdog wrapper with GPT. Every review now runs through it; details in the round-3 review.
