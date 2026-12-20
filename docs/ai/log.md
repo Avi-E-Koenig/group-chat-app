@@ -48,3 +48,10 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi decided** both open choices in ADR 0007, taking the recommended option each time: mint Ably tokens under a membership row lock, and catch up on edits, reactions and RSVPs by refetching views on reconnect, focus or a gap.
 - **Avi chose Better Auth** as a library: "The part about better auth sounds good." Every component of ADR 0006 is now decided; the ADRs as a whole wait for his acceptance.
 - **Avi accepted ADRs 0006–0009** after a plain-language summary of each and its cost: "I approve." Next: plan v4, then resume the grilling.
+- **Detour: diagrams.** Avi pointed Claude at an open-source Mermaid skill (https://github.com/mgranberry/mermaid-diagram-skill) and asked for one "tailored for you". It has no license, so Claude wrote its own user-level skill from the ideas, without copying files:
+  - when to draw and when not;
+  - accessible titles and descriptions;
+  - a palette that works in GitHub's light and dark modes;
+  - a checker that renders every diagram in both, which Claude then looks at.
+- **Plan v4 with diagrams** (Avi: "let's go over the design markdown and architecture and add some visuals"). `DESIGN.md` was left alone: it is FM's visual design spec (tokens and swatches), where a diagram would be decoration. The plan was still v3 (Supabase), and diagrams must match the accepted ADRs, so Claude rewrote it as v4 and added seven diagrams. Rendering caught three layout problems (crossing lines, dark-mode text hidden by a highlight, an ambiguous edge); each was fixed and re-checked.
+- **GPT** checked v4 against the ADRs and the spec ([review](reviews/2026-12-20-plan-v4-gpt.md)); Claude verified the spec claims and folded in all 21 gaps.
