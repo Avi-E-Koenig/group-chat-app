@@ -12,7 +12,7 @@ export function Button({
 }: ComponentProps<"button"> & { look?: keyof typeof STYLES }) {
   return (
     <button
-      className={`focus-ring min-h-11 rounded-md px-3.5 text-sm-strong transition-colors duration-180 aria-disabled:opacity-60 ${STYLES[look]} ${className}`}
+      className={`focus-ring min-h-11 rounded-md whitespace-nowrap px-3.5 text-sm-strong transition-colors duration-180 aria-disabled:opacity-60 ${STYLES[look]} ${className}`}
       {...props}
     />
   );

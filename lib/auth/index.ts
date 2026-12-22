@@ -34,9 +34,16 @@ export const getSession = cache(async (): Promise<{ id: string; userId: string }
   return found && { id: found.session.id, userId: found.user.id };
 });
 
-export const getUserId = async (): Promise<string | null> => (await getSession())?.userId ?? null;
+/**
+ * The session a request from an open page may use. The page says who it was opened by, because someone else may have
+ * signed in from another tab since, and it would act as them.
+ */
+export async function getSessionOf(viewerId: unknown) {
+  const session = await getSession();
+  return session && session.userId === viewerId ? session : null;
+}
 
 /** For pages: sends signed-out visitors to sign in. */
 export async function requireUserId(): Promise<string> {
-  return (await getUserId()) ?? redirect("/sign-in");
+  return (await getSession())?.userId ?? redirect("/sign-in");
 }

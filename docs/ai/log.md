@@ -83,3 +83,6 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Changed from the plan:** avatars are drawn on our own server, so dicebear.com never learns who is in which club.
 - **GPT** found timings in the guest view's store where private messages could come back after access was lost ([review](reviews/2026-12-22-chat-source-gpt.md)); all fixed and tested.
 - **Claude** built live tokens and the revocation outbox (#15). The sweep runs every 30 minutes rather than more often, because each run wakes the free database; signing out and every new token also work through the outbox.
+- **GPT** reviewed live access ([review](reviews/2026-12-22-live-access-gpt.md)): one failing revocation held up the rest, and a token request could deadlock with leaving a club. Both fixed.
+- **Claude** built messaging between two accounts (#16), with the sample run club as its first club. Invite codes from the ticket wait for stage 3, because nothing can use one yet.
+- **GPT** found that a page could act as whoever signed in last in the same browser ([review](reviews/2026-12-22-live-messages-gpt.md)). Every request now names the person the page belongs to.

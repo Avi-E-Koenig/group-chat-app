@@ -113,7 +113,10 @@ jobs:
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps --only-shell chromium
+      # Empty for forks, which then skip the tests between two accounts.
       - run: pnpm e2e
+        env:
+          ABLY_API_KEY: ${{ secrets.ABLY_API_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

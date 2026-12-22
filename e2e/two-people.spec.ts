@@ -1,0 +1,130 @@
+import AxeBuilder from "@axe-core/playwright";
+import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+
+// Against a deployed site, set E2E_PASSWORD to the demo accounts' password.
+const password = process.env.E2E_BASE_URL ? process.env.E2E_PASSWORD : process.env.ABLY_API_KEY && "only-for-tests";
+test.skip(!password, "needs the demo accounts and Ably");
+
+// One run covers both sizes: Avery is at a desk and Billie on a phone. Two runs at once would share the accounts,
+// and signing Billie out in one drops Billie's connection in the other.
+test.skip(({ viewport }) => viewport!.width < 760, "runs once");
+test.describe.configure({ mode: "serial" });
+
+let avery: Page;
+let billie: Page;
+const unique = (text: string) => `${text} ${crypto.randomUUID().slice(0, 8)}`;
+const messageField = (page: Page) => page.getByRole("textbox", { name: "Message #thursday-run" });
+const message = (page: Page, text: string) => page.getByRole("article").filter({ hasText: text });
+
+async function signIn(browser: Browser, name: string, viewport: { width: number; height: number }): Promise<Page> {
+  const page = await (await browser.newContext({ viewport })).newPage();
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(`${name}@usuals.example`);
+  await page.getByLabel("Password").fill(password!);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  return page;
+}
+
+test.beforeAll(async ({ browser }) => {
+  [avery, billie] = await Promise.all([
+    signIn(browser, "avery", { width: 1280, height: 800 }),
+    signIn(browser, "billie", { width: 375, height: 740 }),
+  ]);
+});
+test.afterAll(() => Promise.all([avery, billie].map((page) => page?.context().close())));
+
+test("shows the sample conversation, and who is here", async () => {
+  await expect(message(avery, "Route for tonight")).toBeAttached();
+  await expect(avery.getByTestId("online")).toContainText("Billie");
+  await expect(billie.getByTestId("online")).toContainText("Avery");
+});
+
+test("carries typing and a message to the other person without a refresh", async () => {
+  const text = unique("See you at the bridge");
+  await messageField(avery).pressSequentially(text, { delay: 20 });
+  await expect(billie.getByText("Avery is typing…")).toBeVisible();
+  await avery.keyboard.press("Enter");
+  await expect(message(billie, text)).toBeInViewport();
+  await expect(billie.getByText("Avery is typing…")).toBeHidden();
+  await expect(message(avery, text)).toHaveCount(1);
+  await expect(message(avery, text)).not.toContainText("Sending");
+});
+
+test("catches up on what was said while offline", async () => {
+  const text = unique("Said while you were away");
+  await billie.context().setOffline(true);
+  await messageField(avery).fill(text);
+  await avery.keyboard.press("Enter");
+  await expect(message(avery, text)).not.toContainText("Sending");
+  await billie.context().setOffline(false);
+  await expect(message(billie, text)).toBeInViewport({ timeout: 15_000 });
+
+  // And the live connection is back, not only the one look at the server.
+  await expect(avery.getByTestId("online")).toContainText("Billie", { timeout: 15_000 });
+  const next = unique("Welcome back");
+  await messageField(avery).fill(next);
+  await avery.keyboard.press("Enter");
+  await expect(message(billie, next)).toBeInViewport({ timeout: 15_000 });
+});
+
+test("keeps a message that couldn't be sent, and sends it once on retry", async () => {
+  const text = unique("Stuck in the tunnel");
+  await billie.context().setOffline(true);
+  await messageField(billie).fill(text);
+  await billie.keyboard.press("Enter");
+  await expect(message(billie, text)).toContainText("Not sent.");
+  await billie.context().setOffline(false);
+  await billie.getByRole("button", { name: "Try again" }).click();
+  await expect(message(avery, text)).toHaveCount(1, { timeout: 15_000 });
+  await expect(message(billie, text)).not.toContainText("Not sent.");
+});
+
+test("is accessible, and never scrolls sideways", async () => {
+  for (const page of [avery, billie]) {
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+});
+
+/** Asks the way an open page does: it says who it belongs to. */
+const ask = (request: APIRequestContext, path: string, viewer = "") =>
+  request.get(path, { headers: { "x-viewer": viewer } });
+
+test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
+  const id = await avery.evaluate(() => document.querySelector("nav a")!.getAttribute("href")!.split("channel=")[1]);
+  const messages = `/api/channels/${id}/messages`;
+  for (const path of [messages, "/api/ably/token", "/api/cron/revocations"]) {
+    const response = await ask(request, path);
+    expect(response.status(), path).toBe(401);
+    expect(await response.text()).not.toContain("body");
+  }
+
+  test.skip(Boolean(process.env.E2E_BASE_URL), "the rest creates an account");
+  const dan = await playwright.request.newContext({
+    baseURL,
+    extraHTTPHeaders: { origin: baseURL!, "x-forwarded-for": "10.9.9.9" },
+  });
+  const signedUp = await dan.post("/api/auth/sign-up/email", {
+    data: { name: "Dan", email: `${crypto.randomUUID()}@example.com`, password: "correct horse" },
+  });
+  const danId = (await signedUp.json()).user.id;
+  expect((await ask(dan, messages, danId)).status()).toBe(404);
+  expect((await ask(dan, `/api/channels/${crypto.randomUUID()}/messages`, danId)).status()).toBe(404);
+  const token = await (await ask(dan, "/api/ably/token", danId)).json();
+  expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
+  // A page opened by someone else, whose browser Dan has since signed in with.
+  expect((await ask(dan, "/api/ably/token", "someone-else")).status()).toBe(401);
+  await dan.dispose();
+});
+
+test("cuts the page off when the session ends", async () => {
+  // Signing out in another tab of the same browser.
+  const other = await billie.context().newPage();
+  await other.goto("/app");
+  await other.getByRole("button", { name: "Back to channels" }).click();
+  await other.getByRole("button", { name: "Sign out" }).click();
+  await expect(other).toHaveURL("/sign-in");
+  await expect(billie).toHaveURL("/sign-in", { timeout: 15_000 });
+  await expect(avery.getByTestId("online")).not.toContainText("Billie", { timeout: 20_000 });
+});

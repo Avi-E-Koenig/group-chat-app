@@ -42,7 +42,7 @@ it("keeps a failed message, and sends the same one on retry", async () => {
   const failed = channel.getView().messages.at(-1)!;
   expect(failed).toMatchObject({ body: "hello", state: "failed" });
 
-  send.mockImplementation(async (m) => row(2, { body: m.body }));
+  send.mockImplementation(async (m) => row(2, { authorId: "ann", body: m.body }));
   channel.retry(failed.key);
   await flush();
   expect(channel.getView().messages.at(-1)).toMatchObject({ key: failed.key, state: "sent" });
@@ -169,4 +169,32 @@ it("ignores answers and failures from an earlier visit", async () => {
   const calls = backend.fetchMessages.mock.calls.length;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(backend.fetchMessages).toHaveBeenCalledTimes(calls);
+});
+
+it("shows nothing that happens in a channel after access is lost", async () => {
+  const { backend, channel, hear } = open();
+  await flush();
+  backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
+  hear({ type: "resync" });
+  await flush();
+  hear({ type: "online", ids: ["ben"] });
+  hear({ type: "typing", userId: "ben" });
+  hear({ type: "hint", seq: 5 });
+  await flush();
+  expect(channel.getView()).toMatchObject({ status: "no-access", online: [], typing: [], messages: [] });
+});
+
+it("doesn't show a send that is confirmed while the channel is closed, until it is loaded again", async () => {
+  const sending = deferred<Row>();
+  const { backend, channel, stop } = open({ send: vi.fn(() => sending.promise) });
+  await flush();
+  channel.send("bye");
+  stop();
+  sending.resolve(row(2, { body: "bye" }));
+  await flush();
+  expect(channel.getView().messages).toEqual([]);
+  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(1), row(2, { body: "bye" })], latestSeq: 2 });
+  channel.subscribe(() => {});
+  await flush();
+  expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1", "bye"]);
 });

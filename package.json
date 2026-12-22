@@ -18,7 +18,8 @@
     "test:live": "vitest run --project live",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "node scripts/db/migrate.ts",
-    "db:check": "node scripts/db/check-pool.ts"
+    "db:check": "node scripts/db/check-pool.ts",
+    "db:seed": "node --conditions=react-server scripts/db/seed.ts"
   },
   "dependencies": {
     "@ably/pubsub-device": "3.4.1",
