@@ -7,8 +7,9 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     // Every query must run as a user, so only lib/db itself may open a connection (ADR 0008).
+    // lib/auth opens its own, under a role that can't reach the app's tables.
     files: ["app/**", "lib/**"],
-    ignores: ["lib/db/**"],
+    ignores: ["lib/db/**", "lib/auth/**"],
     rules: {
       "no-restricted-imports": [
         "error",
