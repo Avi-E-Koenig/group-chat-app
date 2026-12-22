@@ -81,3 +81,5 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Claude** built the guest view (#14) on one `ChatSource` that members will share. The script writes to a store and then only hints, so scripted and real messages take the same path.
 - **Changed from the plan:** no TanStack Query for now. The channel store already does the fetching, retrying and merging that stage 1 needs, and a second cache beside it would have to be kept in step. Worth another look when stage 2 adds unread counts.
 - **Changed from the plan:** avatars are drawn on our own server, so dicebear.com never learns who is in which club.
+- **GPT** found timings in the guest view's store where private messages could come back after access was lost ([review](reviews/2026-12-22-chat-source-gpt.md)); all fixed and tested.
+- **Claude** built live tokens and the revocation outbox (#15). The sweep runs every 30 minutes rather than more often, because each run wakes the free database; signing out and every new token also work through the outbox.
