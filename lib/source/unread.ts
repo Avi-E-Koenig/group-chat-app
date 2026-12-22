@@ -122,7 +122,8 @@ export function createUnread(backend: Watched, { onRead, onClubs }: Listeners) {
       if (rows.some((row) => row.channelId === channelId && isStale(row))) void load();
     } catch {
       const wait = RETRY_MS[Math.min(saveFailures++, RETRY_MS.length - 1)];
-      if (watch)
+      // Not for a channel that was dropped meanwhile.
+      if (watch && isBehind(channelId))
         saveTimers.set(
           channelId,
           setTimeout(() => save(channelId), wait),
@@ -171,6 +172,10 @@ export function createUnread(backend: Watched, { onRead, onClubs }: Listeners) {
     /** They were turned away from this channel, so its count goes at once. */
     drop(channelId: string) {
       refused.add(channelId);
+      read.delete(channelId);
+      stored.delete(channelId);
+      clearTimeout(saveTimers.get(channelId));
+      saveTimers.delete(channelId);
       rows = rows.filter((row) => row.channelId !== channelId);
       changed();
       void load();

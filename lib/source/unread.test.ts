@@ -139,3 +139,14 @@ it("doesn't show that count again when an older answer arrives", async () => {
   await flush();
   expect(countOf(t)).toBe(0);
 });
+
+it("stops saving how far they read in a channel they lost", async () => {
+  const t = start();
+  await flush();
+  t.backend.markRead.mockRejectedValue(new Error("refused"));
+  t.unread.markRead("a", 5);
+  t.unread.drop("a");
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(t.backend.markRead).toHaveBeenCalledTimes(1);
+  expect(t.unread.readUpTo("a")).toBe(3);
+});
