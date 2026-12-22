@@ -5,3 +5,12 @@
   --font-display: var(--font-antonio), "Arial Narrow", sans-serif;
   --font-text: var(--font-albert-sans), system-ui, sans-serif;
 }
+
+/* DESIGN.md, Focus: a 2px ring, offset 2px, in a color that shows on the surface behind it. */
+@utility focus-ring {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  &:focus-visible {
+    outline-color: var(--focus-color, var(--club-ink));
+  }
+}
