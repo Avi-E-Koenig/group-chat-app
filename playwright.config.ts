@@ -20,7 +20,7 @@ export default defineConfig({
   webServer: deployed
     ? undefined
     : {
-        command: `node scripts/e2e/server.ts ${port}`,
+        command: `node --conditions=react-server scripts/e2e/server.ts ${port}`,
         gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
         url: baseURL,
         reuseExistingServer: false,
