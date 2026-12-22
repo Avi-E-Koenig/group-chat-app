@@ -1,14 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import {
-  addToChannel,
-  type ChannelChange,
-  createChannel,
-  deleteChannel,
-  editChannel,
-  removeFromChannel,
-} from "../../db/channels.ts";
+import { addToChannel, createChannel, deleteChannel, editChannel, removeFromChannel } from "../../db/channels.ts";
 import type { Tx } from "../../db/client.ts";
-import { createClub, editClub, readClubs, resetInvite } from "../../db/clubs.ts";
+import { createClub, deleteClub, editClub, readClubs, resetInvite, removeFromClub, setRole } from "../../db/clubs.ts";
 import {
   deleteMessage,
   editMessage,
@@ -57,10 +50,10 @@ describeChatSource("member", async () => {
   const send = (userId: string, conversationId: string, clientMsgId: string, body: string) =>
     runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body }));
 
-  const change = async (work: (tx: Tx) => Promise<ChannelChange | null>) => {
+  const change = async <Change>(work: (tx: Tx) => Promise<Change | null>) => {
     const done = await runAs(db.app, "cat", work);
     if (!done) throw new NoAccess();
-    return done;
+    return done as NonNullable<Change>;
   };
   const changed = (row: Row) => {
     tell({ type: "change", seq: row.seq });
@@ -81,6 +74,10 @@ describeChatSource("member", async () => {
           async resetInvite(clubId) {
             if (!(await runAs(db.app, "cat", (tx) => resetInvite(tx, clubId)))) throw new NoAccess();
           },
+          removeFromClub: (clubId, personId, resetLink) =>
+            change((tx) => removeFromClub(tx, clubId, personId, resetLink)),
+          setRole: (clubId, personId, role) => change((tx) => setRole(tx, clubId, personId, role)),
+          deleteClub: (clubId) => change((tx) => deleteClub(tx, clubId)),
           createChannel: (clubId, { isPrivate, ...details }) =>
             change((tx) => createChannel(tx, clubId, details, isPrivate)),
           editChannel: (id, details) => change((tx) => editChannel(tx, id, details)),

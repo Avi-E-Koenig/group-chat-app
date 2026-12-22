@@ -1,4 +1,4 @@
-import type { Home, Row } from "../domain/chat.ts";
+import type { GivenRole, Home, Row } from "../domain/chat.ts";
 import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
 
 export type ClubsBackend = {
@@ -7,6 +7,10 @@ export type ClubsBackend = {
   /** From here on, everything throws when they may not. */
   edit: (clubId: string, details: ClubDetails) => Promise<unknown>;
   resetInvite: (clubId: string) => Promise<unknown>;
+  /** Themselves to leave, or someone they may take out. The link can be reset along with it, to keep them out. */
+  removeFromClub: (clubId: string, personId: string, resetLink: boolean) => Promise<unknown>;
+  setRole: (clubId: string, personId: string, role: GivenRole) => Promise<unknown>;
+  deleteClub: (clubId: string) => Promise<unknown>;
   createChannel: (clubId: string, details: ChannelDetails & { isPrivate: boolean }) => Promise<ChannelEntry>;
   editChannel: (channelId: string, details: ChannelDetails) => Promise<ChannelEntry>;
   deleteChannel: (channelId: string) => Promise<ChannelEntry>;
@@ -24,6 +28,9 @@ export type ClubsStore = {
   create: (details: ClubDetails) => Promise<Entry | null>;
   edit: (clubId: string, details: ClubDetails) => Promise<boolean>;
   resetInvite: (clubId: string) => Promise<boolean>;
+  removeFromClub: (...args: Parameters<ClubsBackend["removeFromClub"]>) => Promise<boolean>;
+  setRole: (...args: Parameters<ClubsBackend["setRole"]>) => Promise<boolean>;
+  deleteClub: (clubId: string) => Promise<boolean>;
   createChannel: (...args: Parameters<ClubsBackend["createChannel"]>) => Promise<ChannelEntry | null>;
   editChannel: (...args: Parameters<ClubsBackend["editChannel"]>) => Promise<ChannelEntry | null>;
   deleteChannel: (...args: Parameters<ClubsBackend["deleteChannel"]>) => Promise<ChannelEntry | null>;
@@ -87,6 +94,9 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     create: (details) => change<Entry | null>(() => backend.create(details), null),
     edit: (clubId, details) => change(() => backend.edit(clubId, details).then(() => true), false),
     resetInvite: (clubId) => change(() => backend.resetInvite(clubId).then(() => true), false),
+    removeFromClub: (...args) => change(() => backend.removeFromClub(...args).then(() => true), false),
+    setRole: (...args) => change(() => backend.setRole(...args).then(() => true), false),
+    deleteClub: (clubId) => change(() => backend.deleteClub(clubId).then(() => true), false),
     createChannel: (...args) => change<ChannelEntry | null>(() => backend.createChannel(...args), null),
     editChannel: (...args) => change<ChannelEntry | null>(() => backend.editChannel(...args), null),
     deleteChannel: (...args) => change<ChannelEntry | null>(() => backend.deleteChannel(...args), null),

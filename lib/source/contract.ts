@@ -297,5 +297,30 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       const again = await open(setup);
       expect(again.channel.getView().messages.length).toBeGreaterThan(0);
     });
+
+    it("leaves a club, but not as its owner, who can only delete it", async () => {
+      const setup = await setUp();
+      const { source, channelId } = setup;
+      const { clubs, viewerId } = source;
+      const { channel } = await open(setup);
+      const has = (id: string) => clubs.getHome().clubs.some((club) => club.id === id);
+      const joined = clubs.getHome().clubs.find(({ channels }) => channels.some(({ id }) => id === channelId))!;
+      const other = joined.memberIds.find((id) => id !== viewerId)!;
+      expect([
+        await clubs.deleteClub(joined.id),
+        await clubs.setRole(joined.id, other, "admin"),
+        await clubs.removeFromClub(joined.id, other, false),
+      ]).toEqual([false, false, false]);
+      expect(await clubs.removeFromClub(joined.id, viewerId, false)).toBe(true);
+      expect(has(joined.id)).toBe(false);
+      expect(channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+
+      const own = await clubs.create({ name: "Chess", description: "", crest: "dice", colorPair: "plum" });
+      if (!own || !("clubId" in own)) throw new Error("No club");
+      expect(await clubs.removeFromClub(own.clubId, viewerId, false)).toBe(false);
+      expect(has(own.clubId)).toBe(true);
+      expect(await clubs.deleteClub(own.clubId)).toBe(true);
+      expect(has(own.clubId)).toBe(false);
+    });
   });
 }

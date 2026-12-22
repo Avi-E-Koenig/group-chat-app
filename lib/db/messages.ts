@@ -40,7 +40,10 @@ export async function sendMessage(
 export const editMessage = (tx: Tx, messageId: string, body: string): Promise<Written> =>
   written(tx, sql`access.edit_message(${messageId}, ${cleanBody(body)})`);
 
-/** Erases the text and the notifications of the user's own message. What's left says that it was deleted. */
+/**
+ * Erases the text and the notifications of the user's own message, or of any message for the owner and admins. What's
+ * left says that it was deleted.
+ */
 export const deleteMessage = (tx: Tx, messageId: string): Promise<Written> =>
   written(tx, sql`access.delete_message(${messageId})`);
 

@@ -1,5 +1,5 @@
 import { type Club, type Home, isOpen, type OpenChannel } from "../../domain/chat.ts";
-import { type ChannelEntry, MAX_CLUBS } from "../../domain/club.ts";
+import { type ChannelEntry, mayRemove, MAX_CLUBS } from "../../domain/club.ts";
 import { NoAccess } from "../chat-source.ts";
 import type { ClubsBackend } from "../clubs.ts";
 
@@ -31,6 +31,21 @@ export function createGuestClubs(
       if (channel) return { club, channel };
     }
     throw new NoAccess();
+  }
+
+  function findClub(clubId: string): Club {
+    const club = clubs.find(({ id }) => id === clubId);
+    if (!club) throw new NoAccess();
+    return club;
+  }
+
+  /** With everything the guest had in it. */
+  function drop(club: Club) {
+    for (const { id } of [...club.channels, ...club.unjoined]) {
+      onGone(id);
+      left.delete(id);
+    }
+    clubs = clubs.filter(({ id }) => id !== club.id);
   }
 
   const isTaken = (club: Club, name: string, exceptId?: string) =>
@@ -76,6 +91,34 @@ export function createGuestClubs(
 
     /** Nobody else can come into a guest's own copy. */
     resetInvite: () => Promise.reject(new NoAccess()),
+
+    async removeFromClub(clubId, personId) {
+      const club = findClub(clubId);
+      if (club.ownerId === personId || !(personId === viewerId || mayRemove(club, personId))) throw new NoAccess();
+      if (personId === viewerId) return drop(club);
+      update(clubId, ({ memberIds, adminIds, channels }) => ({
+        memberIds: memberIds.filter((id) => id !== personId),
+        adminIds: adminIds.filter((id) => id !== personId),
+        channels: channels.map((channel) =>
+          isOpen(channel) ? { ...channel, memberIds: channel.memberIds.filter((id) => id !== personId) } : channel,
+        ),
+      }));
+    },
+
+    async setRole(clubId, personId, role) {
+      const club = findClub(clubId);
+      if (club.role !== "owner" || personId === viewerId || !club.memberIds.includes(personId)) throw new NoAccess();
+      update(clubId, ({ adminIds }) => {
+        const others = adminIds.filter((id) => id !== personId);
+        return { adminIds: role === "admin" ? [...others, personId] : others };
+      });
+    },
+
+    async deleteClub(clubId) {
+      const club = findClub(clubId);
+      if (club.role !== "owner") throw new NoAccess();
+      drop(club);
+    },
 
     async createChannel(clubId, { name, topic, isPrivate }) {
       const club = clubs.find(({ id }) => id === clubId);
@@ -124,7 +167,7 @@ export function createGuestClubs(
     async removeFromChannel(channelId, personId) {
       const { club, channel } = find(channelId);
       if (personId !== viewerId) {
-        if (club.role === "member") throw new NoAccess();
+        if (!mayRemove(club, personId)) throw new NoAccess();
         return put(club.id, { ...channel, memberIds: channel.memberIds.filter((id) => id !== personId) });
       }
       const { name, topic, isPrivate } = channel;

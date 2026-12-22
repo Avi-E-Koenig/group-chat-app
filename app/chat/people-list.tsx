@@ -1,0 +1,52 @@
+import type { ReactNode } from "react";
+import type { Club, Person } from "@/lib/domain/chat";
+import { Avatar } from "./avatar";
+
+/** Scrolls on its own, so that what belongs to the whole dialog stays in view. */
+export function PeopleList({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <ul className="-mx-2 flex max-h-[40dvh] flex-col overflow-y-auto px-2" tabIndex={0} aria-label={label}>
+      {children}
+    </ul>
+  );
+}
+
+type PersonRowProps = {
+  person: Person;
+  club: Club;
+  viewerId: string;
+  /** Left out where only some of the people could be shown as online. */
+  online?: string[];
+  children?: ReactNode;
+};
+
+export function PersonRow({ person, club, viewerId, online = [], children }: PersonRowProps) {
+  const isOnline = online.includes(person.id);
+  const notes = [roleOf(club, person.id), isOnline && "Online"].filter(Boolean);
+  return (
+    <li className="flex min-h-14 items-center gap-3 py-1">
+      <Avatar person={person} online={isOnline} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm-strong">
+          {person.name}
+          {person.id === viewerId && " (you)"}
+        </span>
+        {notes.length > 0 && <span className="block text-xs text-ink-2">{notes.join(" · ")}</span>}
+      </span>
+      {children}
+    </li>
+  );
+}
+
+export function roleOf(club: Pick<Club, "ownerId" | "adminIds">, id: string): "Owner" | "Admin" | null {
+  return id === club.ownerId ? "Owner" : club.adminIds.includes(id) ? "Admin" : null;
+}
+
+/** The viewer first, then the owner and admins. */
+export function sortPeople(club: Club, viewerId: string, people: Person[]): Person[] {
+  const rank = ({ id }: Person) => (id === viewerId ? 0 : id === club.ownerId ? 1 : club.adminIds.includes(id) ? 2 : 3);
+  return people.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+export const ROW_BUTTON =
+  "focus-ring min-h-11 shrink-0 rounded-sm border border-rule-strong bg-ground px-3 text-sm-strong hover:bg-card aria-disabled:opacity-60 tablet:min-h-8";

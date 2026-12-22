@@ -3,6 +3,7 @@ import type { ComponentProps } from "react";
 const STYLES = {
   primary: "bg-club text-on-club hover:bg-club-active",
   secondary: "border border-rule-strong bg-ground text-ink hover:bg-card",
+  danger: "border border-danger bg-ground text-danger hover:bg-danger-tint",
 };
 
 export function Button({

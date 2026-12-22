@@ -6,6 +6,7 @@ import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { Counts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
+import { ClubMembers } from "./club-members";
 import { ClubSwitcher, sumCounts } from "./club-switcher";
 import { Conversation } from "./conversation";
 import { CountBadge, countText } from "./count-badge";
@@ -41,13 +42,21 @@ export function ClubsView({ source, base, start, join, account }: Props) {
   /** Set when whatever had the focus is about to go, so that the club can take it. */
   const focusNext = useRef<string | null>(null);
   useEffect(() => {
-    if (!place || place.club.id !== focusNext.current) return;
+    if (focusNext.current === null || focusNext.current !== (isStart ? NEW : place?.club.id)) return;
     focusNext.current = null;
-    frame.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
-  }, [place]);
+    frame.current?.querySelector<HTMLElement>(isStart ? "main input" : "[aria-current=true]")?.focus();
+  }, [place, isStart]);
   function openClub(clubId: string) {
     focusNext.current = clubId;
     window.history.pushState(null, "", `${base}/${clubId}`);
+  }
+  /** Off to the club, or without one to starting one. Not if they have gone elsewhere since, with Back for example. */
+  function leave(left: string, clubId?: string) {
+    const isHere = `${window.location.pathname}/`.startsWith(`${base}/${left}/`);
+    if (!isHere && window.location.pathname !== base) return;
+    if (clubId) return openClub(clubId);
+    focusNext.current = NEW;
+    window.history.pushState(null, "", base);
   }
 
   return (
@@ -60,7 +69,7 @@ export function ClubsView({ source, base, start, join, account }: Props) {
         className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
       />
       {place ? (
-        <ClubView {...{ source, place, people, base, account, unread }} onOpenClub={openClub} />
+        <ClubView {...{ source, place, people, base, account, unread }} onLeave={leave} />
       ) : (
         <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
           {isStart ? (
@@ -91,12 +100,13 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
   people: Person[];
   unread: ReadonlyMap<string, Counts>;
-  onOpenClub: (clubId: string) => void;
+  /** They left this club or channel, or deleted it. `left` is what comes after `base`. */
+  onLeave: (left: string, clubId?: string) => void;
 };
 
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
-function ClubView({ source, place, people, base, account, unread, onOpenClub }: ClubViewProps) {
+function ClubView({ source, place, people, base, account, unread, onLeave }: ClubViewProps) {
   const { club, channel, isListOnPhone } = place;
   // Someone who left this club is a former member here, even if they are in another one of the viewer's clubs.
   const byId = useMemo(() => {
@@ -124,9 +134,13 @@ function ClubView({ source, place, people, base, account, unread, onOpenClub }: 
               {/* On a phone the list is a screen of its own, so it needs the page's main heading. */}
               {isListOnPhone && <h1 className={`${CLUB_NAME} tablet:hidden`}>{club.name}</h1>}
               <h2 className={`${CLUB_NAME} ${isListOnPhone ? "hidden tablet:block" : ""}`}>{club.name}</h2>
-              <p className="text-sm">
-                {club.memberIds.length} {club.memberIds.length === 1 ? "member" : "members"}
-              </p>
+              <ClubMembers
+                key={club.id}
+                source={source}
+                club={club}
+                people={byId}
+                onGone={() => onLeave(club.id, source.clubs.getHome().clubs[0]?.id)}
+              />
             </div>
           </div>
           <ClubActions key={club.id} club={club} clubs={source.clubs} />
@@ -165,7 +179,7 @@ function ClubView({ source, place, people, base, account, unread, onOpenClub }: 
             people={byId}
             unreadElsewhere={sumCounts(club, unread, channel.id)}
             onBack={() => window.history.pushState(null, "", clubHref)}
-            onGone={() => onOpenClub(club.id)}
+            onGone={() => onLeave(`${club.id}/${channel.id}`, club.id)}
           />
         ) : (
           <p className="p-8 text-base text-ink-2">You’re not in any of this club’s channels yet.</p>

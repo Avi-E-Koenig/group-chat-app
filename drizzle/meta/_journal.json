@@ -71,6 +71,13 @@
       "when": 1797967624924,
       "tag": "0009_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797968660711,
+      "tag": "0010_roles",
+      "breakpoints": true
     }
   ]
 }

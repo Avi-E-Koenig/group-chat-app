@@ -1,3 +1,4 @@
+import type { Club } from "./chat.ts";
 /** What a club looks like, and how big things may get. The limits are enforced in the database (`access` functions). */
 
 export const CRESTS = {
@@ -61,6 +62,10 @@ export type Refusal = keyof typeof REFUSALS;
 
 /** What starting or joining a club comes to. */
 export type Entry = { clubId: string } | { refusal: Refusal };
+
+/** Someone else, from the club or from a channel both are in. The database has the last word. */
+export const mayRemove = ({ role, ownerId, adminIds }: Pick<Club, "role" | "ownerId" | "adminIds">, personId: string) =>
+  role === "owner" || (role === "admin" && personId !== ownerId && !adminIds.includes(personId));
 
 export type ChannelDetails = { name: string; topic: string };
 /** Whether something about a channel worked, and which channel it was. */
