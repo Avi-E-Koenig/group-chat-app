@@ -18,6 +18,7 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
   <header className="flex min-h-14 items-center gap-2 bg-club px-2 text-on-club [--focus-color:var(--accent)] tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink tablet:[--focus-color:var(--club-ink)] desktop:px-8">
     <button
       type="button"
+      data-back
       onClick={onBack}
       className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
     >

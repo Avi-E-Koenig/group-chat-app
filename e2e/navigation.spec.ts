@@ -5,10 +5,10 @@ import { expect, type Page, test } from "@playwright/test";
 const channels = (page: Page, club = "Lockside Runners") => page.getByRole("navigation", { name: `${club} channels` });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
 const isPhone = (page: Page) => page.viewportSize()!.width < 760;
-const toList = async (page: Page) => {
+const toList = async (page: Page, club?: string) => {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeAttached();
   if (isPhone(page)) await page.getByRole("button", { name: "Back to channels" }).click();
-  await expect(channels(page).getByRole("link").first()).toBeVisible();
+  await expect(channels(page, club).getByRole("link").first()).toBeVisible();
 };
 
 test("lists the main channel first and the others from A to Z", async ({ page }) => {
@@ -55,6 +55,42 @@ test("shows only what is unread, and where you are", async ({ page }) => {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await toggle.click();
   await expect(channels(page).getByRole("link")).toHaveCount(all);
+});
+
+test("jumps to any club, channel or person, by keyboard and by touch", async ({ page }) => {
+  await page.goto("/guest");
+  await expect(heading(page, "thursday-run")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Jump to" });
+  const field = dialog.getByRole("combobox");
+  const options = dialog.getByRole("option");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(field).toBeFocused();
+  // Unread first, and what is addressed to the guest before the rest.
+  await expect(options.first()).toContainText(/direct|mentions|unread/);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+
+  // In another club.
+  await field.fill("friday");
+  await expect(options.first()).toContainText("Back Row");
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "friday-film")).toBeVisible();
+  if (!isPhone(page)) await expect(page.getByRole("textbox", { name: "Message #friday-film" })).toBeFocused();
+  else await expect(page.getByRole("button", { name: "Back to channels" })).toBeFocused();
+
+  // By touch, from the list.
+  await toList(page, "Back Row");
+  await channels(page, "Back Row").getByRole("button", { name: "Jump to…" }).click();
+  await field.fill("fran whit");
+  await options.filter({ hasText: "Lockside Runners" }).click();
+  await expect(heading(page, "Fran Whitlock")).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await field.fill("nothing like this");
+  await expect(options).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("Nothing by that name");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });
 
 test.describe("between a phone and a desktop", () => {

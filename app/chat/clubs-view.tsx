@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Lock } from "lucide-react";
+import { Check, Lock, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
@@ -12,6 +12,7 @@ import { Conversation } from "./conversation";
 import { CountBadge, countText, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
 import { DirectMessages } from "./direct-messages";
+import { JumpDialog } from "./jump-dialog";
 import { sortChannels } from "./list-order";
 import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
@@ -46,6 +47,8 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
   /** Noted when they leave a club. While they are in it, its own address stays what it was, or Back would do nothing. */
   const [last, setLast] = useState<Record<string, string>>({});
+  /** The conversations they had open, the latest first. */
+  const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState<{ clubId: string; id: string } | null>(null);
   const place = isStart || isSettings ? null : findPlace(clubs, segments, { viewerId: source.viewerId, start, last });
   const openId = place?.channel?.id ?? place?.direct?.id;
@@ -54,7 +57,9 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
     setOpen(null);
   } else if (place && openId && segments.length > 1 && open?.id !== openId) {
     setOpen({ clubId: place.club.id, id: openId });
+    setRecent([openId, ...recent.filter((id) => id !== openId)].slice(0, 12));
   }
+  const [jumping, setJumping] = useState(false);
   const unread = useUnread(source);
   const moved = useMoved(source);
   /** Off again after a reload, so nobody wonders where their channels went. */
@@ -67,6 +72,15 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
     focusNext.current = null;
     frame.current?.querySelector<HTMLElement>(isStart ? "main input" : "[aria-current=true]")?.focus();
   }, [place, isStart]);
+  const here = segments.join("/");
+  useEffect(() => {
+    if (focusNext.current !== here || !here.includes("/")) return;
+    focusNext.current = null;
+    // On a phone, the message field would bring up the keyboard over what they came to read.
+    const isWide = window.matchMedia("(min-width: 47.5rem)").matches;
+    const main = frame.current?.querySelector("main");
+    (main?.querySelector<HTMLElement>(isWide ? "textarea" : "[data-back]") ?? main?.querySelector("button"))?.focus();
+  }, [here]);
   // Once the conversation with someone exists it has an address of its own, which outlasts their membership.
   const settled = segments[1]?.startsWith("@") && place?.direct?.id ? `${place.club.id}/${place.direct.id}` : null;
   useEffect(() => {
@@ -75,6 +89,21 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   function openClub(clubId: string) {
     focusNext.current = clubId;
     window.history.pushState(null, "", `${base}/${clubId}`);
+  }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
+        return;
+      event.preventDefault();
+      if (!document.querySelector("dialog[open]")) setJumping(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+  function jump(path: string) {
+    if (!path.includes("/")) return openClub(path);
+    focusNext.current = path;
+    window.history.pushState(null, "", `${base}/${path}`);
   }
   /** Off to the club, or without one to starting one. Not if they have gone elsewhere since, with Back for example. */
   function leave(left: string, clubId?: string) {
@@ -100,6 +129,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
         <ClubView
           {...{ source, place, people, base, account, unread, moved, unreadOnly }}
           onUnreadOnly={setUnreadOnly}
+          onJump={() => setJumping(true)}
           onLeave={leave}
         />
       ) : (
@@ -113,6 +143,15 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
             <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
           )}
         </main>
+      )}
+      {jumping && (
+        <JumpDialog
+          {...{ source, unread, recent }}
+          clubId={place?.club.id}
+          currentId={openId}
+          onGo={jump}
+          onClose={() => setJumping(false)}
+        />
       )}
     </div>
   );
@@ -137,6 +176,7 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   moved: ReadonlyMap<string, number>;
   unreadOnly: boolean;
   onUnreadOnly: (on: boolean) => void;
+  onJump: () => void;
   /** They left this club or channel, or deleted it. `left` is what comes after `base`. */
   onLeave: (left: string, clubId?: string) => void;
 };
@@ -144,7 +184,7 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
 function ClubView(props: ClubViewProps) {
-  const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onLeave } = props;
+  const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onJump, onLeave } = props;
   const { club, channel, direct, isListOnPhone } = place;
   const [card, setCard] = useState<string | null>(null);
   /** Whoever they have just written to for the first time, to go on writing in the conversation that starts. */
@@ -214,17 +254,29 @@ function ClubView(props: ClubViewProps) {
             </div>
           </div>
           <ClubActions key={club.id} club={club} clubs={source.clubs} />
-          <button
-            type="button"
-            aria-pressed={unreadOnly}
-            onClick={() => onUnreadOnly(!unreadOnly)}
-            className={`focus-ring flex min-h-11 items-center gap-2 self-start rounded-sm px-3 text-sm-strong tablet:min-h-8 ${
-              unreadOnly ? "bg-on-club text-club" : "bg-club-active text-on-club"
-            }`}
-          >
-            {unreadOnly && <Check aria-hidden size={16} strokeWidth={2} />}
-            Unread
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onJump}
+              aria-keyshortcuts="Control+K Meta+K"
+              title="Ctrl+K or ⌘K"
+              className="focus-ring flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-sm bg-club-deep px-2.5 text-sm tablet:min-h-9"
+            >
+              <Search aria-hidden size={16} strokeWidth={1.75} />
+              Jump to…
+            </button>
+            <button
+              type="button"
+              aria-pressed={unreadOnly}
+              onClick={() => onUnreadOnly(!unreadOnly)}
+              className={`focus-ring flex min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm-strong tablet:min-h-9 ${
+                unreadOnly ? "bg-on-club text-club" : "bg-club-active text-on-club"
+              }`}
+            >
+              {unreadOnly && <Check aria-hidden size={16} strokeWidth={2} />}
+              Unread
+            </button>
+          </div>
           {unreadOnly && !hasUnread && <p className="px-2.5 text-sm">You’re all caught up in this club.</p>}
           <div>
             <div className="flex items-center justify-between pb-2 pl-2.5">
