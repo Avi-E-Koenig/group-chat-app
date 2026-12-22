@@ -1,0 +1,72 @@
+import { expect, it, vi } from "vitest";
+import clubsFile from "@/data/sample-clubs.json";
+
+vi.mock("server-only", () => ({}));
+const { guestData } = await import("./data.ts");
+const { parseBody } = await import("../../domain/body.ts");
+
+const data = guestData();
+const wire = JSON.stringify(data);
+const allMessages = Object.values(data.messages).flat();
+const people = new Map(data.people.map((person) => [person.id, person]));
+
+it("sends a private channel the guest isn't in as an id and nothing else", () => {
+  const film = data.clubs.find(({ id }) => id === "club_film")!;
+  expect(film.channels.filter(({ name }) => name === undefined)).toEqual([{ id: "ch_film_private", isPrivate: true }]);
+});
+
+it("holds nothing that was said in that channel", () => {
+  const hidden = clubsFile.messages.filter((m) => "channelId" in m && m.channelId === "ch_film_private");
+  expect(hidden.length).toBeGreaterThan(0);
+  const ids = new Set(allMessages.map(({ id }) => id));
+  const bodies = new Set(allMessages.map(({ body }) => body));
+  expect(hidden.filter(({ id, body }) => ids.has(id) || bodies.has(body))).toEqual([]);
+  // Its topic, and the message only its members have seen.
+  expect(/Booking and money|Christmas screening/.test(wire)).toBe(false);
+});
+
+it("holds no agents, and nothing said by or to them", () => {
+  expect(/agent_/.test(wire)).toBe(false);
+});
+
+it("holds no replies or direct messages yet", () => {
+  const later = clubsFile.messages.filter((m) => ("parentId" in m && m.parentId) || !("channelId" in m && m.channelId));
+  const sent = new Set(allMessages.map(({ id }) => id));
+  expect(later.filter(({ id }) => sent.has(id))).toEqual([]);
+});
+
+it("numbers each channel's messages without gaps, in time order", () => {
+  for (const rows of Object.values(data.messages)) {
+    expect(rows.map(({ seq }) => seq)).toEqual(rows.map((_, index) => index + 1));
+    const times = rows.map(({ createdAt }) => createdAt);
+    expect(times).toEqual(times.toSorted());
+  }
+});
+
+it("counts people only, and names everyone who speaks", () => {
+  expect(data.clubs.map(({ memberIds }) => memberIds.length)).toEqual([12, 6, 7, 9]);
+  expect(allMessages.filter(({ authorId }) => !people.has(authorId))).toEqual([]);
+});
+
+it("never leaves a raw mention token, and hides the private channel's name", () => {
+  for (const club of data.clubs) {
+    for (const { id } of club.channels) {
+      for (const { body } of data.messages[id] ?? []) {
+        const parts = parseBody(body, people, club.channels);
+        expect(parts.filter((part) => part.type === "text" && /<[@#]/.test(part.text))).toEqual([]);
+        expect(parts.filter((part) => "name" in part && /^(former|deleted)/.test(part.name))).toEqual([]);
+      }
+    }
+  }
+  const film = data.clubs.find(({ id }) => id === "club_film")!;
+  const ollies = data.messages["ch_film_friday_film"]!.find(({ id }) => id === "m_0173")!;
+  expect(parseBody(ollies.body, people, film.channels)).toContainEqual({
+    type: "channel",
+    name: "private channel",
+    isPrivate: true,
+  });
+});
+
+it("starts with an arrival, typing and a message", () => {
+  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message"]);
+});
