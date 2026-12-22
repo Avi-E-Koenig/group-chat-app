@@ -189,6 +189,8 @@ jobs:
           $VERCEL pull --yes --environment=production
           $VERCEL build --prod
         env:
+          # Vercel doesn't hand secrets to a build outside it, and stores this address as one.
+          BETTER_AUTH_URL: https://usuals.avi-koenig.dev
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - if: steps.newest.outputs.yes
         run: pnpm db:migrate
