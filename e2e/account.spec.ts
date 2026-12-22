@@ -123,6 +123,9 @@ test("sends the email again, and explains a link that was used", async ({ page }
   await page.getByLabel("New password").fill(PASSWORD);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Your password is set" })).toBeVisible();
+  // Another link in the same tab starts over, and the used one says so.
+  await page.goto("/choose-password#token=another");
+  await expect(page.getByLabel("New password")).toBeVisible();
   await page.goto(link);
   await page.getByLabel("New password").fill(PASSWORD);
   await page.keyboard.press("Enter");

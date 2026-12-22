@@ -529,10 +529,7 @@ test("gives roles, removes someone while they watch, and deletes the club", asyn
 test("two people write to each other in private", async ({ playwright, baseURL }) => {
   test.skip(Boolean(process.env.E2E_BASE_URL), "makes an account");
   const caras = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL! } });
-  const signedUp = await caras.post("/api/auth/sign-up/email", {
-    data: { name: "Cara", email: `${crypto.randomUUID()}@example.com`, password: "correct horse" },
-  });
-  const headers = { "x-viewer": (await signedUp.json()).user.id };
+  const headers = { "x-viewer": (await signUp(caras, "Cara")).id };
   const cara = {
     get: (path: string) => caras.get(path, { headers }),
     post: (path: string, data: object) => caras.post(path, { headers, data }),

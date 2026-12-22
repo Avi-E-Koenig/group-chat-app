@@ -8,9 +8,14 @@ import { Failure, NextStep, Submit, TextLink, useLinkToken, useSearch } from "..
 
 /** Where the emailed link leads. Opening it changes nothing, because mail scanners open links by themselves. */
 export function ChoosePasswordForm() {
+  const token = useLinkToken();
+  // Opening another link in the same tab changes only what is behind the "#", and must start over.
+  return <Form key={token} token={token} />;
+}
+
+function Form({ token }: { token: string | null }) {
   const search = useSearch();
   const invite = inviteFrom(search?.get("next"));
-  const token = useLinkToken();
 
   const [result, submit, busy] = useActionState(async (_previous: unknown, form: FormData) => {
     return { message: await ask("/choose-password", { token, password: form.get("password") }) };

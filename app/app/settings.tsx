@@ -41,7 +41,9 @@ export function Settings({ viewer, email, onSave }: Props) {
             <dt className="text-sm-strong">Email</dt>
             <dd className="text-base wrap-anywhere text-ink-2">{email}</dd>
           </dl>
-          {/* The link for setting a new password goes here (#53). */}
+          <a href="/forgot-password" className="focus-ring rounded-xs py-2 text-base underline underline-offset-4">
+            Choose a new password
+          </a>
           <SignOut />
         </section>
       </div>
