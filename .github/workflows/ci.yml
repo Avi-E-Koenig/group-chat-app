@@ -27,12 +27,17 @@ jobs:
           persist-credentials: false
       - id: classify
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          git diff --name-only --no-renames "$BASE...$HEAD" > /tmp/files
-          node scripts/ci/classify.mjs < /tmp/files | tee -a "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # What reaches production is tested in full, whatever changed last.
+            printf 'static=true\ndb=true\ne2e=true\n' | tee -a "$GITHUB_OUTPUT"
+          else
+            git diff --name-only --no-renames "$BASE...$HEAD" > /tmp/files
+            node scripts/ci/classify.mjs < /tmp/files | tee -a "$GITHUB_OUTPUT"
+          fi
 
   static:
     needs: changes
@@ -137,3 +142,62 @@ jobs:
       - run: node scripts/ci/gate.mjs
         env:
           NEEDS: ${{ toJSON(needs) }}
+
+  production:
+    needs: all-checks
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, and never stopped halfway through a migration.
+    concurrency: production
+    # Its secrets are only given to workflows from main.
+    environment:
+      name: production
+      url: https://usuals-ten.vercel.app
+    env:
+      VERCEL: pnpm dlx vercel@69.7.0
+      VERCEL_ORG_ID: team_jLU51oQrkWIYupaKYnQ9Td58
+      VERCEL_PROJECT_ID: prj_Nz2Sq4Lb24qKLk4W3KqYLSOizjPE
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # If main has moved on, the newer run deploys this commit too. Going back would undo that one.
+      - id: newest
+        run: |
+          set -euo pipefail
+          head=$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main | cut -f1)
+          [ "$head" = "$GITHUB_SHA" ] && echo "yes=true" >> "$GITHUB_OUTPUT" || echo "::notice::main has moved on, not deploying"
+      - if: steps.newest.outputs.yes
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.newest.outputs.yes
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.newest.outputs.yes
+        run: pnpm install --frozen-lockfile
+      # Before the migration, so a build that fails changes nothing.
+      - if: steps.newest.outputs.yes
+        run: |
+          $VERCEL pull --yes --environment=production
+          $VERCEL build --prod
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - if: steps.newest.outputs.yes
+        run: pnpm db:migrate
+        env:
+          OWNER_DATABASE_URL: ${{ secrets.OWNER_DATABASE_URL }}
+          APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+          AUTH_DB_PASSWORD: ${{ secrets.AUTH_DB_PASSWORD }}
+      - if: steps.newest.outputs.yes
+        run: $VERCEL deploy --prebuilt --prod --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - if: steps.newest.outputs.yes
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - if: steps.newest.outputs.yes
+        run: pnpm e2e e2e/smoke.spec.ts e2e/guest.spec.ts --project desktop
+        env:
+          E2E_BASE_URL: https://usuals-ten.vercel.app
+          E2E_PASSWORD: ${{ secrets.DEMO_PASSWORD }}

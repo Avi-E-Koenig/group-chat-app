@@ -1,0 +1,83 @@
+# Gives each pull request's preview its own database. See scripts/deploy/pr-preview.ts.
+name: Preview database
+
+on:
+  # Runs main's version of this file and of the script, so a pull request can't change what happens to the secrets.
+  pull_request_target:
+    types: [opened, reopened, synchronize, closed]
+    paths-ignore: ["docs/**", "**/*.md"]
+  push:
+    branches: [main]
+    paths: ["drizzle/**", "data/**", "lib/db/**", "lib/auth/**", "scripts/db/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number || 'source' }}
+
+env:
+  NEON_PROJECT_ID: late-violet-72358168
+  VERCEL_ORG_ID: team_jLU51oQrkWIYupaKYnQ9Td58
+  VERCEL_PROJECT_ID: prj_Nz2Sq4Lb24qKLk4W3KqYLSOizjPE
+
+jobs:
+  pull-request:
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Its secrets are only given to workflows from main.
+    environment: preview-database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Only its SQL. None of the pull request's code runs here.
+      - if: github.event.action != 'closed'
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$SHA"
+          mkdir "$RUNNER_TEMP/pr"
+          git archive "$SHA" drizzle | tar -x -C "$RUNNER_TEMP/pr"
+      - run: node scripts/deploy/pr-preview.ts "$COMMAND"
+        env:
+          COMMAND: ${{ github.event.action == 'closed' && 'down' || 'up' }}
+          PR: ${{ github.event.pull_request.number }}
+          GIT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          GIT_SHA: ${{ github.event.pull_request.head.sha }}
+          MIGRATIONS: ${{ runner.temp }}/pr/drizzle
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+          AUTH_DB_PASSWORD: ${{ secrets.AUTH_DB_PASSWORD }}
+
+  source:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: preview-database
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:preview
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          APP_DB_PASSWORD: ${{ secrets.APP_DB_PASSWORD }}
+          AUTH_DB_PASSWORD: ${{ secrets.AUTH_DB_PASSWORD }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
