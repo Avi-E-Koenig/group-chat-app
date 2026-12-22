@@ -43,11 +43,12 @@ jobs:
       - if: github.event.action != 'closed'
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git fetch --depth 1 "https://github.com/$GITHUB_REPOSITORY.git" "$SHA"
           mkdir "$RUNNER_TEMP/pr"
-          git archive "$SHA" drizzle | tar -x -C "$RUNNER_TEMP/pr"
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SHA" > "$RUNNER_TEMP/pr.tar.gz"
+          tar -xzf "$RUNNER_TEMP/pr.tar.gz" -C "$RUNNER_TEMP/pr" --strip-components=1 --wildcards '*/drizzle/*'
       - run: node scripts/deploy/pr-preview.ts "$COMMAND"
         env:
           COMMAND: ${{ github.event.action == 'closed' && 'down' || 'up' }}
