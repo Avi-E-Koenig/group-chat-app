@@ -27,6 +27,7 @@ const id = () =>
 const createdAt = () => moment("created_at").notNull().defaultNow();
 
 export const clubRole = pgEnum("club_role", ["owner", "admin", "member"]);
+export const notificationKind = pgEnum("notification_kind", ["mention"]);
 export const conversationKind = pgEnum("conversation_kind", ["public", "private", "dm"]);
 
 /** Everyone who appears in the app. For a real account the id is the auth user's; sample authors have no account. */
@@ -130,6 +131,35 @@ export const messages = pgTable(
     unique().on(table.conversationId, table.seq),
     unique().on(table.conversationId, table.authorId, table.clientMsgId),
     index().on(table.conversationId, table.createdAt, table.id),
+  ],
+);
+
+/**
+ * Why someone should look at a message (ADR 0011). It points at the source and holds no text. Written only by the
+ * functions that write messages. Whether it is still new follows from the read position, so there's no flag for that.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    recipientId: text("recipient_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    kind: notificationKind("kind").notNull(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    /** The message's, so counting what's new needs no join. */
+    seq: integer("seq").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique().on(table.recipientId, table.kind, table.messageId),
+    index().on(table.recipientId, table.conversationId, table.seq),
+    index().on(table.messageId),
   ],
 );
 

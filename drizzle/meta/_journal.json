@@ -43,6 +43,13 @@
       "when": 1797960402791,
       "tag": "0005_read_positions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797960925532,
+      "tag": "0006_mentions",
+      "breakpoints": true
     }
   ]
 }

@@ -102,7 +102,7 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       onTestFinished(unread.subscribe(() => {}));
       await setup.readElsewhere();
       await expect.poll(() => unread.getCounts().get(setup.channelId)).toBeUndefined();
-      return () => unread.getCounts().get(setup.channelId) ?? 0;
+      return () => unread.getCounts().get(setup.channelId)?.count ?? 0;
     }
 
     it("counts what others post in a channel that isn't open, until it has been seen", async () => {
@@ -128,6 +128,20 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       setup.resync();
       await setup.otherPosts("three");
       await expect.poll(unread).toBe(1);
+    });
+
+    it("counts a mention of the viewer apart, and not one of someone else", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      const mentions = () => setup.source.unread.getCounts().get(setup.channelId)?.mentions;
+      await setup.otherPosts("for <@ben>");
+      await expect.poll(unread).toBe(1);
+      expect(mentions()).toBe(0);
+      await setup.otherPosts(`for <@${setup.source.viewerId}>, yes <@${setup.source.viewerId}>`);
+      await expect.poll(mentions).toBe(1);
+      expect(unread()).toBe(2);
+      await setup.readElsewhere();
+      await expect.poll(unread).toBe(0);
     });
 
     it("never counts your own messages", async () => {

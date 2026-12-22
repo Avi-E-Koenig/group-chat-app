@@ -96,6 +96,7 @@ export async function readUnread(tx: Tx, conversationId: string | null = null): 
       latestSeq: sql<number>`mine.latest_seq`,
       readSeq: sql<number>`mine.read_seq`,
       count: sql<number>`mine.unread`,
+      mentions: sql<number>`mine.mentions`,
     })
     .from(sql`access.unread(${conversationId}) as mine`);
 }

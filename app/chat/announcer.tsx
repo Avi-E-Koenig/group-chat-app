@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { bodyText, parseBody } from "@/lib/domain/body";
-import type { Club, Person } from "@/lib/domain/chat";
+import { bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
+import type { Person } from "@/lib/domain/chat";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 
 const GATHER_MS = 1000;
@@ -69,5 +69,5 @@ type AnnouncerProps = {
   view: ChannelView;
   viewerId: string;
   people: ReadonlyMap<string, Person>;
-  channels: Club["channels"];
+  channels: readonly Mentionable[];
 };

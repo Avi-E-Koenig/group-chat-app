@@ -2,8 +2,8 @@
 
 import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type BodyPart, parseBody } from "@/lib/domain/body";
-import { type Club, countLabel, type Person } from "@/lib/domain/chat";
+import { type BodyPart, type Mentionable, parseBody } from "@/lib/domain/body";
+import { countLabel, type Person } from "@/lib/domain/chat";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
@@ -12,7 +12,7 @@ type Props = {
   messages: ViewMessage[];
   viewerId: string;
   people: ReadonlyMap<string, Person>;
-  channels: Club["channels"];
+  channels: readonly Mentionable[];
   online: string[];
   older: ChannelView["older"];
   onOlder: () => void;

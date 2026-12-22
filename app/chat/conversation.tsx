@@ -1,11 +1,13 @@
 "use client";
 
 import { ArrowLeft, Lock, WifiOff } from "lucide-react";
-import { type Club, countLabel, type OpenChannel, type Person } from "@/lib/domain/chat";
+import { useMemo } from "react";
+import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
+import type { Counts } from "@/lib/source/unread";
 import { Announcer } from "./announcer";
 import { Composer } from "./composer";
-import { CountBadge } from "./count-badge";
+import { CountBadge, countText } from "./count-badge";
 import { MessageList } from "./message-list";
 import { useChannel } from "./use-channel";
 
@@ -15,7 +17,7 @@ type Props = {
   club: Club;
   people: ReadonlyMap<string, Person>;
   /** In the club's other channels. */
-  unreadElsewhere: number;
+  unreadElsewhere: Counts;
   onBack: () => void;
 };
 
@@ -24,6 +26,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
   const [view, opened] = useChannel(source, channel.id);
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const online = view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id));
+  const mentionable = useMemo(() => [...club.channels, ...club.unjoined], [club]);
   const label = channel.isPrivate ? channel.name : `#${channel.name}`;
 
   return (
@@ -32,11 +35,17 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
         <button
           type="button"
           onClick={onBack}
-          aria-label={`Back to channels${unreadElsewhere > 0 ? `, ${countLabel(unreadElsewhere)} unread` : ""}`}
           className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
         >
           <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
-          {unreadElsewhere > 0 && <CountBadge count={unreadElsewhere} />}
+          <span className="sr-only">
+            Back to channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}
+          </span>
+          {unreadElsewhere.count > 0 && (
+            <span aria-hidden>
+              <CountBadge {...unreadElsewhere} />
+            </span>
+          )}
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-1 truncate font-display text-[1.5rem] leading-tight font-bold tablet:text-[1.875rem] desktop:text-display-lg desktop:leading-tight">
@@ -70,7 +79,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
             messages={view.messages}
             viewerId={source.viewerId}
             people={people}
-            channels={club.channels}
+            channels={mentionable}
             online={online}
             older={view.older}
             onOlder={opened.loadOlder}
@@ -94,7 +103,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
       <p role="status" className="sr-only">
         {view.connection === "offline" ? "You’re offline" : view.connection === "reconnecting" ? "Reconnecting" : ""}
       </p>
-      <Announcer view={view} viewerId={source.viewerId} people={people} channels={club.channels} />
+      <Announcer view={view} viewerId={source.viewerId} people={people} channels={mentionable} />
 
       <p className="flex h-7 items-center gap-2 px-4 text-xs text-ink-2 tablet:px-6 desktop:px-8">
         {view.connection === "connected" ? (
@@ -115,7 +124,14 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
           </>
         )}
       </p>
-      {view.status !== "no-access" && <Composer to={label} onSend={opened.send} onTyped={opened.typed} />}
+      {view.status !== "no-access" && (
+        <Composer
+          to={label}
+          suggestFrom={{ people, memberIds: channel.memberIds, viewerId: source.viewerId, channels: mentionable }}
+          onSend={opened.send}
+          onTyped={opened.typed}
+        />
+      )}
     </section>
   );
 }

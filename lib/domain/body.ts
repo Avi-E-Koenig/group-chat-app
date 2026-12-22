@@ -1,4 +1,6 @@
-import { type Club, isOpen, type Person } from "./chat.ts";
+import { type HiddenChannel, isOpen, type ListedChannel, type Person } from "./chat.ts";
+
+export type Mentionable = ListedChannel | HiddenChannel;
 
 export type BodyPart =
   | { type: "text"; text: string }
@@ -6,7 +8,11 @@ export type BodyPart =
   | { type: "channel"; name: string; isPrivate: boolean };
 
 /** Splits a message into text and mentions. A raw `<@id>` or `<#id>` token never comes out as it is. */
-export function parseBody(body: string, people: ReadonlyMap<string, Person>, channels: Club["channels"]): BodyPart[] {
+export function parseBody(
+  body: string,
+  people: ReadonlyMap<string, Person>,
+  channels: readonly Mentionable[],
+): BodyPart[] {
   return body
     .split(/(<[@#][\w-]+>)/)
     .filter((part) => part !== "")

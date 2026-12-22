@@ -35,6 +35,39 @@ test("sends with Enter, adds a line with Shift+Enter, and saves nothing", async 
   expect(calls.filter((url) => new URL(url).origin === new URL(page.url()).origin)).toEqual([]);
 });
 
+test("suggests people and channels, by keyboard and by mouse", async ({ page }) => {
+  await page.goto("/guest");
+  const field = page.getByRole("textbox", { name: "Message #thursday-run" });
+  const options = page.getByRole("option");
+  await field.pressSequentially("Ask @");
+  await expect(page.getByRole("listbox", { name: "People" })).toBeInViewport({ ratio: 1 });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.keyboard.press("ArrowDown");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(field).toHaveAttribute("aria-activedescendant", (await options.nth(1).getAttribute("id"))!);
+  await page.keyboard.type("fran");
+  await expect(options).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect(field).toHaveValue("Ask @Fran Whitlock ");
+  await expect(field).toBeFocused();
+
+  await page.keyboard.type("in #rou");
+  await options.filter({ hasText: "routes" }).click();
+  await expect(field).toHaveValue("Ask @Fran Whitlock in #routes ");
+  await page.keyboard.type("or @");
+  await page.keyboard.press("Escape");
+  await expect(options).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("article").last()).toContainText("Ask @Fran Whitlock in #routes or @");
+});
+
+test("marks a channel where someone mentioned the guest", async ({ page, viewport }) => {
+  await page.goto("/guest");
+  if (viewport!.width < 760) await page.getByRole("button", { name: "Back to channels" }).click();
+  await expect(page.getByRole("link", { name: "routes" })).toHaveAccessibleName(/1 unread, 1 mentions you/);
+  await expect(page.getByRole("link", { name: "race-day" })).toHaveAccessibleName(/4 unread$/);
+});
+
 test("moves through messages with the arrow keys, as one Tab stop", async ({ page }) => {
   await page.goto("/guest");
   const messages = page.getByRole("article");

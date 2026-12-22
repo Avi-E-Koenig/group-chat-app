@@ -6,7 +6,7 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const at = (latestSeq: number, readSeq: number, count = latestSeq - readSeq) => [
-  { channelId: "a", latestSeq, readSeq, count },
+  { channelId: "a", latestSeq, readSeq, count, mentions: 0 },
 ];
 
 function start(first = at(5, 3)) {
@@ -23,7 +23,7 @@ function start(first = at(5, 3)) {
   const leave = unread.store.subscribe(() => {});
   return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
 }
-const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a") ?? 0;
+const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a")?.count ?? 0;
 
 it("asks once more, not once each, for a burst of messages", async () => {
   const t = start();
@@ -124,4 +124,18 @@ it("doesn't keep asking a server that never agrees", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(t.backend.fetchUnread).toHaveBeenCalledTimes(2);
   expect(countOf(t)).toBe(3);
+});
+
+it("doesn't show that count again when an older answer arrives", async () => {
+  const t = start();
+  await flush();
+  let answer!: (rows: ReturnType<typeof at>) => void;
+  t.backend.fetchUnread
+    .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    .mockRejectedValue(new Error("down"));
+  t.tell({ type: "changed" });
+  t.unread.drop("a");
+  answer(at(9, 3));
+  await flush();
+  expect(countOf(t)).toBe(0);
 });

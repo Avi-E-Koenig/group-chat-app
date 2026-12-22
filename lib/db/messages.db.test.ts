@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import { MAX_BODY, PAGE_SIZE } from "../domain/chat.ts";
 import { markRead, NotAMember, readOlder, readPage, readUnread, sendMessage, SNAPSHOT } from "./messages.ts";
 import { type TestDb, createTestDb, newClientId, seedTestClubs } from "./testing.ts";
@@ -167,5 +168,63 @@ describe("read positions", () => {
     await db.owner.query("DELETE FROM club_members WHERE profile_id = 'ben'");
     expect(await unread("ben")).toEqual({});
     expect(await mark("ben", "dm", 2)).toBeNull();
+  });
+});
+
+describe("mentions", () => {
+  const notified = async (messageId: string) =>
+    (
+      await db.owner.query("SELECT recipient_id FROM notifications WHERE message_id = $1 ORDER BY 1", [messageId])
+    ).rows.map(({ recipient_id }) => recipient_id);
+  const mine = async (user: string) => {
+    const query = sql`SELECT recipient_id, conversation_id FROM notifications ORDER BY id`;
+    return ((await runAs(db.app, user, (tx) => tx.execute(query))) as unknown as { rows: object[] }).rows;
+  };
+  const mentions = async (user: string) => (await runAs(db.app, user, (tx) => readUnread(tx, "open")))[0]?.mentions;
+
+  it("notify each person once, never the author, and only members of that channel", async () => {
+    const { id } = await send("ann", "secret", "<@ben> <@ben> <@ann> <@cat> <@dan> <@nobody> <#open> @ben");
+    expect(await notified(id)).toEqual(["ben"]);
+  });
+
+  it("skip a channel member who has left the club, and text that only looks like a mention", async () => {
+    await db.owner.query("INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('open', 'dan')");
+    const { id } = await send("ann", "open", "<@dan> <@ben <@ ben> <@b'en> @ben");
+    expect(await notified(id)).toEqual([]);
+  });
+
+  it("aren't repeated when the send is", async () => {
+    const clientId = newClientId();
+    const { id } = await send("ann", "open", "<@cat>", clientId);
+    await send("ann", "open", "<@cat>", clientId);
+    expect(await notified(id)).toEqual(["cat"]);
+    expect(await mentions("cat")).toBe(1);
+  });
+
+  it("count until the channel is read", async () => {
+    await send("ann", "open", "hi <@cat>");
+    await send("ann", "open", "hi all");
+    expect([await mentions("cat"), await mentions("ben")]).toEqual([1, 0]);
+    await mark("cat", "open", 2);
+    expect(await mentions("cat")).toBe(0);
+    expect(await unread("cat")).toEqual({ open: 1 });
+  });
+
+  it("can be read only by the person they are for, while they are in the channel", async () => {
+    await send("ann", "secret", "<@ben>");
+    expect(await mine("ben")).toEqual([{ recipient_id: "ben", conversation_id: "secret" }]);
+    expect(await mine("ann")).toEqual([]);
+    await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'secret' AND profile_id = 'ben'");
+    expect(await mine("ben")).toEqual([]);
+  });
+
+  it.each([
+    "INSERT INTO notifications (recipient_id, kind, conversation_id, message_id, seq) VALUES ('ben', 'mention', 'open', 'm_open', 1)",
+    "SELECT access.notify_mentioned(m) FROM messages m",
+    "DELETE FROM notifications",
+  ])("can't be forged or removed by the app: %s", async (query) => {
+    await expect(runAs(db.app, "ann", (tx) => tx.execute(sql.raw(query)))).rejects.toMatchObject({
+      cause: { code: "42501" },
+    });
   });
 });

@@ -109,6 +109,30 @@ test("counts messages in other channels, and reading in one browser clears them 
   await expect(message(billie, reply)).toBeInViewport();
 });
 
+test("a mention gets its own badge, for the person mentioned", async () => {
+  await avery.getByRole("link", { name: "race-day" }).click();
+  const field = avery.getByRole("textbox", { name: "Message #race-day" });
+  const text = unique("can you bring the bibs");
+  await field.pressSequentially("@bil");
+  await expect(avery.getByRole("option", { name: "Billie Demo" })).toHaveAttribute("aria-selected", "true");
+  await avery.keyboard.press("Enter");
+  await expect(field).toHaveValue("@Billie Demo ");
+  await avery.keyboard.type(text);
+  await avery.keyboard.press("Enter");
+  await expect(message(avery, text)).toContainText(`@Billie Demo ${text}`);
+
+  const back = billie.getByRole("button", { name: "Back to channels" });
+  await expect(back).toHaveAccessibleName(/unread, 1 mentions you/);
+  await back.click();
+  const raceDay = billie.getByRole("link", { name: "race-day" });
+  await expect(raceDay).toHaveAccessibleName(/1 mentions you/);
+  await raceDay.click();
+  await expect(message(billie, text)).toContainText("@Billie Demo");
+  await back.click();
+  await expect(raceDay).not.toHaveAccessibleName(/unread/);
+  for (const page of [avery, billie]) await page.getByRole("link", { name: "thursday-run" }).click();
+});
+
 test("is accessible, and never scrolls sideways", async () => {
   for (const page of [avery, billie]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
