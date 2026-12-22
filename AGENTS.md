@@ -42,6 +42,31 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
 - **Order:** follow the stages in `spec/milestones.md`. A stage is done when its "Done when" passes on the live URL.
 - **Before building a feature,** read its section in `spec/core-requirements.md` and the matching parts of `guidance/patterns.md` and `guidance/accessibility.md`, `data/README.md` for anything that touches the sample data or the script, and the sections of `spec/technical-requirements.md` it touches. On the frontend-only path, `spec/frontend-only.md` wins where it differs.
 - **Scaffolding:** generators refuse this non-empty folder or offer to overwrite its files. Scaffold elsewhere and merge in, keeping this file, `CLAUDE.md`, `DESIGN.md` and `README.md`; add the scaffold's `.gitignore` lines to this folder's, and if it made its own `AGENTS.md`, its lines to this file, rather than replacing them. Delete the scaffold's own `body` and `:root` color and font rules, which override the starter's. If it imports Tailwind, import `starter/tailwind.css` in its place, which imports Tailwind itself. Never scaffold the app into a subfolder; a separate real-time server can have its own folder, such as `server/`.
-- **Commands:** once the stack is chosen, add the install, dev, test and lint commands here.
+- **Commands** (pnpm, Node 24):
+  - `pnpm install`, `pnpm dev`
+  - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` (`pnpm format` fixes)
+  - `pnpm test`: unit tests (Vitest)
+  - `pnpm build && pnpm e2e`: browser tests against the production build (Playwright; set `E2E_PORT` if 3210 is taken)
+  - `pnpm check:session`: rejects session-level Postgres settings (ADR 0008)
+- **Styles:** `app/globals.css` imports `starter/tailwind.css` and points its font tokens at `next/font`. The starter files stay as provided.
+- **CI:** a new job needs an answer in `scripts/ci/classify.mjs` and a place in `all-checks`' `needs`, or the gate fails.
 
 Encourage documenting significant design and product choices in the README.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
