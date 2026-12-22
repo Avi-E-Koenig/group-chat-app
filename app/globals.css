@@ -1,0 +1,7 @@
+@import "../starter/tailwind.css";
+
+/* next/font serves the faces under generated names, so point the starter's font tokens at them. */
+:root {
+  --font-display: var(--font-antonio), "Arial Narrow", sans-serif;
+  --font-text: var(--font-albert-sans), system-ui, sans-serif;
+}
