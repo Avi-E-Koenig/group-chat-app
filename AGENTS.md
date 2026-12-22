@@ -48,6 +48,7 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
   - `pnpm test`: unit tests (Vitest)
   - `pnpm build && pnpm db:up && pnpm e2e`: browser tests against the production build and a throwaway database (Playwright; set `E2E_PORT` if 3210 is taken, or `E2E_BASE_URL` to test a deployed site)
   - `pnpm db:up && pnpm test:db`: database tests against a throwaway Postgres 18 in Docker
+  - `pnpm test:live`: token and revocation tests against real Ably; needs `ABLY_API_KEY` and the database above
   - `pnpm exec drizzle-kit generate --name <what>` after changing `lib/db/schema.ts`; policies and grants go in a `--custom` migration
   - `pnpm db:migrate`: applies migrations as the owner (see `scripts/db/migrate.ts` for the variables)
   - `pnpm db:check`: checks isolation through the pooler at `APP_DATABASE_URL`

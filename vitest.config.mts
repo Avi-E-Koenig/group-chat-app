@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 const alias = { "@": import.meta.dirname };
 
-/** `unit` needs nothing running. `db` needs Postgres: `pnpm db:up`. */
+/** `unit` needs nothing running. `db` needs Postgres: `pnpm db:up`. `live` needs that and Ably. */
 export default defineConfig({
   test: {
     projects: [
@@ -11,10 +11,14 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["{app,lib,scripts}/**/*.test.{ts,tsx,mjs}"],
-          exclude: [...configDefaults.exclude, "**/*.db.test.ts"],
+          exclude: [...configDefaults.exclude, "**/*.{db,live}.test.ts"],
         },
       },
       { resolve: { alias }, test: { name: "db", include: ["lib/**/*.db.test.ts"], hookTimeout: 30_000 } },
+      {
+        resolve: { alias },
+        test: { name: "live", include: ["lib/**/*.live.test.ts"], hookTimeout: 30_000, testTimeout: 20_000 },
+      },
     ],
   },
 });

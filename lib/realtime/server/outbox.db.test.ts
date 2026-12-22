@@ -1,0 +1,132 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTestDb, seedTestClubs, type TestDb } from "../../db/testing.ts";
+import { capabilityFor } from "../contracts/channels.ts";
+import { runRevocations } from "./revocations.ts";
+import { issueToken, type Mint } from "./token.ts";
+
+let db: TestDb;
+beforeAll(async () => {
+  db = await createTestDb();
+});
+afterAll(() => db.drop());
+beforeEach(async () => {
+  await db.owner.query(`TRUNCATE profiles, clubs, realtime_jobs, auth."user" CASCADE`);
+  await seedTestClubs(db.owner);
+  await db.owner.query(`
+    TRUNCATE realtime_jobs;
+    ALTER TABLE auth."user" DISABLE TRIGGER create_profile;
+    INSERT INTO auth."user" (id, name, email) SELECT id, id, id FROM profiles;
+    ALTER TABLE auth."user" ENABLE TRIGGER create_profile;
+    INSERT INTO auth.session (id, token, user_id, expires_at)
+      SELECT 's_' || id, id, id, now() + interval '30 days' FROM profiles;
+  `);
+});
+
+const mint = vi.fn<Mint<string>>(async () => "token");
+beforeEach(() => mint.mockClear());
+const issue = (userId: string, id = `s_${userId}`) => issueToken(db.app, { id, userId }, mint);
+const signOut = (userId: string) => db.owner.query("DELETE FROM auth.session WHERE user_id = $1", [userId]);
+const jobs = async () =>
+  (await db.owner.query("SELECT profile_id, attempts, last_error, done_at FROM realtime_jobs")).rows;
+
+describe("issueToken", () => {
+  it("lists the user's own conversations and nothing else", async () => {
+    expect(await issue("cat")).toBe("token");
+    expect(mint.mock.calls[0]![0]).toMatchObject({
+      clientId: "cat",
+      capability: {
+        "user:cat": ["subscribe"],
+        "ch:open": ["subscribe"],
+        "ch:open:live": ["subscribe", "publish", "presence"],
+      },
+    });
+    expect(Object.keys(mint.mock.calls[0]![0].capability)).toHaveLength(3);
+  });
+
+  it("leaves out conversations of a club the user is no longer in", async () => {
+    await db.owner.query("INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('secret', 'dan')");
+    await issue("dan");
+    expect(Object.keys(mint.mock.calls[0]![0].capability)).toEqual(["user:dan", "ch:films", "ch:films:live"]);
+  });
+
+  it("refuses a session that ended, expired or belongs to someone else", async () => {
+    await signOut("ann");
+    await db.owner.query("UPDATE auth.session SET expires_at = now() WHERE user_id = 'ben'");
+    expect(await issue("ann")).toBeNull();
+    expect(await issue("ben")).toBeNull();
+    expect(await issue("cat", "s_dan")).toBeNull();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
+  it("lasts an hour, or as long as the session if that is shorter", async () => {
+    await issue("ann");
+    await db.owner.query("UPDATE auth.session SET expires_at = now() + interval '5 minutes' WHERE user_id = 'ben'");
+    await issue("ben");
+    const [ann, ben] = mint.mock.calls.map(([{ ttl }]) => ttl);
+    expect(ann).toBe(3_600_000);
+    expect(ben).toBeLessThanOrEqual(290_000);
+    expect(ben).toBeGreaterThan(280_000);
+  });
+
+  it.each([
+    ["signing out", "DELETE FROM auth.session WHERE user_id = 'ann'"],
+    ["leaving a channel", "DELETE FROM conversation_members WHERE profile_id = 'ann' AND conversation_id = 'open'"],
+    ["leaving the club", "DELETE FROM club_members WHERE profile_id = 'ann'"],
+  ])("makes %s wait until the token exists, so the revocation covers it", async (_name, removal) => {
+    const order: string[] = [];
+    let removing: Promise<unknown> | undefined;
+    await issueToken(db.app, { id: "s_ann", userId: "ann" }, async () => {
+      removing = db.owner.query(removal).then(() => order.push("removed"));
+      await expect
+        .poll(async () => {
+          const blocked = "SELECT FROM pg_stat_activity WHERE query = $1 AND cardinality(pg_blocking_pids(pid)) > 0";
+          return (await db.owner.query(blocked, [removal])).rowCount;
+        })
+        .toBe(1);
+      order.push("minted");
+    });
+    await removing;
+    expect(order).toEqual(["minted", "removed"]);
+  });
+});
+
+it("refuses to build a capability that would match every channel", () => {
+  expect(() => capabilityFor("ann", ["*"])).toThrow();
+  expect(() => capabilityFor("ann:*", [])).toThrow();
+});
+
+describe("runRevocations", () => {
+  it("revokes everyone waiting, once, even with several workers", async () => {
+    for (const user of ["ann", "ben", "cat"]) await signOut(user);
+    const revoked: string[] = [];
+    const revoke = async (userId: string) => {
+      revoked.push(userId);
+      // As slow as the real call, or the workers would never overlap.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    };
+    await Promise.all([1, 2, 3].map(() => runRevocations(db.app, revoke)));
+    await runRevocations(db.app, revoke);
+    expect(revoked.toSorted()).toEqual(["ann", "ben", "cat"]);
+  });
+
+  it("keeps a failed job, says why, and does it next time", async () => {
+    await signOut("ann");
+    expect(await runRevocations(db.app, () => Promise.reject(new Error("Ably is down")))).toEqual({
+      done: 0,
+      failed: 1,
+    });
+    expect(await jobs()).toEqual([
+      { profile_id: "ann", attempts: 1, last_error: "Error: Ably is down", done_at: null },
+    ]);
+    expect(await runRevocations(db.app, async () => {})).toEqual({ done: 1, failed: 0 });
+    expect((await jobs())[0]).toMatchObject({ attempts: 2, last_error: null, done_at: expect.any(Date) });
+  });
+
+  it("doesn't let one job that keeps failing hold up the others", async () => {
+    await signOut("ann");
+    await signOut("ben");
+    const revoke = (userId: string) => (userId === "ann" ? Promise.reject(new Error("no")) : Promise.resolve());
+    expect(await runRevocations(db.app, revoke)).toEqual({ done: 1, failed: 1 });
+    expect((await jobs()).find(({ profile_id }) => profile_id === "ben")?.done_at).not.toBeNull();
+  });
+});

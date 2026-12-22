@@ -2,5 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "regions": ["fra1"],
-  "git": { "deploymentEnabled": { "main": false } }
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  },
+  "schedules": {
+    "revocations": {
+      "schedule": "*/30 * * * *",
+      "path": "/api/cron/revocations",
+      "requestMethod": "GET"
+    }
+  }
 }
