@@ -54,6 +54,7 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       deleteChannel: (channelId) => write("DELETE", pathOf(channelId)),
       addToChannel: (channelId, personId) => write("POST", `${pathOf(channelId)}/members`, { personId }),
       removeFromChannel: (channelId, personId) => write("DELETE", `${pathOf(channelId)}/members`, { personId }),
+      editProfile: (details) => write("PATCH", "/api/profile", details),
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>

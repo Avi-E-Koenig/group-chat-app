@@ -91,6 +91,8 @@ export function createGuestClubs(
 
     /** Nobody else can come into a guest's own copy. */
     resetInvite: () => Promise.reject(new NoAccess()),
+    /** Guests have no settings page. */
+    editProfile: () => Promise.reject(new NoAccess()),
 
     async removeFromClub(clubId, personId) {
       const club = findClub(clubId);

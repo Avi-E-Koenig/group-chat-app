@@ -1,5 +1,6 @@
 import type { GivenRole, Home, Row } from "../domain/chat.ts";
 import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
+import type { ProfileDetails } from "../domain/profile.ts";
 
 export type ClubsBackend = {
   fetchHome: () => Promise<Home>;
@@ -18,6 +19,8 @@ export type ClubsBackend = {
   addToChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
   /** Themselves to leave, or someone they may take out. */
   removeFromChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
+  /** The viewer's own. */
+  editProfile: (details: ProfileDetails) => Promise<unknown>;
 };
 
 export type ClubsStore = {
@@ -36,6 +39,7 @@ export type ClubsStore = {
   deleteChannel: (...args: Parameters<ClubsBackend["deleteChannel"]>) => Promise<ChannelEntry | null>;
   addToChannel: (...args: Parameters<ClubsBackend["addToChannel"]>) => Promise<ChannelEntry | null>;
   removeFromChannel: (...args: Parameters<ClubsBackend["removeFromChannel"]>) => Promise<ChannelEntry | null>;
+  editProfile: (details: ProfileDetails) => Promise<boolean>;
 };
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -102,6 +106,7 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     deleteChannel: (...args) => change<ChannelEntry | null>(() => backend.deleteChannel(...args), null),
     addToChannel: (...args) => change<ChannelEntry | null>(() => backend.addToChannel(...args), null),
     removeFromChannel: (...args) => change<ChannelEntry | null>(() => backend.removeFromChannel(...args), null),
+    editProfile: (details) => change(() => backend.editProfile(details).then(() => true), false),
   };
 
   return {

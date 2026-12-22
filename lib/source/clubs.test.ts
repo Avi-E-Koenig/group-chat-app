@@ -26,6 +26,7 @@ function start(home = homeOf("ann")) {
     deleteChannel: vi.fn<ClubsBackend["deleteChannel"]>(async () => ({ channelId: "open" })),
     addToChannel: vi.fn<ClubsBackend["addToChannel"]>(async () => ({ channelId: "open" })),
     removeFromChannel: vi.fn<ClubsBackend["removeFromChannel"]>(async () => ({ channelId: "open" })),
+    editProfile: vi.fn<ClubsBackend["editProfile"]>(async () => {}),
   };
   const onChange = vi.fn();
   return { backend, onChange, ...createClubs("ann", backend, home, onChange) };

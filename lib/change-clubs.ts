@@ -9,7 +9,7 @@ import { announceClubs, revokeWaiting } from "./realtime/server";
 export type Change = { refusal: string } | { tell: string[]; [answer: string]: unknown };
 
 /**
- * Runs one of the club or channel functions for whoever is signed in, cuts off whoever lost access, and tells open tabs
+ * Runs one of the club, channel or profile functions for whoever is signed in, cuts off whoever lost access, and tells open tabs
  * to look again. Other sites can't get here: the `x-viewer` header needs a permission they don't get.
  *
  * `prepare` reads the request, and returns null for one that makes no sense. The work answers null when they may not,
