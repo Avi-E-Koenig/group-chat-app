@@ -68,6 +68,16 @@ describe("channel reconcile", () => {
     expect(state.cursor).toBe(5);
   });
 
+  it("leaves no hidden gap when your message is confirmed after a later page loads", () => {
+    const state = run(requested, received(5, 3, 4, 5), { type: "sent", row: row(1) });
+    expect(seqs(state)).toEqual([3, 4, 5]);
+  });
+
+  it("hears a real hint even after a wrong, higher one", () => {
+    const state = run(...loaded, { type: "hinted", seq: 99 }, requested, { type: "hinted", seq: 4 }, received(3));
+    expect(nextFetch(state)).toEqual({ after: 3 });
+  });
+
   it("asks the server after a resync, even with nothing hinted", () => {
     expect(nextFetch(run(...loaded, { type: "resync" }))).toEqual({ after: 3 });
   });

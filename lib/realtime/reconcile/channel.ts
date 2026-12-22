@@ -12,14 +12,16 @@ export type Sequenced = { id: string; seq: number };
 export type ChannelState<Row extends Sequenced> = {
   /** In seq order, one per id. May hold rows past a gap, such as your own message just sent. */
   messages: readonly Row[];
-  /** Every message up to here has arrived. Null until the first page loads. */
+  /** Where the loaded messages begin; anything earlier is older history. Null until the first page loads. */
+  start: number | null;
+  /** Every message from `start` up to here has arrived. Null until the first page loads. */
   cursor: number | null;
   /** The highest seq we have heard of. Ahead of the cursor means something is missing. */
   known: number;
   /** Set when hints may have been lost, so only the server can say what we missed. */
   stale: boolean;
-  /** The fetch in progress, with `known` as it was when it started. */
-  request: { known: number } | null;
+  /** The fetch in progress, with the highest seq heard while it runs. */
+  request: { heard: number } | null;
 };
 
 export type ChannelEvent<Row extends Sequenced> =
@@ -34,7 +36,7 @@ export type ChannelEvent<Row extends Sequenced> =
   | { type: "failed" };
 
 export function openChannel<Row extends Sequenced>(): ChannelState<Row> {
-  return { messages: [], cursor: null, known: 0, stale: true, request: null };
+  return { messages: [], start: null, cursor: null, known: 0, stale: true, request: null };
 }
 
 /**
@@ -53,48 +55,54 @@ export function reduceChannel<Row extends Sequenced>(
 ): ChannelState<Row> {
   switch (event.type) {
     case "hinted":
-      return { ...state, known: Math.max(state.known, event.seq) };
+      return hear(state, event.seq);
 
     case "resync":
       return { ...state, stale: true };
 
     case "sent": {
+      // A slow confirmation can arrive after a page that starts later than your message.
+      if (state.start !== null && event.row.seq < state.start) return state;
       const messages = merge(state.messages, [event.row]);
-      return {
-        ...state,
-        messages,
-        cursor: state.cursor === null ? null : advance(state.cursor, messages),
-        known: Math.max(state.known, event.row.seq),
-      };
+      const cursor = state.cursor === null ? null : advance(state.cursor, messages);
+      return { ...hear(state, event.row.seq), messages, cursor };
     }
 
     case "requested":
-      return { ...state, stale: false, request: { known: state.known } };
+      return { ...state, stale: false, request: { heard: 0 } };
 
     case "failed":
       return { ...state, stale: true, request: null };
 
     case "received": {
       if (!state.request) return state;
-      // Your own message can land before the first page does. If the page starts later than it, there may be
-      // messages in between that nobody has fetched, so drop it: it comes back with the older history.
-      const pageStart = state.cursor === null ? (event.rows[0]?.seq ?? 0) : 0;
-      const kept = state.messages.filter(({ seq }) => seq >= pageStart);
-      const messages = merge(kept, event.rows);
-      // The first page starts wherever the server cut it, so it sets the cursor instead of extending it.
-      const start = state.cursor ?? event.rows.at(-1)?.seq ?? event.latestSeq;
-      // Hints follow commits, so the server's answer covers every hint from before the request.
-      // Anything higher from back then was wrong, and keeping it would mean fetching forever.
-      const heardSince = state.known > state.request.known ? state.known : 0;
+      // The first page starts wherever the server cut it. If your own message landed earlier than that, there
+      // may be others in between that nobody has fetched, so drop it: it comes back with the older history.
+      const start = state.start ?? event.rows[0]?.seq ?? event.latestSeq + 1;
+      const messages = merge(
+        state.messages.filter(({ seq }) => seq >= start),
+        event.rows,
+      );
       return {
         ...state,
         messages,
-        cursor: advance(start, messages),
-        known: Math.max(event.latestSeq, heardSince),
+        start,
+        cursor: advance(state.cursor ?? start - 1, messages),
+        // Hints follow commits, so the server's answer covers everything heard before the request. A higher
+        // seq from back then was wrong, and keeping it would mean fetching forever.
+        known: Math.max(event.latestSeq, state.request.heard),
         request: null,
       };
     }
   }
+}
+
+function hear<Row extends Sequenced>(state: ChannelState<Row>, seq: number): ChannelState<Row> {
+  return {
+    ...state,
+    known: Math.max(state.known, seq),
+    request: state.request && { heard: Math.max(state.request.heard, seq) },
+  };
 }
 
 function merge<Row extends Sequenced>(current: readonly Row[], incoming: readonly Row[]): readonly Row[] {
