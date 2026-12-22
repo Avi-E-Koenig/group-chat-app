@@ -225,7 +225,8 @@ function play(steps: readonly Step[]) {
 const steps = fc.array(step, { maxLength: 80, size: "max" });
 
 /** Undelivered hints and confirmations are simply lost in both properties. */
-describe("channel reconcile, whatever the network does", () => {
+// Thousands of runs each, which a slow CI machine needs more than the usual five seconds for.
+describe("channel reconcile, whatever the network does", { timeout: 60_000 }, () => {
   it("matches the server after a focus or reconnect", async () => {
     await fc.assert(
       fc.property(steps, (list) => {
