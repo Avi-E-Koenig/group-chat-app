@@ -1,7 +1,7 @@
 import { createClient, type PresenceMessage } from "@ably/pubsub-device";
 import { hintsChannel, liveChannel } from "../../realtime/contracts/channels.ts";
 import { parseHint } from "../../realtime/contracts/hint.ts";
-import type { Backend, BackendEvent } from "../chat-source.ts";
+import type { Backend, BackendEvent, Connection } from "../chat-source.ts";
 
 type Options = Exclude<Parameters<typeof createClient>[0], string>;
 type Token = Parameters<Parameters<NonNullable<Options["authCallback"]>>[1]>[1];
@@ -51,12 +51,18 @@ export function createLive(
       const hints = ably.channels.get(hintsChannel(channelId));
       const live = ably.channels.get(liveChannel(channelId));
 
-      const onConnection = ({ current }: { current: string }) => {
-        if (current === "connected") listen({ type: "connection", connected: true });
-        if (["disconnected", "suspended", "failed"].includes(current)) listen({ type: "connection", connected: false });
+      let shown: Connection = "connected";
+      const onConnection = () => {
+        const { state } = ably.connection;
+        if (!navigator.onLine) shown = "offline";
+        else if (state === "connected") shown = "connected";
+        // Connecting for the first time is nothing to report.
+        else if (["disconnected", "suspended", "failed"].includes(state) || shown !== "connected")
+          shown = "reconnecting";
+        listen({ type: "connection", state: shown });
       };
       // Now as well, because it may have changed while no channel was open.
-      onConnection({ current: ably.connection.state });
+      onConnection();
       ably.connection.on(onConnection);
 
       // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
@@ -83,16 +89,19 @@ export function createLive(
       live.presence.enter().catch(ignore);
 
       const wake = () => {
+        onConnection();
         ably.connection.connect();
         resync();
       };
       const onVisible = () => document.visibilityState === "visible" && wake();
       document.addEventListener("visibilitychange", onVisible);
       window.addEventListener("online", wake);
+      window.addEventListener("offline", onConnection);
 
       return () => {
         document.removeEventListener("visibilitychange", onVisible);
         window.removeEventListener("online", wake);
+        window.removeEventListener("offline", onConnection);
         ably.connection.off(onConnection);
         hints.off(resync);
         hints.unsubscribe(onHint);

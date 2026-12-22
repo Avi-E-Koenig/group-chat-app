@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readClub } from "../../db/clubs.ts";
-import { NotAMember, readPage, sendMessage, SNAPSHOT } from "../../db/messages.ts";
+import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "../../db/messages.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
@@ -31,6 +31,10 @@ describeChatSource("member", async () => {
       viewerId: "cat",
       fetchMessages: (id, after) =>
         runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {
+          throw error instanceof NotAMember ? new NoAccess() : error;
+        }),
+      fetchOlder: (id, before) =>
+        runAs(db.app, "cat", (tx) => readOlder(tx, id, before), SNAPSHOT).catch((error: unknown) => {
           throw error instanceof NotAMember ? new NoAccess() : error;
         }),
       send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),

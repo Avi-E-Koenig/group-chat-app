@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_BODY } from "../domain/chat.ts";
-import { NotAMember, PAGE_SIZE, SNAPSHOT, sendMessage, readPage } from "./messages.ts";
+import { MAX_BODY, PAGE_SIZE } from "../domain/chat.ts";
+import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "./messages.ts";
 import { type TestDb, createTestDb, newClientId, seedTestClubs } from "./testing.ts";
 import { runAs } from "./with-user.ts";
 
@@ -18,6 +18,8 @@ const send = (authorId: string, conversationId: string, body = "hi", clientMsgId
   runAs(db.app, authorId, (tx) => sendMessage(tx, { conversationId, body, clientMsgId }));
 const read = (user: string, conversationId: string, after: number | null = null) =>
   runAs(db.app, user, (tx) => readPage(tx, conversationId, after), SNAPSHOT);
+const readBefore = (user: string, conversationId: string, before: number) =>
+  runAs(db.app, user, (tx) => readOlder(tx, conversationId, before), SNAPSHOT);
 
 describe("sendMessage", () => {
   it("numbers concurrent sends without gaps, in time order", async () => {
@@ -93,9 +95,14 @@ describe("readPage", () => {
     expect([newest.rows.at(0)?.seq, newest.rows.at(-1)?.seq, newest.latestSeq]).toEqual([21, 70, 70]);
     const next = await read("cat", "open", 5);
     expect([next.rows.at(0)?.seq, next.rows.at(-1)?.seq, next.latestSeq]).toEqual([6, 55, 70]);
+    const older = await readBefore("cat", "open", 61);
+    expect([older.rows.at(0)?.seq, older.rows.at(-1)?.seq]).toEqual([11, 60]);
+    expect((await readBefore("cat", "open", 11)).rows).toHaveLength(10);
+    expect((await readBefore("cat", "open", 1)).rows).toEqual([]);
   });
 
   it.each(["secret", "dm", "unjoined", "films", "nowhere"])("refuses a non-member in %s", async (conversation) => {
     await expect(read("cat", conversation)).rejects.toBeInstanceOf(NotAMember);
+    await expect(readBefore("cat", conversation, 9)).rejects.toBeInstanceOf(NotAMember);
   });
 });

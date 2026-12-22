@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Response } from "@playwright/test";
 
 // The stage's demo: someone comes online, types, and their message lands, without signing in.
 test("shows the club coming alive", async ({ page }) => {
@@ -67,11 +67,14 @@ test("is accessible and never scrolls sideways", async ({ page }) => {
 
 test("gives nothing of the private channel away in any response", async ({ page }) => {
   const responses = new Map<string, Promise<string>>();
-  page.on("response", (response) => {
+  const collect = (response: Response) => {
     if (!/image|font/.test(response.headers()["content-type"] ?? "")) responses.set(response.url(), response.text());
-  });
+  };
+  page.on("response", collect);
   await page.goto("/guest");
   await expect(page.getByRole("article").last()).toBeVisible();
+  // One that starts later could still be on its way when the test ends.
+  page.off("response", collect);
   const urls = [...responses.keys()].map((url) => new URL(url).pathname);
   expect(urls).toEqual(expect.arrayContaining(["/guest", "/api/guest", expect.stringMatching(/\.js$/)]));
   for (const [url, text] of responses) {

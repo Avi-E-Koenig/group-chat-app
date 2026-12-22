@@ -20,6 +20,7 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
     viewerId: "ann",
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
+    fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
     sendTyping: vi.fn<Backend["sendTyping"]>(),
     connect: vi.fn<Backend["connect"]>((_id, next) => {
       listen = next;
@@ -144,7 +145,14 @@ it("stays empty when a send is confirmed after access was lost", async () => {
   await flush();
   sending.resolve(row(2));
   await flush();
-  expect(channel.getView()).toEqual({ status: "no-access", messages: [], typing: [], online: [], connected: true });
+  expect(channel.getView()).toEqual({
+    status: "no-access",
+    messages: [],
+    older: "none",
+    typing: [],
+    online: [],
+    connection: "connected",
+  });
 });
 
 it("ignores a refusal that is older than the news that access is back", async () => {
@@ -197,4 +205,43 @@ it("doesn't show a send that is confirmed while the channel is closed, until it 
   channel.subscribe(() => {});
   await flush();
   expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1", "bye"]);
+});
+
+it("offers to try again when older messages don't load", async () => {
+  const { backend, channel } = open({ fetchMessages: vi.fn(async () => ({ rows: [row(3)], latestSeq: 3 })) });
+  await flush();
+  backend.fetchOlder.mockRejectedValueOnce(new Error("offline"));
+  channel.loadOlder();
+  await flush();
+  expect(channel.getView()).toMatchObject({ older: "failed", status: "ready" });
+  channel.loadOlder();
+  await flush();
+  expect(channel.getView().older).toBe("more");
+  expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 2", "message 3"]);
+});
+
+it("ignores older messages that arrive after access is lost, or on a later visit", async () => {
+  const late = [deferred<{ rows: Row[] }>(), deferred<{ rows: Row[] }>()];
+  const { backend, channel, hear, stop } = open({
+    fetchMessages: vi.fn(async () => ({ rows: [row(3)], latestSeq: 3 })),
+  });
+  await flush();
+  backend.fetchOlder.mockImplementationOnce(() => late[0]!.promise).mockImplementationOnce(() => late[1]!.promise);
+  channel.loadOlder();
+  backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
+  hear({ type: "resync" });
+  await flush();
+  late[0]!.resolve({ rows: [row(2)] });
+  await flush();
+  expect(channel.getView()).toMatchObject({ status: "no-access", messages: [], older: "none" });
+
+  hear({ type: "resync" });
+  await flush();
+  channel.loadOlder();
+  stop();
+  channel.subscribe(() => {});
+  await flush();
+  late[1]!.resolve({ rows: [row(2)] });
+  await flush();
+  expect(channel.getView()).toMatchObject({ older: "more", messages: [{ body: "message 3" }] });
 });

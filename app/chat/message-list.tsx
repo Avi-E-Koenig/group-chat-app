@@ -5,7 +5,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { type BodyPart, parseBody } from "@/lib/domain/body";
 import type { Club, Person } from "@/lib/domain/chat";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
-import type { ViewMessage } from "@/lib/source/chat-source";
+import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
 
 type Props = {
@@ -14,20 +14,36 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   channels: Club["channels"];
   online: string[];
+  older: ChannelView["older"];
+  onOlder: () => void;
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
 };
 
 const NEAR_BOTTOM_PX = 80;
+/** Far enough from the top that older messages are usually there before you reach it. */
+const NEAR_TOP_PX = 600;
 
-export function MessageList({ messages, viewerId, people, channels, online, onRetry, onDiscard }: Props) {
+export function MessageList({
+  messages,
+  viewerId,
+  people,
+  channels,
+  online,
+  older,
+  onOlder,
+  onRetry,
+  onDiscard,
+}: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
   const [atLatest, setAtLatest] = useState(true);
   const [active, setActive] = useState<string | null>(null);
   const placed = useMemo(() => placeMessages(messages), [messages]);
+  const firstKey = messages[0]?.key;
   const last = messages.at(-1);
+  const top = useRef<{ key: string; offset: number } | null>(null);
   const lastIsMine = last?.authorId === viewerId;
   // One Tab stop for the whole list; the arrow keys move between messages.
   const stop = messages.some(({ key }) => key === active) ? active : last?.key;
@@ -37,7 +53,16 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
   }
 
   // These buttons disappear when used, and focus would fall back to the top of the page.
-  const focusMessage = (key?: string) => list.current?.querySelector<HTMLElement>(`[data-message="${key}"]`)?.focus();
+  const find = (key?: string) => list.current?.querySelector<HTMLElement>(`[data-message="${key}"]`);
+  const focusMessage = (key?: string) => find(key)?.focus();
+
+  // Older messages push everything down, so scroll by as much and what they're reading stays put.
+  useLayoutEffect(() => {
+    const before = top.current;
+    const moved = before && before.key !== firstKey ? find(before.key) : null;
+    if (moved && !following.current) scroller.current!.scrollTop += moved.offsetTop - before!.offset;
+    top.current = firstKey ? { key: firstKey, offset: find(firstKey)?.offsetTop ?? 0 } : null;
+  }, [firstKey]);
 
   // Stay at the bottom if that's where they were reading. Their own message always brings them back.
   useLayoutEffect(() => {
@@ -57,6 +82,7 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
     const { scrollHeight, scrollTop, clientHeight } = scroller.current!;
     following.current = scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_PX;
     setAtLatest(following.current);
+    if (scrollTop < NEAR_TOP_PX && !following.current && older === "more") onOlder();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
@@ -66,12 +92,40 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
     const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
+    if (next === -1 && older !== "none") onOlder();
     rows[next]?.focus();
   }
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain py-4">
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
+      >
+        {older !== "none" && (
+          <div className="flex h-11 items-center justify-center">
+            <button
+              type="button"
+              aria-disabled={older === "loading"}
+              onClick={() => {
+                // The button moves out of view, or goes away. Going up from here leads into the older messages.
+                following.current = false;
+                focusMessage(firstKey);
+                onOlder();
+              }}
+              className="focus-ring min-h-11 rounded-md px-3 text-sm-strong text-club-ink underline underline-offset-4"
+            >
+              {
+                {
+                  more: "Load older messages",
+                  loading: "Loading older messages…",
+                  failed: "Older messages didn’t load. Try again",
+                }[older]
+              }
+            </button>
+          </div>
+        )}
         <ol
           ref={list}
           onKeyDown={onKeyDown}

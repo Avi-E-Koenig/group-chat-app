@@ -1,10 +1,8 @@
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
-import { MAX_BODY, type Row } from "../domain/chat.ts";
+import { MAX_BODY, PAGE_SIZE, type Row } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
 import { conversations, messages } from "./schema.ts";
-
-export const PAGE_SIZE = 50;
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
@@ -52,17 +50,34 @@ export async function readPage(
   conversationId: string,
   after: number | null,
 ): Promise<{ rows: Row[]; latestSeq: number }> {
-  const [conversation] = await tx
-    .select({ lastSeq: conversations.lastSeq, joined: sql<boolean>`access.in_conversation(${conversations.id})` })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId));
-  if (!conversation?.joined) throw new NotAMember();
-
+  const latestSeq = await latestSeqOf(tx, conversationId);
   const inConversation = eq(messages.conversationId, conversationId);
   const query = tx.select(columns).from(messages).limit(PAGE_SIZE);
   const rows =
     after === null
       ? (await query.where(inConversation).orderBy(desc(messages.seq))).reverse()
       : await query.where(and(inConversation, gt(messages.seq, after))).orderBy(asc(messages.seq));
-  return { rows: rows.map(toRow), latestSeq: conversation.lastSeq };
+  return { rows: rows.map(toRow), latestSeq };
+}
+
+/** Up to a page of messages just before a seq, oldest first. */
+export async function readOlder(tx: Tx, conversationId: string, before: number): Promise<{ rows: Row[] }> {
+  await latestSeqOf(tx, conversationId);
+  const rows = await tx
+    .select(columns)
+    .from(messages)
+    .where(and(eq(messages.conversationId, conversationId), lt(messages.seq, before)))
+    .orderBy(desc(messages.seq))
+    .limit(PAGE_SIZE);
+  return { rows: rows.reverse().map(toRow) };
+}
+
+/** Throws for a non-member, so an empty answer always means there is nothing there. */
+async function latestSeqOf(tx: Tx, conversationId: string): Promise<number> {
+  const [conversation] = await tx
+    .select({ lastSeq: conversations.lastSeq, joined: sql<boolean>`access.in_conversation(${conversations.id})` })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  if (!conversation?.joined) throw new NotAMember();
+  return conversation.lastSeq;
 }

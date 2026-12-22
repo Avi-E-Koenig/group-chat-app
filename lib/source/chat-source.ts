@@ -2,17 +2,21 @@ import type { Row } from "../domain/chat.ts";
 import {
   type ChannelEvent,
   type ChannelState,
+  hasOlder,
   nextFetch,
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
+
+/** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
+export type Connection = "connected" | "reconnecting" | "offline";
 
 /** What happens in a channel while it is open. Content never arrives this way: a hint only says "look again". */
 export type BackendEvent =
   | { type: "hint"; seq: number }
   /** Something may have been missed: just attached, reconnected, or back in view. */
   | { type: "resync" }
-  | { type: "connection"; connected: boolean }
+  | { type: "connection"; state: Connection }
   | { type: "online"; ids: string[] }
   | { type: "typing"; userId: string; seconds?: number };
 
@@ -21,6 +25,8 @@ export type Backend = {
   viewerId: string;
   /** `after: null` is the newest page. Throws `NoAccess` when the viewer isn't in the channel. */
   fetchMessages: (channelId: string, after: number | null) => Promise<{ rows: Row[]; latestSeq: number }>;
+  /** The page just before a seq. Throws `NoAccess` too. */
+  fetchOlder: (channelId: string, before: number) => Promise<{ rows: Row[] }>;
   /** Must store a `clientMsgId` once, however often it is sent. */
   send: (message: { channelId: string; clientMsgId: string; body: string }) => Promise<Row>;
   connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
@@ -42,7 +48,9 @@ export type ChannelView = {
   status: "loading" | "ready" | "no-access";
   /** Stored messages in order, then your own that are still on their way. */
   messages: ViewMessage[];
-  connected: boolean;
+  /** Whether the channel goes back further than `messages`. */
+  older: "none" | "more" | "loading" | "failed";
+  connection: Connection;
   online: string[];
   typing: string[];
 };
@@ -51,6 +59,7 @@ export type OpenedChannel = {
   getView: () => ChannelView;
   /** Connects with the first listener and disconnects after the last. */
   subscribe: (listener: () => void) => () => void;
+  loadOlder: () => void;
   send: (body: string) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
@@ -80,7 +89,8 @@ export function createChatSource(backend: Backend): ChatSource {
 function openChannelView(backend: Backend, channelId: string): OpenedChannel {
   let state: ChannelState<Row> = openChannel();
   let noAccess = false;
-  let connected = true;
+  let connection: Connection = "connected";
+  let older: "idle" | "loading" | "failed" = "idle";
   let online: string[] = [];
   let pending: ViewMessage[] = [];
   let failures = 0;
@@ -109,7 +119,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         // The hint can bring your message back before the send itself has answered.
         ...pending.filter(({ key }) => !stored.has(key)),
       ],
-      connected,
+      older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
+      connection,
       online,
       typing: [...typing.keys()],
     };
@@ -149,10 +160,31 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
     }
   }
 
+  async function loadOlder() {
+    if (older === "loading" || noAccess || !disconnect || !hasOlder(state)) return;
+    const before = state.start!;
+    const asked = visit;
+    older = "loading";
+    changed();
+    try {
+      const { rows } = await backend.fetchOlder(channelId, before);
+      if (asked !== visit || noAccess) return;
+      older = "idle";
+      apply({ type: "older", before, rows });
+    } catch (error) {
+      if (asked !== visit || noAccess) return;
+      older = "failed";
+      changed();
+      // The ordinary fetch decides whether access is really gone.
+      if (error instanceof NoAccess) hear({ type: "resync" });
+    }
+  }
+
   /** Everything goes, not only the stored messages: none of it is theirs to see any more. */
   function loseAccess() {
     noAccess = true;
     state = openChannel();
+    older = "idle";
     pending = [];
     online = [];
     for (const userId of [...typing.keys()]) stopTyping(userId);
@@ -183,7 +215,7 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         retryNow();
         return changed();
       case "connection":
-        connected = event.connected;
+        connection = event.state;
         return changed();
       case "online":
         online = event.ids;
@@ -248,10 +280,13 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         // Start fresh next time: access may be gone by then, and old messages would show until we knew.
         visit++;
         state = openChannel();
+        older = "idle";
         online = [];
         view = buildView();
       };
     },
+
+    loadOlder: () => void loadOlder(),
 
     send(text) {
       const body = text.trim();
