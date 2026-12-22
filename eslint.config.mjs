@@ -11,9 +11,17 @@ const eslintConfig = defineConfig([
     files: ["app/**", "lib/**"],
     ignores: ["lib/db/**", "lib/auth/**"],
     rules: {
-      "no-restricted-imports": [
+      "@typescript-eslint/no-restricted-imports": [
         "error",
-        { patterns: [{ group: ["**/db/client*", "@neondatabase/*", "pg"], message: "Use withUser from @/lib/db." }] },
+        {
+          patterns: [
+            {
+              group: ["**/db/client*", "@neondatabase/*", "pg"],
+              message: "Use withUser from @/lib/db.",
+              allowTypeImports: true,
+            },
+          ],
+        },
       ],
     },
   },

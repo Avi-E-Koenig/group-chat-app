@@ -29,6 +29,13 @@
       "when": 1797948937324,
       "tag": "0003_auth_access",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797949951101,
+      "tag": "0004_live_access",
+      "breakpoints": true
     }
   ]
 }

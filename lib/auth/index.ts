@@ -26,13 +26,15 @@ export function getAuth(): Auth {
   return auth;
 }
 
-/** The signed-in user's id, or null. Asks the database every time, so a session that ended is over at once. */
-export const getUserId = cache(async (): Promise<string | null> => {
+/** The session, or null when signed out. Asks the database every time, so a session that ended is over at once. */
+export const getSession = cache(async (): Promise<{ id: string; userId: string } | null> => {
   // First, because reading them is what keeps a page out of the build.
   const requestHeaders = await headers();
-  const session = await getAuth().api.getSession({ headers: requestHeaders });
-  return session?.user.id ?? null;
+  const found = await getAuth().api.getSession({ headers: requestHeaders });
+  return found && { id: found.session.id, userId: found.user.id };
 });
+
+export const getUserId = async (): Promise<string | null> => (await getSession())?.userId ?? null;
 
 /** For pages: sends signed-out visitors to sign in. */
 export async function requireUserId(): Promise<string> {
