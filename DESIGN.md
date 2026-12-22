@@ -465,9 +465,11 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Picking one of several pictures** (a crest, a color pair, an avatar). Radio buttons that look like what they choose, 0.625rem apart, with a 2px `ink` border around the chosen one and its name beside the group's label. Avatars come twelve at a time at 3.5rem, under a 4.75rem preview of the choice, and "Show twelve more" replaces them.
 
+**Account forms** (sign-in, sign-up, a new password). One narrow neutral column (22.5rem) under the wordmark: the title in `display-lg`, an optional line in `ink-2`, fields, one `button-primary`, then links in `text-sm`. What went wrong sits above the fields, on `danger-tint`, and takes the focus. When a form is done, the next step replaces it and its title takes the focus.
+
 **Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then the account (email, Sign out) below a `rule`.
 
-**Not covered here.** Forms (sign-up, creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
+**Not covered here.** Forms (creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
 

@@ -21,6 +21,16 @@ Supabase bundled four things, each now replaced separately: database, auth, real
 | Files    | **Neon Object Storage**                                                | Lives in the Neon project, branches with the database, S3 API (portable). Found while provisioning; [checked before choosing](../plan/provisioning.md)                |
 | ORM      | Drizzle                                                                | Typed SQL close to Postgres; runs `transaction()` with the access helper from [ADR 0008](0008-database-access-rls.md)                                                 |
 
+## Amended while building (2026-12-22)
+
+How passwords and email work on top of Better Auth ([stage 3b](https://github.com/Avi-E-Koenig/group-chat-app/issues/52)). Its own sign-up takes a password before anyone has proved the address is theirs, and its confirmation link acts on a plain GET, which mail scanners trigger.
+
+- **Three endpoints of our own replace those routes**, as a Better Auth plugin (`lib/auth/links.ts`): `/start-sign-up`, `/forgot-password` and `/choose-password`. Its routes for the same things are switched off.
+- **An unfinished sign-up is only a link.** The name and address wait in Better Auth's `verification` table. The account and its profile are made when the password is chosen, so nothing unfinished can show up or hold an address.
+- **Choosing a password is one transaction:** it uses up the link, creates or confirms the account, ends every session, stores the password and removes the person's other links. It calls the same internal functions as Better Auth's reset, so check it when upgrading.
+- **Links are stored hashed.** The emails of the last day are counted in `auth.email_log`, under a lock, before anything is sent.
+- **The lookup and the email run after the answer** (Next's `after`). It isn't retried, so a lost email is the person's to ask for again.
+
 ## Consequences
 
 - Four vendors instead of one: Vercel, Neon, Ably, Forward Email. Each has its own keys; Vercel's Neon integration doesn't sync storage keys, which are set per environment by hand.
