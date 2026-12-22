@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BackendEvent, createChatSource } from "../chat-source.ts";
+import { type BackendEvent, createChatSource, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
 import { createGuestBackend } from "./backend.ts";
-import type { GuestData } from "./data.ts";
+import type { GuestData, ScriptEvent } from "./data.ts";
 import type { Visibility } from "./script.ts";
+
+/** What each guest's script calls to make something happen. */
+const players = vi.hoisted((): ((event: ScriptEvent) => void)[] => []);
+vi.mock("./script.ts", async (load) => {
+  const real = await load<typeof import("./script.ts")>();
+  const playScript = (events: ScriptEvent[], play: (event: ScriptEvent) => void, visibility: Visibility) => {
+    players.push(play);
+    return real.playScript(events, play, visibility);
+  };
+  return { ...real, playScript };
+});
 
 const data = (script: GuestData["script"] = []): GuestData => ({
   now: "2026-11-05T18:15:00Z",
@@ -20,6 +31,7 @@ const data = (script: GuestData["script"] = []): GuestData => ({
     ],
     other: [],
   },
+  read: { open: 2, other: 0 },
   script,
 });
 
@@ -38,20 +50,39 @@ function fakeTab(visible = true) {
 describeChatSource("guest", async () => {
   const backend = createGuestBackend(data(), fakeTab().visibility);
   const listeners = new Set<(event: BackendEvent) => void>();
-  const connect = backend.connect;
+  const watchers = new Set<(event: WatchEvent) => void>();
+  let deaf = false;
+  const { connect, watch } = backend;
   backend.connect = (channelId, listen) => {
     listeners.add(listen);
-    return connect(channelId, listen);
+    return connect(channelId, (event) => deaf || listen(event));
   };
+  backend.watch = (listen) => {
+    watchers.add(listen);
+    return watch((event) => deaf || listen(event));
+  };
+  // The script is how other people speak, and it starts with the first channel that opens.
+  backend.connect("open", () => {})();
+  listeners.clear();
+  const play = players.at(-1)!;
   return {
     source: createChatSource(backend),
     channelId: "open",
     forbiddenId: "hidden",
     async otherPosts(body, { silently = false } = {}) {
-      const row = await backend.send({ channelId: "open", clientMsgId: crypto.randomUUID(), body });
-      if (!silently) for (const listen of listeners) listen({ type: "hint", seq: row.seq });
+      deaf = silently;
+      play({ at: 0, type: "message", message: { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body } });
+      deaf = false;
     },
-    resync: () => listeners.forEach((listen) => listen({ type: "resync" })),
+    async readElsewhere() {
+      const { latestSeq: seq } = (await backend.fetchUnread()).find(({ channelId }) => channelId === "open")!;
+      await backend.markRead("open", seq);
+      for (const listen of watchers) listen({ type: "read", channelId: "open", seq });
+    },
+    resync() {
+      for (const listen of listeners) listen({ type: "resync" });
+      for (const listen of watchers) listen({ type: "changed" });
+    },
   };
 });
 

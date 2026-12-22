@@ -435,7 +435,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Sending and failed messages.** "Sending…" goes after the text, where "(edited)" goes. A failed message keeps its text, with a status line underneath: an alert icon, "Not sent.", and "Try again" and "Delete" as underlined text buttons.
 
-**New messages.** A line with a `tag-new` at its end marks where unread messages start. Jump buttons are pills: `jump-new` while unread messages are out of view, `jump-latest` otherwise.
+**New messages.** A line with a `tag-new` at its end marks where unread messages start. Jump buttons are pills: `jump-new` while unread messages are out of view, `jump-latest` otherwise. `jump-new` says how many ("3 new messages", up to "99+"). A channel opens at the line; with more than 200 unread it opens at the newest message, and a `jump-new` at the top leads up to the line.
 
 **Composer.** A `rule-control` border that turns `club-ink` on focus, tool buttons in `ink-2`, and a solid `club` send button.
 

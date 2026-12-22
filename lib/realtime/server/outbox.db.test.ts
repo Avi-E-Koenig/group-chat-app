@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { markRead } from "../../db/messages.ts";
 import { createTestDb, seedTestClubs, type TestDb } from "../../db/testing.ts";
+import { runAs } from "../../db/with-user.ts";
 import { capabilityFor } from "../contracts/channels.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken, type Mint } from "./token.ts";
@@ -56,6 +58,17 @@ describe("issueToken", () => {
     expect(await issue("ben")).toBeNull();
     expect(await issue("cat", "s_dan")).toBeNull();
     expect(mint).not.toHaveBeenCalled();
+  });
+
+  it("doesn't hold up marking something as read", async () => {
+    await db.owner.query("UPDATE conversations SET last_seq = 2 WHERE id = 'open'");
+    let read: number | null = null;
+    mint.mockImplementationOnce(async () => {
+      read = await runAs(db.app, "ann", (tx) => markRead(tx, "open", 2));
+      return "token";
+    });
+    expect(await issue("ann")).toBe("token");
+    expect(read).toBe(2);
   });
 
   it("lasts an hour, or as long as the session if that is shorter", async () => {

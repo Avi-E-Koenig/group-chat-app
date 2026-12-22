@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
-import { MAX_BODY, PAGE_SIZE, type Row } from "../domain/chat.ts";
+import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
 import { conversations, messages } from "./schema.ts";
 
@@ -44,31 +44,37 @@ export async function sendMessage(
   return toRow(row);
 }
 
-/** The newest page, or the messages after a seq, oldest first either way. Run it with `SNAPSHOT`. */
-export async function readPage(
-  tx: Tx,
-  conversationId: string,
-  after: number | null,
-): Promise<{ rows: Row[]; latestSeq: number }> {
+/**
+ * The messages after a seq, or with `after: null` the first page: the newest messages, reaching back to the first
+ * unread one if that isn't too far. Oldest first. Run it with `SNAPSHOT`.
+ */
+export async function readPage(tx: Tx, conversationId: string, after: number | null): Promise<Page> {
   const latestSeq = await latestSeqOf(tx, conversationId);
-  const inConversation = eq(messages.conversationId, conversationId);
-  const query = tx.select(columns).from(messages).limit(PAGE_SIZE);
-  const rows =
-    after === null
-      ? (await query.where(inConversation).orderBy(desc(messages.seq))).reverse()
-      : await query.where(and(inConversation, gt(messages.seq, after))).orderBy(asc(messages.seq));
-  return { rows: rows.map(toRow), latestSeq };
+  const [unread] = after === null ? await readUnread(tx, conversationId) : [];
+  const from = unread ? firstPageStart(unread) : (after ?? 0) + 1;
+  const rows = await tx
+    .select(columns)
+    .from(messages)
+    .where(and(eq(messages.conversationId, conversationId), gte(messages.seq, from)))
+    .orderBy(asc(messages.seq))
+    .limit(unread ? MAX_PAGE : PAGE_SIZE);
+  return { rows: rows.map(toRow), latestSeq, ...(unread && { unread }) };
 }
 
-/** Up to a page of messages just before a seq, oldest first. */
-export async function readOlder(tx: Tx, conversationId: string, before: number): Promise<{ rows: Row[] }> {
+/** The page of messages just before a seq, oldest first. With `from`, everything back to there, up to `MAX_PAGE`. */
+export async function readOlder(
+  tx: Tx,
+  conversationId: string,
+  before: number,
+  from: number | null = null,
+): Promise<{ rows: Row[] }> {
   await latestSeqOf(tx, conversationId);
   const rows = await tx
     .select(columns)
     .from(messages)
-    .where(and(eq(messages.conversationId, conversationId), lt(messages.seq, before)))
+    .where(and(eq(messages.conversationId, conversationId), lt(messages.seq, before), gte(messages.seq, from ?? 1)))
     .orderBy(desc(messages.seq))
-    .limit(PAGE_SIZE);
+    .limit(from === null ? PAGE_SIZE : MAX_PAGE);
   return { rows: rows.reverse().map(toRow) };
 }
 
@@ -80,4 +86,24 @@ async function latestSeqOf(tx: Tx, conversationId: string): Promise<number> {
     .where(eq(conversations.id, conversationId));
   if (!conversation?.joined) throw new NotAMember();
   return conversation.lastSeq;
+}
+
+/** Where the user stands in one conversation, or in all of theirs. Nothing for one they aren't in. */
+export async function readUnread(tx: Tx, conversationId: string | null = null): Promise<Unread[]> {
+  return tx
+    .select({
+      channelId: sql<string>`mine.conversation_id`,
+      latestSeq: sql<number>`mine.latest_seq`,
+      readSeq: sql<number>`mine.read_seq`,
+      count: sql<number>`mine.unread`,
+    })
+    .from(sql`access.unread(${conversationId}) as mine`);
+}
+
+/** Returns the new position, or null when nothing moved: already read, or not a member. */
+export async function markRead(tx: Tx, conversationId: string, upTo: number): Promise<number | null> {
+  const [moved] = await tx
+    .select({ seq: sql<number>`moved.seq` })
+    .from(sql`access.mark_read(${conversationId}, ${upTo}) as moved(seq)`);
+  return moved?.seq ?? null;
 }

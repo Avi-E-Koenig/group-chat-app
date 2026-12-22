@@ -1,5 +1,5 @@
-import { PAGE_SIZE, type Row } from "../../domain/chat.ts";
-import { type Backend, type BackendEvent, NoAccess } from "../chat-source.ts";
+import { COUNT_LIMIT, firstPageStart, MAX_PAGE, PAGE_SIZE, type Row, type Unread } from "../../domain/chat.ts";
+import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
 
@@ -16,6 +16,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
   // Newest first, so someone who just arrived is seen.
   let online = [data.viewerId, ...data.online.filter((id) => id !== data.viewerId)];
   let started = false;
+  const read = new Map(Object.entries(data.read));
+  const watchers = new Set<(event: WatchEvent) => void>();
 
   function tell(event: BackendEvent, channelId?: string) {
     for (const [listen, openId] of connections) if (!channelId || channelId === openId) listen(event);
@@ -31,7 +33,15 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
     const rows = rowsOf(channelId);
     const row = { ...message, seq: rows.length + 1, createdAt: new Date().toISOString() };
     rows.push(row);
+    for (const listen of watchers) listen({ type: "changed" });
     return row;
+  }
+
+  function unreadIn(channelId: string): Unread {
+    const rows = rowsOf(channelId);
+    const readSeq = read.get(channelId) ?? 0;
+    const count = rows.filter(({ seq, authorId }) => seq > readSeq && authorId !== data.viewerId).length;
+    return { channelId, latestSeq: rows.length, readSeq, count: Math.min(count, COUNT_LIMIT) };
   }
 
   /** Stores first and then only hints, exactly like the server, so scripted and real messages take one path. */
@@ -55,13 +65,27 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
 
     async fetchMessages(channelId, after) {
       const rows = rowsOf(channelId);
-      const page = after === null ? rows.slice(-PAGE_SIZE) : rows.slice(after, after + PAGE_SIZE);
-      return { rows: page, latestSeq: rows.length };
+      if (after !== null) return { rows: rows.slice(after, after + PAGE_SIZE), latestSeq: rows.length };
+      const unread = unreadIn(channelId);
+      return { rows: rows.slice(firstPageStart(unread) - 1), latestSeq: rows.length, unread };
     },
 
-    async fetchOlder(channelId, before) {
+    async fetchOlder(channelId, before, from) {
       const end = before - 1;
-      return { rows: rowsOf(channelId).slice(Math.max(0, end - PAGE_SIZE), end) };
+      const start = from === null ? end - PAGE_SIZE : Math.max(from - 1, end - MAX_PAGE);
+      return { rows: rowsOf(channelId).slice(Math.max(0, start), end) };
+    },
+
+    fetchUnread: async () => [...messages.keys()].map(unreadIn),
+
+    async markRead(channelId, seq) {
+      const { readSeq, latestSeq } = unreadIn(channelId);
+      read.set(channelId, Math.max(readSeq, Math.min(seq, latestSeq)));
+    },
+
+    watch(listen) {
+      watchers.add(listen);
+      return { follow() {}, stop: () => watchers.delete(listen) };
     },
 
     async send({ channelId, clientMsgId, body }) {

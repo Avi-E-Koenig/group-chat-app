@@ -43,6 +43,11 @@ it("numbers each channel's messages without gaps, in time order", () => {
   }
 });
 
+it("starts the guest with something new in some channels", () => {
+  const unread = Object.entries(data.messages).map(([id, rows]) => [id, rows.length - data.read[id]!]);
+  expect(Object.fromEntries(unread)).toMatchObject({ ch_run_thursday_run: 1, ch_run_race_day: 4, ch_run_kit_swap: 0 });
+});
+
 it("counts people only, and names everyone who speaks", () => {
   expect(data.clubs.map(({ memberIds }) => memberIds.length)).toEqual([12, 6, 7, 9]);
   expect(allMessages.filter(({ authorId }) => !people.has(authorId))).toEqual([]);

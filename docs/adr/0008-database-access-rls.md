@@ -31,6 +31,7 @@ The spike's negative control: one session-level setting, mixed into ordinary tra
 
 - **Policy tests run on a throwaway Postgres 18**, locally and in CI, not on a Neon branch. Same major version, no secret, and a run takes about a second. What only Neon can show, isolation through its real pooler and driver, is checked with `pnpm db:check`. Claude changed this because auto mode blocked creating a Neon API key; Avi can reverse it.
 - **Messages are written only by the database function `access.send_message`.** The app has no right to insert a message or move a counter, so it can't forge an author, a time or a seq.
+- **Read positions follow the same rule.** `access.mark_read` moves only your own, forward, never past the newest message. Members can see each other's membership rows, so the app may not select that column at all: what someone has read shows to nobody else. `access.unread` answers only for whoever asks.
 - **Limit:** this guards against a forgotten filter, not SQL injection, which could set another user. Values only ever reach a query as parameters.
 
 ## Consequences

@@ -80,6 +80,35 @@ test("keeps a message that couldn't be sent, and sends it once on retry", async 
   await expect(message(billie, text)).not.toContainText("Not sent.");
 });
 
+test("counts messages in other channels, and reading in one browser clears them in the other", async ({ browser }) => {
+  const second = await signIn(browser, "avery", { width: 1280, height: 800 });
+  const raceDay = (page: Page) => page.getByRole("link", { name: "race-day" });
+  await billie.getByRole("button", { name: "Back to channels" }).click();
+  await raceDay(billie).click();
+  const text = unique("Bibs are in my car");
+  await billie.getByRole("textbox", { name: "Message #race-day" }).fill(text);
+  await billie.keyboard.press("Enter");
+  for (const page of [avery, second]) await expect(raceDay(page)).toHaveAccessibleName(/1 unread/);
+
+  await raceDay(avery).click();
+  await expect(message(avery, text)).toBeInViewport();
+  await expect(avery.getByText("New messages", { exact: true })).toBeInViewport();
+  for (const page of [avery, second]) await expect(raceDay(page)).not.toHaveAccessibleName(/unread/);
+  await avery.getByRole("link", { name: "thursday-run" }).click();
+  await second.context().close();
+
+  // On a phone, the way back says what is waiting elsewhere.
+  const reply = unique("Which car");
+  await messageField(avery).fill(reply);
+  await avery.keyboard.press("Enter");
+  const back = billie.getByRole("button", { name: "Back to channels" });
+  await expect(back).toHaveAccessibleName(/unread/);
+  await back.click();
+  await expect(billie.getByRole("link", { name: "thursday-run" })).toHaveAccessibleName(/1 unread/);
+  await billie.getByRole("link", { name: "thursday-run" }).click();
+  await expect(message(billie, reply)).toBeInViewport();
+});
+
 test("is accessible, and never scrolls sideways", async () => {
   for (const page of [avery, billie]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -94,7 +123,7 @@ const ask = (request: APIRequestContext, path: string, viewer = "") =>
 test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
   const id = await avery.evaluate(() => document.querySelector("nav a")!.getAttribute("href")!.split("channel=")[1]);
   const messages = `/api/channels/${id}/messages`;
-  for (const path of [messages, "/api/ably/token", "/api/cron/revocations"]) {
+  for (const path of [messages, "/api/unread", "/api/ably/token", "/api/cron/revocations"]) {
     const response = await ask(request, path);
     expect(response.status(), path).toBe(401);
     expect(await response.text()).not.toContain("body");
@@ -111,6 +140,13 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
   const danId = (await signedUp.json()).user.id;
   expect((await ask(dan, messages, danId)).status()).toBe(404);
   expect((await ask(dan, `/api/channels/${crypto.randomUUID()}/messages`, danId)).status()).toBe(404);
+  expect(await (await ask(dan, "/api/unread", danId)).json()).toEqual([]);
+  const read = (seq: unknown, viewer = danId) =>
+    dan.post(`/api/channels/${id}/read`, { headers: { "x-viewer": viewer }, data: { seq } });
+  // The same answer as for a channel that doesn't exist, and it moves nothing.
+  expect((await read(1)).status()).toBe(204);
+  expect((await read("1")).status()).toBe(400);
+  expect((await read(1, "someone-else")).status()).toBe(401);
   const token = await (await ask(dan, "/api/ably/token", danId)).json();
   expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
   // A page opened by someone else, whose browser Dan has since signed in with.

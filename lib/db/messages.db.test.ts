@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MAX_BODY, PAGE_SIZE } from "../domain/chat.ts";
-import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "./messages.ts";
+import { markRead, NotAMember, readOlder, readPage, readUnread, sendMessage, SNAPSHOT } from "./messages.ts";
 import { type TestDb, createTestDb, newClientId, seedTestClubs } from "./testing.ts";
 import { runAs } from "./with-user.ts";
 
@@ -18,8 +18,14 @@ const send = (authorId: string, conversationId: string, body = "hi", clientMsgId
   runAs(db.app, authorId, (tx) => sendMessage(tx, { conversationId, body, clientMsgId }));
 const read = (user: string, conversationId: string, after: number | null = null) =>
   runAs(db.app, user, (tx) => readPage(tx, conversationId, after), SNAPSHOT);
-const readBefore = (user: string, conversationId: string, before: number) =>
-  runAs(db.app, user, (tx) => readOlder(tx, conversationId, before), SNAPSHOT);
+const readBefore = (user: string, conversationId: string, before: number, from: number | null = null) =>
+  runAs(db.app, user, (tx) => readOlder(tx, conversationId, before, from), SNAPSHOT);
+const mark = (user: string, conversationId: string, seq: number) =>
+  runAs(db.app, user, (tx) => markRead(tx, conversationId, seq));
+const unread = async (user: string) =>
+  Object.fromEntries(
+    (await runAs(db.app, user, (tx) => readUnread(tx))).map(({ channelId, count }) => [channelId, count]),
+  );
 
 describe("sendMessage", () => {
   it("numbers concurrent sends without gaps, in time order", async () => {
@@ -91,12 +97,16 @@ describe("readPage", () => {
       INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body)
         SELECT 'open', n, 'ann', uuidv7(), n::text FROM generate_series(2, ${PAGE_SIZE + 20}) n;
       UPDATE conversations SET last_seq = ${PAGE_SIZE + 20} WHERE id = 'open'`);
+    // Cat has read only the first message, so the page reaches back to it.
+    expect((await read("cat", "open")).rows.at(0)?.seq).toBe(1);
+    await mark("cat", "open", PAGE_SIZE + 20);
     const newest = await read("cat", "open");
     expect([newest.rows.at(0)?.seq, newest.rows.at(-1)?.seq, newest.latestSeq]).toEqual([21, 70, 70]);
     const next = await read("cat", "open", 5);
     expect([next.rows.at(0)?.seq, next.rows.at(-1)?.seq, next.latestSeq]).toEqual([6, 55, 70]);
     const older = await readBefore("cat", "open", 61);
     expect([older.rows.at(0)?.seq, older.rows.at(-1)?.seq]).toEqual([11, 60]);
+    expect((await readBefore("cat", "open", 61, 5)).rows.map(({ seq }) => seq).slice(0, 2)).toEqual([5, 6]);
     expect((await readBefore("cat", "open", 11)).rows).toHaveLength(10);
     expect((await readBefore("cat", "open", 1)).rows).toEqual([]);
   });
@@ -104,5 +114,58 @@ describe("readPage", () => {
   it.each(["secret", "dm", "unjoined", "films", "nowhere"])("refuses a non-member in %s", async (conversation) => {
     await expect(read("cat", conversation)).rejects.toBeInstanceOf(NotAMember);
     await expect(readBefore("cat", conversation, 9)).rejects.toBeInstanceOf(NotAMember);
+  });
+});
+
+describe("read positions", () => {
+  it("start at the newest message for someone who joins", async () => {
+    await send("ann", "secret");
+    await db.owner.query("INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('secret', 'cat')");
+    expect(await unread("cat")).toEqual({ open: 0, secret: 0 });
+    await send("ann", "secret");
+    expect(await unread("cat")).toEqual({ open: 0, secret: 1 });
+  });
+
+  it("count other people's messages only, without deleted ones, up to 100", async () => {
+    await send("ann", "open");
+    const gone = await send("ann", "open");
+    await send("cat", "open");
+    await db.owner.query("UPDATE messages SET deleted_at = now() WHERE id = $1", [gone.id]);
+    expect(await unread("cat")).toEqual({ open: 1 });
+    expect((await unread("ann")).open).toBe(1);
+    await db.owner.query(`
+      INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body)
+        SELECT 'open', n, 'ann', uuidv7(), n::text FROM generate_series(5, 200) n;
+      UPDATE conversations SET last_seq = 200 WHERE id = 'open'`);
+    expect(await unread("cat")).toEqual({ open: 100 });
+  });
+
+  it("only move forward, and never past the newest message", async () => {
+    for (let i = 0; i < 4; i++) await send("ann", "open");
+    expect(await mark("cat", "open", 3)).toBe(3);
+    expect(await mark("cat", "open", 2)).toBeNull();
+    expect(await unread("cat")).toEqual({ open: 2 });
+    expect(await mark("cat", "open", 999)).toBe(5);
+    await Promise.all([5, 3, 4, 1].map((seq) => mark("ben", "open", seq)));
+    expect((await unread("ben")).open).toBe(0);
+  });
+
+  it("belong to one person: reading doesn't touch anyone else's", async () => {
+    await send("ann", "open");
+    await mark("ben", "open", 2);
+    expect([(await unread("ben")).open, (await unread("cat")).open]).toEqual([0, 1]);
+  });
+
+  it.each(["secret", "dm", "unjoined", "films", "nowhere"])("don't exist for a non-member in %s", async (id) => {
+    expect(await mark("cat", id, 1)).toBeNull();
+    expect(await unread("cat")).toEqual({ open: 0 });
+  });
+
+  it("end with the membership of the club", async () => {
+    await send("ann", "dm");
+    expect((await unread("ben")).dm).toBe(1);
+    await db.owner.query("DELETE FROM club_members WHERE profile_id = 'ben'");
+    expect(await unread("ben")).toEqual({});
+    expect(await mark("ben", "dm", 2)).toBeNull();
   });
 });

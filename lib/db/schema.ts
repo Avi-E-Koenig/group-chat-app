@@ -92,6 +92,11 @@ export const conversationMembers = pgTable(
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
     joinedAt: moment("joined_at").notNull().defaultNow(),
+    /**
+     * How far they have read. A trigger starts it at the newest message, and only `access.mark_read` moves it. The
+     * app can't select it: other members see this row, and what someone has read is their own business.
+     */
+    lastReadSeq: integer("last_read_seq").notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.profileId] }), index().on(table.profileId)],
 );

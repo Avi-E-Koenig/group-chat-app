@@ -1,10 +1,11 @@
 "use client";
 
 import { ArrowLeft, Lock, WifiOff } from "lucide-react";
-import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
+import { type Club, countLabel, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
 import { Composer } from "./composer";
+import { CountBadge } from "./count-badge";
 import { MessageList } from "./message-list";
 import { useChannel } from "./use-channel";
 
@@ -13,11 +14,13 @@ type Props = {
   channel: OpenChannel;
   club: Club;
   people: ReadonlyMap<string, Person>;
+  /** In the club's other channels. */
+  unreadElsewhere: number;
   onBack: () => void;
 };
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
-export function Conversation({ source, channel, club, people, onBack }: Props) {
+export function Conversation({ source, channel, club, people, unreadElsewhere, onBack }: Props) {
   const [view, opened] = useChannel(source, channel.id);
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const online = view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id));
@@ -29,10 +32,11 @@ export function Conversation({ source, channel, club, people, onBack }: Props) {
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to channels"
-          className="focus-ring grid size-11 shrink-0 place-items-center rounded-md tablet:hidden"
+          aria-label={`Back to channels${unreadElsewhere > 0 ? `, ${countLabel(unreadElsewhere)} unread` : ""}`}
+          className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
         >
           <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
+          {unreadElsewhere > 0 && <CountBadge count={unreadElsewhere} />}
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-1 truncate font-display text-[1.5rem] leading-tight font-bold tablet:text-[1.875rem] desktop:text-display-lg desktop:leading-tight">
@@ -70,6 +74,10 @@ export function Conversation({ source, channel, club, people, onBack }: Props) {
             online={online}
             older={view.older}
             onOlder={opened.loadOlder}
+            unread={view.unread}
+            newFrom={view.newFrom}
+            onLoadNew={opened.loadNew}
+            onLook={opened.looked}
             onRetry={opened.retry}
             onDiscard={opened.discard}
           />

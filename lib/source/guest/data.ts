@@ -18,6 +18,8 @@ export type GuestData = {
   online: string[];
   clubs: Club[];
   messages: Record<string, Row[]>;
+  /** How far the guest has read in each channel, as a seq. */
+  read: Record<string, number>;
   script: ScriptEvent[];
 };
 
@@ -57,6 +59,13 @@ export function guestData(): GuestData {
     channel.push({ id, seq: channel.length + 1, authorId, body, createdAt });
   }
 
+  const read: Record<string, number> = {};
+  for (const state of clubsFile.readState) {
+    const rows = "channelId" in state && state.channelId ? messages[state.channelId] : undefined;
+    if (!rows || state.userId !== guest.id) continue;
+    read[state.channelId!] = rows.filter(({ createdAt }) => createdAt <= state.lastReadAt).length;
+  }
+
   return {
     now: clubsFile.now,
     viewerId: guest.id,
@@ -66,6 +75,7 @@ export function guestData(): GuestData {
     online: people.filter(({ presence }) => presence === "online").map(({ id }) => id),
     clubs,
     messages,
+    read,
     script: (scriptFile.events.slice(0, SCRIPT_EVENTS) as ScriptEvent[]).flatMap((event) => pickEvent(event, readable)),
   };
 }

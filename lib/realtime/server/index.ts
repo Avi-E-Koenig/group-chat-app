@@ -1,6 +1,6 @@
 import "server-only";
 import { dbWithoutUser } from "@/lib/db";
-import type { Hint } from "../contracts/hint.ts";
+import type { Hint, ReadNotice } from "../contracts/hint.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken } from "./token.ts";
@@ -34,5 +34,14 @@ export async function hint(hint: Hint): Promise<void> {
     await getAbly().publishHint(hint);
   } catch (error) {
     console.error("Hint not published", error);
+  }
+}
+
+/** The same for their other devices: without it, a count clears at their next look. */
+export async function announceRead(userId: string, notice: ReadNotice): Promise<void> {
+  try {
+    await getAbly().publishRead(userId, notice);
+  } catch (error) {
+    console.error("Read notice not published", error);
   }
 }

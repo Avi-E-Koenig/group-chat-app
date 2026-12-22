@@ -13,22 +13,29 @@ type Options = {
 
 /** Postgres through the server, with Ably to say when to look. */
 export function createMemberBackend({ viewerId, send, onSignedOut }: Options): Backend {
-  async function get(path: string) {
-    const response = await fetch(path, { headers: { "x-viewer": viewerId } });
+  async function request(path: string, init?: RequestInit) {
+    const response = await fetch(path, { ...init, headers: { "x-viewer": viewerId } });
     if (response.status === 401) {
       onSignedOut();
       throw new SignedOut();
     }
     if (response.status === 404) throw new NoAccess();
     if (!response.ok) throw new Error(`${path} answered ${response.status}`);
-    return response.json();
+    return response;
   }
+  const get = async (path: string) => (await request(path)).json();
+  const pathOf = (channelId: string) => `/api/channels/${encodeURIComponent(channelId)}`;
 
   return {
     viewerId,
-    fetchMessages: (channelId, after) =>
-      get(`/api/channels/${encodeURIComponent(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
-    fetchOlder: (channelId, before) => get(`/api/channels/${encodeURIComponent(channelId)}/messages?before=${before}`),
+    fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
+    fetchOlder: (channelId, before, from) =>
+      get(`${pathOf(channelId)}/messages?before=${before}${from === null ? "" : `&from=${from}`}`),
+    fetchUnread: () => get("/api/unread"),
+    async markRead(channelId, seq) {
+      // Reading the last message and closing the tab still counts.
+      await request(`${pathOf(channelId)}/read`, { method: "POST", body: JSON.stringify({ seq }), keepalive: true });
+    },
     async send(message) {
       const result = await send(viewerId, message);
       if (result.status === "sent") return result.row;
