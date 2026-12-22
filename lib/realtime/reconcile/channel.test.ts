@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type ChannelEvent, type Sequenced, nextFetch, openChannel, reduceChannel } from "./channel";
+import { type ChannelEvent, type Sequenced, nextFetch, nextRefresh, openChannel, reduceChannel } from "./channel";
 
 const row = (seq: number): Sequenced => ({ id: `m_${seq}`, seq, rev: 0 });
 const rows = (...seqs: number[]) => seqs.map(row);
@@ -20,6 +20,14 @@ describe("channel reconcile", () => {
   it("finds a message whose first news is an edit", () => {
     const state = run(requested, received(0), { type: "changed", seq: 1 });
     expect(nextFetch(state)).toEqual({ after: 0 });
+  });
+
+  it("remembers an edit of a message that isn't loaded yet", () => {
+    const edited = run(...loaded, { type: "changed", seq: 4 }, { type: "changed", seq: 2 }, { type: "refreshing" });
+    expect(edited.refreshing).toEqual({ from: 2, to: 2 });
+    // The late answer to the send, from before the edit.
+    const late = [{ type: "refreshed", rows: rows(2), ends: true } as const, { type: "sent", row: row(4) } as const];
+    expect(nextRefresh(late.reduce(reduceChannel<Sequenced>, edited), false)).toEqual({ from: 4, to: 4 });
   });
 
   it("accepts rows from a server that doesn't count changes", () => {

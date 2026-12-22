@@ -23,8 +23,8 @@ export type ChannelState<Row extends Sequenced> = {
   stale: boolean;
   /** The fetch in progress, with the highest seq heard while it runs. */
   request: { heard: number } | null;
-  /** Loaded messages that may have changed since: these seqs, or all of them. */
-  outdated: readonly number[] | "all";
+  /** What may have changed since it was loaded: everything, or these seqs. Some of them may not be loaded yet. */
+  outdated: { all: boolean; seqs: readonly number[] };
   /** The refetch of changed messages in progress. */
   refreshing: { from: number; to: number } | null;
 };
@@ -56,10 +56,11 @@ export function openChannel<Row extends Sequenced>(): ChannelState<Row> {
     known: 0,
     stale: true,
     request: null,
-    outdated: [],
+    outdated: NOTHING,
     refreshing: null,
   };
 }
+const NOTHING = { all: false, seqs: [] };
 
 /**
  * The loaded messages to read again, if any. Waits for pages that are on their way (`busy` when an older one is),
@@ -68,9 +69,9 @@ export function openChannel<Row extends Sequenced>(): ChannelState<Row> {
 export function nextRefresh(state: ChannelState<Sequenced>, busy: boolean): { from: number; to: number } | null {
   const { start, messages, outdated } = state;
   if (busy || state.request || state.refreshing || start === null || messages.length === 0) return null;
-  if (outdated === "all") return { from: start, to: messages.at(-1)!.seq };
-  // Anything earlier isn't loaded, and will be up to date when it is.
-  const loaded = outdated.filter((seq) => seq >= start);
+  const newest = messages.at(-1)!.seq;
+  if (outdated.all) return { from: start, to: newest };
+  const loaded = outdated.seqs.filter((seq) => seq >= start && seq <= newest);
   return loaded.length > 0 ? { from: Math.min(...loaded), to: Math.max(...loaded) } : null;
 }
 
@@ -96,18 +97,22 @@ export function reduceChannel<Row extends Sequenced>(
       return hear(state, event.seq);
 
     case "resync":
-      return { ...state, stale: true, outdated: "all" };
+      return { ...state, stale: true, outdated: { ...state.outdated, all: true } };
 
     case "changed":
       // It may also be the first we hear of the message at all.
       return {
         ...hear(state, event.seq),
-        outdated: state.outdated === "all" ? "all" : [...state.outdated, event.seq],
+        outdated: { ...state.outdated, seqs: [...state.outdated.seqs, event.seq] },
       };
 
     case "refreshing": {
       const refreshing = nextRefresh(state, false);
-      return refreshing ? { ...state, outdated: [], refreshing } : state;
+      if (!refreshing) return state;
+      // Earlier ones will be up to date when they load. Later ones might not: the late answer to a send holds the
+      // message as it was when it was sent.
+      const seqs = state.outdated.seqs.filter((seq) => seq > refreshing.to);
+      return { ...state, outdated: { all: false, seqs }, refreshing };
     }
 
     case "refreshed": {
@@ -121,7 +126,7 @@ export function reduceChannel<Row extends Sequenced>(
     }
 
     case "refreshFailed":
-      return { ...state, outdated: "all", refreshing: null };
+      return { ...state, outdated: { ...state.outdated, all: true }, refreshing: null };
 
     case "sent": {
       // A slow confirmation can arrive after a page that starts later than your message.
