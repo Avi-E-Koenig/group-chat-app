@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ClubsView } from "@/app/chat/clubs-view";
 import { type ChatSource, createChatSource } from "@/lib/source/chat-source";
@@ -14,7 +15,7 @@ export function GuestApp() {
     const request = new AbortController();
     fetch("/api/guest", { signal: request.signal })
       .then((response) => (response.ok ? (response.json() as Promise<GuestData>) : Promise.reject(response)))
-      .then((data) => setLoaded({ data, source: createChatSource(createGuestBackend(data, tabVisibility)) }))
+      .then((data) => setLoaded({ data, source: createChatSource(createGuestBackend(data, tabVisibility), data) }))
       .catch(() => !request.signal.aborted && setLoaded("failed"));
     return () => request.abort();
   }, []);
@@ -29,9 +30,15 @@ export function GuestApp() {
   return (
     <ClubsView
       source={loaded.source}
-      clubs={loaded.data.clubs}
       base="/guest"
-      people={loaded.data.people}
+      join={
+        <p className="text-base text-ink-2">
+          Joining a real club takes an account.{" "}
+          <Link href="/sign-up" className="focus-ring rounded-xs text-ink underline underline-offset-4">
+            Sign up
+          </Link>
+        </p>
+      }
       start={{ clubId: loaded.data.startClubId, channelId: loaded.data.startChannelId }}
     />
   );

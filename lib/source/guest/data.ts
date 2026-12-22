@@ -40,8 +40,10 @@ export function guestData(): GuestData {
   const clubs = clubsFile.clubs.map((club): Club => ({
     id: club.id,
     name: club.name,
+    description: club.description,
     crest: club.crest,
     colorPair: club.colors.pair,
+    role: "member",
     memberIds: club.members.filter(({ role }) => role !== "guest" && role !== "agent").map(({ userId }) => userId),
     channels: club.channels.map((channel) => {
       if (!channel.memberIds.includes(guest.id)) return { id: channel.id, isPrivate: true };

@@ -40,7 +40,8 @@ test("shows all four clubs, each at its own address", async ({ page }) => {
   const isPhone = page.viewportSize()!.width < 760;
   if (isPhone) await page.getByRole("button", { name: "Back to channels" }).click();
   const clubs = page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link");
-  await expect(clubs).toHaveCount(4);
+  // And a last tile to start another.
+  await expect(clubs).toHaveCount(5);
   const colors = new Set<string>();
   for (const name of ["The Couch Co-op", "The Late Returns", "Back Row"]) {
     await clubs.filter({ hasText: name }).click();
@@ -164,3 +165,73 @@ test("gives nothing of the private channel away in any response", async ({ page 
     expect(leaked, url).toBeNull();
   }
 });
+
+test("starts a club of your own as a guest", async ({ page }) => {
+  await page.goto("/guest/new");
+  await page.getByRole("textbox", { name: "Name" }).fill("   ");
+  await page.getByRole("button", { name: "Start the club" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Give the club a name." })).toBeVisible();
+  await page.getByRole("textbox", { name: "Name" }).fill("Sunday Bakers");
+  await page.getByTitle("Food").click();
+  await expect(page.getByRole("radio", { name: "Food" })).toBeChecked();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "Start the club" }).click();
+  await expect(page.getByRole("navigation", { name: "Sunday Bakers channels" })).toContainText("1 member");
+  await page.getByRole("button", { name: "Invite" }).click();
+  await expect(page.getByRole("dialog")).toContainText("your own copy of the demo");
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "general" }).click();
+  await page.getByRole("textbox", { name: "Message #general" }).fill("Who has flour?");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("article").filter({ hasText: "Who has flour?" })).toBeVisible();
+});
+
+test("every color pair is readable", async ({ page }) => {
+  await page.goto("/guest/new");
+  await expect(page.getByRole("radio", { name: "Green and yellow" })).toBeAttached();
+  const failures = await page.evaluate((pairs) => {
+    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const luminance = (color: string) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const found: string[] = [];
+    const radios = [...document.querySelectorAll<HTMLInputElement>("input[name=colors]")].map(({ value }) => value);
+    for (const pair of radios) {
+      const probe = document.body.appendChild(document.createElement("div"));
+      probe.dataset.club = pair;
+      const read = (token: string) => {
+        probe.style.color = `var(--${token})`;
+        return luminance(getComputedStyle(probe).color);
+      };
+      for (const [front, back, least] of pairs) {
+        const [light, dark] = [read(front), read(back)].toSorted((a, b) => b - a);
+        const ratio = (light! + 0.05) / (dark! + 0.05);
+        if (ratio < least) found.push(`${pair}: ${front} on ${back} is ${ratio.toFixed(2)}`);
+      }
+      probe.remove();
+    }
+    return radios.length < 6 ? ["too few pairs"] : found;
+  }, READABLE);
+  expect(failures).toEqual([]);
+});
+
+/** Text needs 4.5, and lines and icons 3. */
+const READABLE: [string, string, number][] = [
+  ["on-club", "club", 4.5],
+  ["on-club", "club-active", 4.5],
+  ["on-club-muted", "club", 4.5],
+  ["accent", "club", 3],
+  ["on-accent", "accent", 4.5],
+  ["ink", "ground", 4.5],
+  ["ink-2", "ground", 4.5],
+  ["ink-2", "card", 4.5],
+  ["club-ink", "ground", 4.5],
+  ["rule-control", "ground", 3],
+];

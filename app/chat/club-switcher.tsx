@@ -1,20 +1,25 @@
+import { Plus } from "lucide-react";
 import { type Club, countLabel } from "@/lib/domain/chat";
 import type { Counts } from "@/lib/source/unread";
 import { countText } from "./count-badge";
 import { Crest } from "./crest";
-import { linkTo } from "./place";
+import { linkTo, NEW } from "./place";
 
 type Props = {
   clubs: Club[];
   currentId: string | undefined;
   base: string;
   unread: ReadonlyMap<string, Counts>;
+  className: string;
 };
 
 /** A column of crests, and on phones a row above the channel list. */
-export function ClubSwitcher({ clubs, currentId, base, unread }: Props) {
+export function ClubSwitcher({ clubs, currentId, base, unread, className }: Props) {
   return (
-    <nav aria-label="Clubs" className="shrink-0 overflow-auto bg-shell p-2.5 text-shell-text [--focus-color:white]">
+    <nav
+      aria-label="Clubs"
+      className={`${className} shrink-0 overflow-auto bg-shell p-2.5 text-shell-text [--focus-color:white]`}
+    >
       <ul className="flex gap-2.5 tablet:flex-col">
         {clubs.map((club) => {
           const counts = sumCounts(club, unread);
@@ -59,6 +64,16 @@ export function ClubSwitcher({ clubs, currentId, base, unread }: Props) {
             </li>
           );
         })}
+        <li className="shrink-0">
+          <a
+            {...linkTo(`${base}/${NEW}`)}
+            aria-label="Start or join a club"
+            title="Start or join a club"
+            className="focus-ring grid size-11 place-items-center rounded-md border-2 border-dashed border-shell-line text-shell-text"
+          >
+            <Plus aria-hidden size={22} strokeWidth={1.75} />
+          </a>
+        </li>
       </ul>
     </nav>
   );

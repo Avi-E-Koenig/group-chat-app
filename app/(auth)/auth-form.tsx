@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "@/app/ui/button";
 import { Field } from "@/app/ui/field";
 import { authClient } from "@/lib/auth/client";
@@ -23,6 +23,12 @@ const COPY = {
   },
 };
 
+/** An invite, if that is what brought them here. Anything else in the address is ignored: it could lead anywhere. */
+function whereTo(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return /^\/join\/[\da-f]{32}$/.test(next) ? next : "/app";
+}
+
 type Failure = { message: string; email: string; name: string } | null;
 
 function explain(error: { status: number; code?: string; message?: string }): string {
@@ -35,6 +41,12 @@ function explain(error: { status: number; code?: string; message?: string }): st
 export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
   const copy = COPY[mode];
   const router = useRouter();
+  // Going from one form to the other keeps the invite.
+  const search = useSyncExternalStore(
+    () => () => {},
+    () => window.location.search,
+    () => "",
+  );
   const message = useRef<HTMLParagraphElement>(null);
 
   const [failure, submit, busy] = useActionState<Failure, FormData>(async (_previous, form) => {
@@ -50,7 +62,7 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
     } catch {
       return failed("We couldn’t reach Usuals. Check your connection and try again.");
     }
-    router.replace("/app");
+    router.replace(whereTo());
     return null;
   }, null);
 
@@ -96,7 +108,10 @@ export function AuthForm({ mode }: { mode: keyof typeof COPY }) {
       </form>
       <p className="text-sm text-ink-2">
         {copy.other.text}{" "}
-        <Link href={copy.other.href} className="focus-ring rounded-xs text-club-ink underline underline-offset-4">
+        <Link
+          href={`${copy.other.href}${search}`}
+          className="focus-ring rounded-xs text-club-ink underline underline-offset-4"
+        >
           {copy.other.link}
         </Link>
       </p>

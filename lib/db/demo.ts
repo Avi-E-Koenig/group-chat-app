@@ -19,7 +19,7 @@ export async function seedDemo(
     const { rowCount } = await owner.query(`SELECT FROM auth."user" WHERE email = $1`, [account.email]);
     if (!rowCount) await auth.api.signUpEmail({ body: { ...account, password } });
   }
-  const { rows } = await owner.query(`SELECT id FROM auth."user" WHERE email = ANY($1)`, [
+  const { rows } = await owner.query(`SELECT id FROM auth."user" WHERE email = ANY($1) ORDER BY email`, [
     DEMO_ACCOUNTS.map(({ email }) => email),
   ]);
   await seedClub(

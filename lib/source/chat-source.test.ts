@@ -5,6 +5,7 @@ import { type Backend, type BackendEvent, createChatSource, NoAccess } from "./c
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
+const NO_CLUBS = { clubs: [], people: [] };
 const row = (seq: number, extra: Partial<Row> = {}): Row => ({
   id: `m${seq}`,
   seq,
@@ -21,6 +22,7 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
   let listen: (event: BackendEvent) => void = () => {};
   const backend = {
     viewerId: "ann",
+    clubs: { fetchHome: async () => NO_CLUBS, create: vi.fn(), edit: vi.fn(), resetInvite: vi.fn() },
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
     fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
@@ -36,7 +38,7 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
     }),
     ...overrides,
   };
-  const channel = createChatSource(backend).channel("open");
+  const channel = createChatSource(backend, NO_CLUBS).channel("open");
   const stop = channel.subscribe(() => {});
   return { backend, channel, stop, hear: (event: BackendEvent) => listen(event) };
 }

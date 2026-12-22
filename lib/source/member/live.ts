@@ -1,4 +1,4 @@
-import { createClient, type PresenceMessage } from "@ably/pubsub-device";
+import { createClient, type PresenceMessage, type RealtimeChannel } from "@ably/pubsub-device";
 import { hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
 import { type Hint, parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
 import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
@@ -42,6 +42,45 @@ export function createLive(
     return client;
   }
 
+  let renewing: Promise<unknown> | undefined;
+  let nextRenewal: Promise<unknown> | undefined;
+  /** A token asked for from now on, shared by every channel that waits. One already on its way may be too old. */
+  function renew(ably: ReturnType<typeof createClient>): Promise<unknown> {
+    if (!renewing) return (renewing = ably.auth.authorize().finally(() => (renewing = undefined)));
+    return (nextRenewal ??= renewing.catch(ignore).then(() => {
+      nextRenewal = undefined;
+      return renew(ably);
+    }));
+  }
+
+  /**
+   * Ably refuses a channel that they joined after their token was made. A new token has it, unless they really aren't
+   * in it, so this tries once, and once more whenever they come back. `onBack` runs when it worked.
+   */
+  function keepTrying(ably: ReturnType<typeof createClient>, channel: RealtimeChannel, onBack = () => {}) {
+    let tried = false;
+    let stopped = false;
+    async function retry() {
+      if (tried) return;
+      tried = true;
+      await renew(ably);
+      if (stopped) return;
+      await channel.attach();
+      if (!stopped) onBack();
+    }
+    const onFailed = () => void retry().catch(ignore);
+    channel.on("failed", onFailed);
+    const stopWaking = onWake(() => {
+      tried = false;
+      if (channel.state === "failed") onFailed();
+    });
+    return () => {
+      stopped = true;
+      stopWaking();
+      channel.off(onFailed);
+    };
+  }
+
   /** Connects, until `release`. */
   function hold() {
     const ably = getClient();
@@ -59,7 +98,9 @@ export function createLive(
   /** The open channel and the unread counts listen to the same hints, so the last one to stop detaches. */
   const hintUsers = new Map<string, number>();
   function onHints(channelId: string, { onHint, onGap }: { onHint: (hint: Hint) => void; onGap: () => void }) {
-    const hints = getClient().channels.get(hintsChannel(channelId));
+    const ably = getClient();
+    const hints = ably.channels.get(hintsChannel(channelId));
+    const stopTrying = keepTrying(ably, hints);
     hintUsers.set(channelId, (hintUsers.get(channelId) ?? 0) + 1);
     // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
     // and "update" that Ably couldn't replay what we missed.
@@ -70,6 +111,7 @@ export function createLive(
     };
     hints.subscribe(onMessage).catch(ignore);
     return () => {
+      stopTrying();
       hints.off(onGap);
       hints.unsubscribe(onMessage);
       const left = hintUsers.get(channelId)! - 1;
@@ -80,14 +122,16 @@ export function createLive(
     };
   }
 
-  /** Back on this tab, or back online: a good moment to look again. */
+  /** Back on this tab or window, or back online: a good moment to look again. */
   function onWake(wake: () => void) {
     const onVisible = () => document.visibilityState === "visible" && wake();
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", wake);
+    window.addEventListener("focus", wake);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", wake);
+      window.removeEventListener("focus", wake);
     };
   }
 
@@ -127,7 +171,9 @@ export function createLive(
         listen({ type: "online", ids: [...new Set(newestFirst.map(({ clientId }) => clientId))] });
       };
       live.presence.subscribe(onPresence).catch(ignore);
-      live.presence.enter().catch(ignore);
+      const enter = () => void live.presence.enter().catch(ignore);
+      const stopTrying = keepTrying(ably, live, enter);
+      enter();
 
       const stopWaking = onWake(() => {
         onConnection();
@@ -138,6 +184,7 @@ export function createLive(
 
       return () => {
         stopWaking();
+        stopTrying();
         window.removeEventListener("offline", onConnection);
         ably.connection.off(onConnection);
         stopHints();
@@ -155,13 +202,16 @@ export function createLive(
       const changed = () => listen({ type: "changed" });
 
       const own = ably.channels.get(userChannel(viewerId));
-      own.on(["attached", "update"], changed);
+      // As with hints: something may have been missed before this.
+      const clubsChanged = () => listen({ type: "clubs" });
+      own.on(["attached", "update"], clubsChanged);
+      own.subscribe("clubs", clubsChanged).catch(ignore);
       const onRead = ({ data }: { data?: unknown }) => {
         const notice = parseReadNotice(data);
         if (notice) listen(notice);
       };
       own.subscribe("read", onRead).catch(ignore);
-      const stopWaking = onWake(changed);
+      const stopWaking = onWake(clubsChanged);
 
       function follow(channelIds: string[]) {
         for (const [id, stop] of followed) {
@@ -179,7 +229,8 @@ export function createLive(
         stop() {
           follow([]);
           stopWaking();
-          own.off(changed);
+          own.off(clubsChanged);
+          own.unsubscribe("clubs", clubsChanged);
           own.unsubscribe("read", onRead);
           own.detach().catch(ignore);
           release();

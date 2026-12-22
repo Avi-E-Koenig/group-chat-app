@@ -67,7 +67,7 @@ describeChatSource("guest", async () => {
   listeners.clear();
   const play = players.at(-1)!;
   return {
-    source: createChatSource(backend),
+    source: createChatSource(backend, data()),
     channelId: "open",
     forbiddenId: "hidden",
     async otherPosts(body, { silently = false } = {}) {
@@ -97,7 +97,7 @@ describe("the guest script", () => {
   afterEach(() => void vi.useRealTimers());
 
   async function open(tab = fakeTab()) {
-    const channel = createChatSource(createGuestBackend(data(script), tab.visibility)).channel("open");
+    const channel = createChatSource(createGuestBackend(data(script), tab.visibility), data()).channel("open");
     const stop = channel.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(0);
     return { channel, stop, tab };

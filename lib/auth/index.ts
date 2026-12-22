@@ -34,7 +34,8 @@ export async function getSessionOf(viewerId: unknown) {
   return session && session.userId === viewerId ? session : null;
 }
 
-/** For pages: sends signed-out visitors to sign in. */
-export async function requireUserId(): Promise<string> {
-  return (await getSession())?.userId ?? redirect("/sign-in");
+/** For pages: sends signed-out visitors to sign in, and then on to `next`. */
+export async function requireUserId(next?: string): Promise<string> {
+  const query = next ? `?${new URLSearchParams({ next })}` : "";
+  return (await getSession())?.userId ?? redirect(`/sign-in${query}`);
 }

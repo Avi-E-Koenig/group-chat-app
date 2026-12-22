@@ -6,6 +6,8 @@ const channel = (id: string) => ({ id, isPrivate: false, name: id, topic: "", me
 const club = (id: string, channels: Club["channels"]): Club => ({
   id,
   name: id,
+  description: "",
+  role: "member",
   crest: "run",
   colorPair: "towpath",
   memberIds: [],

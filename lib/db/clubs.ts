@@ -1,17 +1,24 @@
-import { asc, ne, sql } from "drizzle-orm";
-import type { Club, Person } from "../domain/chat.ts";
+import { asc, ne, type SQL, sql } from "drizzle-orm";
+import type { Home, Role } from "../domain/chat.ts";
+import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
 import type { Tx } from "./client.ts";
 import { clubMembers, clubs, conversationMembers, conversations, profiles } from "./schema.ts";
 
 /** Every club the user is in, each with the channels they have joined and the public ones they haven't. */
-export async function readClubs(tx: Tx): Promise<{ clubs: Club[]; people: Person[] }> {
+export async function readClubs(tx: Tx): Promise<Home> {
   // RLS leaves only clubs the user is in.
   const rows = await tx
     .select({
       id: clubs.id,
       name: clubs.name,
+      description: clubs.description,
       crest: clubs.crest,
       colorPair: clubs.colorPair,
+      inviteCode: clubs.inviteCode,
+      role: sql<Role>`(
+        select ${clubMembers.role} from ${clubMembers}
+        where ${clubMembers.clubId} = ${clubs.id} and ${clubMembers.profileId} = access.me()
+      )`,
       memberIds: sql<string[]>`array(
         select ${clubMembers.profileId} from ${clubMembers}
         where ${clubMembers.clubId} = ${clubs.id}
@@ -63,4 +70,41 @@ export async function readClubs(tx: Tx): Promise<{ clubs: Club[]; people: Person
     }),
     people,
   };
+}
+
+export const createClub = (tx: Tx, { name, description, crest, colorPair }: ClubDetails): Promise<Entry | null> =>
+  enter(tx, sql`access.create_club(${name}, ${description}, ${crest}, ${colorPair})`);
+
+/** Null for a code that doesn't work. Joining a club again changes nothing. */
+export const joinClub = (tx: Tx, code: string): Promise<Entry | null> => enter(tx, sql`access.join_club(${code})`);
+
+async function enter(tx: Tx, call: SQL): Promise<Entry | null> {
+  const [row] = await run<{ club: string | null; refusal: Refusal | null }>(tx, sql`select * from ${call}`);
+  if (!row) return null;
+  return row.refusal ? { refusal: row.refusal } : { clubId: row.club! };
+}
+
+/** `clubId` only if they are in it already. */
+export type Invite = Pick<ClubDetails, "name" | "crest" | "colorPair"> & { members: number; clubId: string | null };
+
+export async function readInvite(tx: Tx, code: string): Promise<Invite | null> {
+  const rows = await run<Invite>(
+    tx,
+    sql`
+    select name, crest, color_pair as "colorPair", members, joined_club as "clubId" from access.preview_invite(${code})`,
+  );
+  return rows[0] ?? null;
+}
+
+/** Both are false for anyone who may not, and for a club that doesn't exist. */
+export const editClub = (tx: Tx, clubId: string, { name, description, crest, colorPair }: ClubDetails) =>
+  allowed(tx, sql`access.edit_club(${clubId}, ${name}, ${description}, ${crest}, ${colorPair})`);
+export const resetInvite = (tx: Tx, clubId: string) => allowed(tx, sql`access.reset_invite(${clubId})`);
+
+/** Drizzle can't know what comes back. */
+const run = async <T>(tx: Tx, query: SQL) => ((await tx.execute(query)) as { rows: T[] }).rows;
+
+async function allowed(tx: Tx, call: SQL): Promise<boolean> {
+  const rows = await run<{ done: boolean }>(tx, sql`select ${call} as done`);
+  return rows[0]!.done;
 }

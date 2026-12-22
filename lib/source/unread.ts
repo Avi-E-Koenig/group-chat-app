@@ -16,8 +16,14 @@ export type UnreadStore = {
 const NONE: ReadonlyMap<string, Counts> = new Map();
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
-/** `onRead` hears how far they have read in a channel, here or on another device. */
-export function createUnread(backend: Watched, onRead: (channelId: string, seq: number) => void) {
+type Listeners = {
+  /** How far they have read in a channel, here or on another device. */
+  onRead: (channelId: string, seq: number) => void;
+  /** Their clubs or channels may have changed. */
+  onClubs: () => void;
+};
+
+export function createUnread(backend: Watched, { onRead, onClubs }: Listeners) {
   let rows: Unread[] = [];
   let counts = NONE;
   /** How far they have read as far as this device knows, which can be ahead of the server. */
@@ -138,6 +144,7 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
             if (!row || isStale(row) || event.seq > row.latestSeq) void load();
             return;
           }
+          if (event.type === "clubs") onClubs();
           for (const channelId of read.keys()) void save(channelId);
           void load();
         });
@@ -159,6 +166,8 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
   return {
     store,
     readUpTo,
+    /** There may be channels it doesn't know of yet. */
+    look: () => void load(),
     /** They were turned away from this channel, so its count goes at once. */
     drop(channelId: string) {
       refused.add(channelId);

@@ -276,6 +276,78 @@ test("is accessible, and never scrolls sideways", async () => {
 const ask = (request: APIRequestContext, path: string, viewer = "") =>
   request.get(path, { headers: { "x-viewer": viewer } });
 
+test("starts a club, and lets someone in with its link", async () => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "leaves a club behind");
+  const name = unique("Night Owls");
+  // Billie's phone has the start of the app open in a second tab, which should notice by itself.
+  const elsewhere = await billie.context().newPage();
+  await elsewhere.setViewportSize({ width: 1280, height: 800 });
+  await elsewhere.goto("/app");
+  const clubs = (page: Page) => page.getByRole("navigation", { name: "Clubs", exact: true });
+
+  await clubs(avery).getByRole("link", { name: "Start or join a club" }).press("Enter");
+  await expect(avery.getByRole("heading", { level: 1, name: "Start a club" })).toBeVisible();
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await avery.getByRole("textbox", { name: "Name" }).fill(name);
+  await avery.getByRole("radio", { name: "Music" }).press("Space");
+  await avery.getByRole("radio", { name: "Green and yellow" }).press("ArrowLeft");
+  await expect(avery.getByRole("radio", { name: "Brown and sky blue" })).toBeChecked();
+  await avery.getByRole("button", { name: "Start the club" }).press("Enter");
+  await expect(avery.getByRole("heading", { level: 1, name: "general" })).toBeVisible();
+  await expect(clubs(avery).getByRole("link", { name })).toBeFocused();
+
+  await avery.getByRole("button", { name: "Invite" }).click();
+  const dialog = avery.getByRole("dialog");
+  const link = await dialog.getByRole("textbox", { name: "Invite link" }).inputValue();
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+
+  await billie.goto(new URL(link).pathname);
+  await expect(billie.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(billie.getByText("1 member", { exact: true })).toBeVisible();
+  expect((await new AxeBuilder({ page: billie }).analyze()).violations).toEqual([]);
+  await billie.getByRole("button", { name: "Join the club" }).click();
+  await expect(billie.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(billie.getByRole("button", { name: "Edit club" })).toHaveCount(0);
+  await expect(clubs(elsewhere).getByRole("link", { name })).toBeVisible();
+
+  // The new member can talk at once, and the owner's open page learns who that is.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await billie.getByRole("link", { name: "general" }).click();
+  const text = unique("hello owls");
+  await billie.getByRole("textbox", { name: "Message #general" }).fill(text);
+  await billie.getByRole("button", { name: "Send" }).click();
+  await expect(message(avery, text)).toContainText("Billie Demo");
+  await clubs(elsewhere).getByRole("link", { name }).click();
+  await expect(message(elsewhere, text)).toBeVisible();
+  await elsewhere.close();
+
+  // Resetting the link ends the old one.
+  await avery.getByRole("button", { name: "Invite" }).click();
+  await dialog.getByRole("button", { name: "Reset link" }).click();
+  await expect(dialog.getByRole("status")).toContainText("The old one no longer works");
+  expect(await dialog.getByRole("textbox", { name: "Invite link" }).inputValue()).not.toBe(link);
+  await avery.keyboard.press("Escape");
+  await expect(avery.getByRole("button", { name: "Invite" })).toBeFocused();
+
+  await avery.getByRole("button", { name: "Edit club" }).click();
+  await dialog.getByRole("textbox", { name: "Name" }).fill(`${name}!`);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(avery.getByRole("heading", { level: 2, name: `${name}!` })).toBeVisible();
+
+  const late = await billie.context().newPage();
+  await late.goto(new URL(link).pathname);
+  await expect(late.getByRole("heading", { level: 1, name: "This invite doesn’t work" })).toBeVisible();
+  await late.close();
+
+  for (const page of [avery, billie]) {
+    if (page === billie) await page.getByRole("button", { name: "Back to channels" }).click();
+    await clubs(page).getByRole("link", { name: "Lockside Runners" }).click();
+    await page.getByRole("link", { name: "thursday-run" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  }
+});
+
 test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
   const id = await avery.evaluate(() =>
     document.querySelector("nav[aria-label$=channels] a")!.getAttribute("href")!.split("/").pop(),
@@ -317,6 +389,19 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
     expect(await write("DELETE", `/api/messages/${target}`, {})).toBe(404);
     expect(await write("DELETE", `/api/messages/${target}`, {}, "someone-else")).toBe(401);
   }
+  // A club he isn't in, or none at all.
+  const club = new URL(
+    (await avery.getByRole("link", { name: "thursday-run" }).getAttribute("href"))!,
+    baseURL,
+  ).pathname.split("/")[2];
+  const details = { name: "Dan's now", description: "", crest: "run", colorPair: "slate" };
+  for (const target of [club, crypto.randomUUID()]) {
+    expect(await write("PATCH", `/api/clubs/${target}`, details)).toBe(404);
+    expect(await write("POST", `/api/clubs/${target}/invite`, {})).toBe(404);
+  }
+  expect(await write("POST", "/api/clubs/join", { code: "0".repeat(32) })).toBe(404);
+  expect(await write("POST", "/api/clubs", { ...details, crest: "skull" })).toBe(400);
+  expect(await (await ask(dan, "/api/clubs", danId)).json()).toMatchObject({ clubs: [] });
   const token = await (await ask(dan, "/api/ably/token", danId)).json();
   expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
   // A page opened by someone else, whose browser Dan has since signed in with.
@@ -333,4 +418,15 @@ test("cuts the page off when the session ends", async () => {
   await expect(other).toHaveURL("/sign-in");
   await expect(billie).toHaveURL("/sign-in", { timeout: 15_000 });
   await expect(avery.getByTestId("online")).not.toContainText("Billie", { timeout: 20_000 });
+
+  // An invite opened now still leads there, after signing in.
+  await avery.getByRole("button", { name: "Invite" }).click();
+  const link = await avery.getByRole("textbox", { name: "Invite link" }).inputValue();
+  // An address of its own, because the whole run together is near the sign-in limit.
+  await billie.setExtraHTTPHeaders({ "x-forwarded-for": "10.9.9.8" });
+  await billie.goto(new URL(link).pathname);
+  await billie.getByLabel("Email").fill("billie@usuals.example");
+  await billie.getByLabel("Password").fill(password!);
+  await billie.keyboard.press("Enter");
+  await expect(billie.getByText("You’re already in this club.")).toBeVisible();
 });
