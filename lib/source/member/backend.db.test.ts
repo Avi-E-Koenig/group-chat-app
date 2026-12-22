@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { readClub } from "../../db/clubs.ts";
+import { readClubs } from "../../db/clubs.ts";
 import {
   deleteMessage,
   editMessage,
@@ -102,13 +102,30 @@ describeChatSource("member", async () => {
 });
 
 it("loads the club with only the channels the member has joined", async () => {
-  const home = await runAs(db.app, "cat", readClub);
-  expect(home?.club).toMatchObject({ id: "run", channels: [{ id: "open", isPrivate: false, name: "open" }] });
-  expect(home?.club.channels[0]).toMatchObject({ memberIds: ["ann", "ben", "cat"] });
+  const { clubs, people } = await runAs(db.app, "cat", readClubs);
+  expect(clubs).toHaveLength(1);
+  const club = clubs[0]!;
+  expect(club).toMatchObject({ id: "run", channels: [{ id: "open", isPrivate: false, name: "open" }] });
+  expect(club.channels[0]).toMatchObject({ memberIds: ["ann", "ben", "cat"] });
   // A public channel can be mentioned without being in it. The private one isn't there at all.
-  expect(home?.club.unjoined.map(({ id }) => id)).toEqual(["unjoined"]);
-  expect(home?.club.memberIds.toSorted()).toEqual(["ann", "ben", "cat"]);
-  expect(home?.people.map(({ id }) => id).toSorted()).toEqual(["ann", "ben", "cat"]);
+  expect(club.unjoined.map(({ id }) => id)).toEqual(["unjoined"]);
+  expect(club.memberIds.toSorted()).toEqual(["ann", "ben", "cat"]);
+  expect(people.map(({ id }) => id).toSorted()).toEqual(["ann", "ben", "cat"]);
+});
+
+it("keeps the clubs of someone in two of them apart", async () => {
+  await db.owner.query(`
+    INSERT INTO clubs (id, name, crest, color_pair, created_at) VALUES ('book', 'Book', 'book', 'petrol', now() + interval '1 hour');
+    INSERT INTO club_members (club_id, profile_id) VALUES ('book', 'cat'), ('book', 'ann');
+    INSERT INTO conversations (id, club_id, kind, name) VALUES ('friday', 'book', 'public', 'friday'), ('board', 'book', 'private', 'board');
+    INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('friday', 'cat'), ('board', 'ann')`);
+  const { clubs } = await runAs(db.app, "cat", readClubs);
+  expect(clubs.map(({ id, channels }) => [id, channels.map((channel) => channel.id)])).toEqual([
+    ["run", ["open"]],
+    ["book", ["friday"]],
+  ]);
+  expect(clubs[1]!.memberIds.toSorted()).toEqual(["ann", "cat"]);
+  expect(JSON.stringify(clubs)).not.toContain("board");
 });
 
 it("seeds the sample club once, and lets new people in on a second run", async () => {
@@ -121,10 +138,11 @@ it("seeds the sample club once, and lets new people in on a second run", async (
   } finally {
     client.release();
   }
-  const home = await runAs(db.app, "b", readClub);
-  expect(home?.club.channels.map(({ name }) => name)).toEqual(["thursday-run", "race-day"]);
-  expect(home?.club.memberIds).toHaveLength(14);
-  const page = await runAs(db.app, "b", (tx) => readPage(tx, home!.club.channels[0]!.id, null), SNAPSHOT);
+  const { clubs } = await runAs(db.app, "b", readClubs);
+  const club = clubs[0]!;
+  expect(club.channels.map(({ name }) => name)).toEqual(["thursday-run", "race-day"]);
+  expect(club.memberIds).toHaveLength(14);
+  const page = await runAs(db.app, "b", (tx) => readPage(tx, club.channels[0]!.id, null), SNAPSHOT);
   expect(page.rows.length).toBe(page.latestSeq);
   expect(page.rows.length).toBeGreaterThan(20);
   expect(Date.parse(page.rows.at(-1)!.createdAt)).toBeLessThanOrEqual(Date.now());

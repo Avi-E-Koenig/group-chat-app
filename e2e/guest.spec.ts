@@ -35,6 +35,27 @@ test("sends with Enter, adds a line with Shift+Enter, and saves nothing", async 
   expect(calls.filter((url) => new URL(url).origin === new URL(page.url()).origin)).toEqual([]);
 });
 
+test("shows all four clubs, each at its own address", async ({ page }) => {
+  await page.goto("/guest");
+  const isPhone = page.viewportSize()!.width < 760;
+  if (isPhone) await page.getByRole("button", { name: "Back to channels" }).click();
+  const clubs = page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link");
+  await expect(clubs).toHaveCount(4);
+  const colors = new Set<string>();
+  for (const name of ["The Couch Co-op", "The Late Returns", "Back Row"]) {
+    await clubs.filter({ hasText: name }).click();
+    const channels = page.getByRole("navigation", { name: `${name} channels` });
+    await expect(channels).toBeVisible();
+    colors.add(await channels.evaluate((nav) => getComputedStyle(nav).backgroundColor));
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  }
+  expect(colors.size).toBe(3);
+  await page.getByRole("link", { name: "friday-film" }).click();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "friday-film" })).toBeVisible();
+});
+
 test("edits and deletes your own message, with its mentions kept", async ({ page }) => {
   await page.goto("/guest");
   await expect(page.getByText("(edited)").first()).toBeAttached();

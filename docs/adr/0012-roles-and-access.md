@@ -24,4 +24,4 @@ Archiving channels, ownership transfer, and admins managing private channels the
 
 - Roles and removal ship in stage 3a. Meet-up moderation ships with meet-ups, in stage 4.
 - The sample data's admins now count as admins.
-- **Open for the stage 3a spec:** whether admins may also delete channels, and remove people from channels, they're in. The full #15 allows both.
+- **Settled in the stage 3a spec (2026-12-22):** admins may also delete channels, and remove people from channels, they're in. The main channel can't be deleted.

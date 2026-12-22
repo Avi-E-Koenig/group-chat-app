@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { GuestApp } from "./guest-app";
+import { GuestApp } from "../guest-app";
 
 export const metadata: Metadata = {
   title: "Look around · Usuals",
-  description: "Drop in on a run club’s chat. No account needed, and nothing you do is saved.",
+  description: "Drop in on four clubs’ chats. No account needed, and nothing you do is saved.",
 };
 
 export default function GuestPage() {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ClubView } from "@/app/chat/club-view";
+import { ClubsView } from "@/app/chat/clubs-view";
 import type { Club, Person } from "@/lib/domain/chat";
 import { createChatSource } from "@/lib/source/chat-source";
 import { createMemberBackend } from "@/lib/source/member/backend";
@@ -10,12 +10,13 @@ import { SignOut } from "./sign-out";
 /** A full page load, so nothing from this account stays in memory. The server decides where they belong now. */
 const leave = () => window.location.replace("/app");
 
-export function MemberApp({ viewer, club, people }: { viewer: Person; club: Club; people: Person[] }) {
+export function MemberApp({ viewer, clubs, people }: { viewer: Person; clubs: Club[]; people: Person[] }) {
   const [source] = useState(() => createChatSource(createMemberBackend({ viewerId: viewer.id, onSignedOut: leave })));
   return (
-    <ClubView
+    <ClubsView
       source={source}
-      club={club}
+      clubs={clubs}
+      base="/app"
       people={people}
       account={
         <div className="flex items-center justify-between gap-3 text-on-club">
