@@ -13,7 +13,7 @@ import { CountBadge, countText } from "./count-badge";
 import { Crest } from "./crest";
 import { NewChannel } from "./new-channel";
 import { OtherChannels } from "./other-channels";
-import { findPlace, linkTo, NEW, type Place, type Start, useSegments } from "./place";
+import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useUnread } from "./use-unread";
@@ -28,15 +28,18 @@ type Props = {
   join: ReactNode;
   /** Shown at the foot of the channel list. */
   account?: ReactNode;
+  /** What opens at `/settings`. Guests have none. */
+  settings?: ReactNode;
 };
 
 /** For members and guests alike. Which club and channel are open lives in the address, so Back works. */
-export function ClubsView({ source, base, start, join, account }: Props) {
+export function ClubsView({ source, base, start, join, account, settings }: Props) {
   const { clubs, people } = useHome(source);
   const segments = useSegments(base);
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
-  const place = isStart ? null : findPlace(clubs, segments, start);
+  const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
+  const place = isStart || isSettings ? null : findPlace(clubs, segments, start);
   const unread = useUnread(source);
   const frame = useRef<HTMLDivElement>(null);
   /** Set when whatever had the focus is about to go, so that the club can take it. */
@@ -68,7 +71,9 @@ export function ClubsView({ source, base, start, join, account }: Props) {
         unread={unread}
         className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
       />
-      {place ? (
+      {isSettings ? (
+        settings
+      ) : place ? (
         <ClubView {...{ source, place, people, base, account, unread }} onLeave={leave} />
       ) : (
         <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
@@ -77,7 +82,9 @@ export function ClubsView({ source, base, start, join, account }: Props) {
           ) : (
             <NothingHere base={base} />
           )}
-          {account && <div className="w-full max-w-105 rounded-md bg-club p-3">{account}</div>}
+          {account && (
+            <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
+          )}
         </main>
       )}
     </div>

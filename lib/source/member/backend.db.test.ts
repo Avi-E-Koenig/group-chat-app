@@ -13,6 +13,7 @@ import {
   sendMessage,
   SNAPSHOT,
 } from "../../db/messages.ts";
+import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
@@ -84,6 +85,7 @@ describeChatSource("member", async () => {
           deleteChannel: (id) => change((tx) => deleteChannel(tx, id)),
           addToChannel: (id, personId) => change((tx) => addToChannel(tx, id, personId)),
           removeFromChannel: (id, personId) => change((tx) => removeFromChannel(tx, id, personId)),
+          editProfile: (details) => change((tx) => editProfile(tx, details)),
         },
         fetchMessages: (id, after) =>
           runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {

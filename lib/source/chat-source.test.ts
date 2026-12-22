@@ -38,6 +38,7 @@ function open(
       deleteChannel: vi.fn(),
       addToChannel: vi.fn(),
       removeFromChannel: vi.fn(),
+      editProfile: vi.fn(),
     },
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
