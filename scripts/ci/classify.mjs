@@ -6,6 +6,12 @@ import { pathToFileURL } from "node:url";
 const DOCS = [/^docs\//, /\.md$/];
 // Code that never reaches the running app: static checks cover it.
 const NOT_IN_APP = [/^spike\//, /\.test\.(ts|tsx|mjs)$/];
+// What the database tests cover, and what they run on.
+const DB = [
+  /^lib\/(db|auth|realtime)\//,
+  /^(drizzle|scripts\/(ci|db)|\.github)\//,
+  /^(package\.json|pnpm-lock\.yaml|vitest\.config\.mts|compose\.yaml|\.nvmrc)$/,
+];
 
 const matches = (patterns, file) => patterns.some((pattern) => pattern.test(file));
 
@@ -14,6 +20,7 @@ export function classify(files) {
   const code = files.filter((file) => !matches(DOCS, file));
   return {
     static: code.length > 0,
+    db: code.some((file) => matches(DB, file)),
     e2e: code.some((file) => !matches(NOT_IN_APP, file)),
   };
 }

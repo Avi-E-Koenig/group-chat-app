@@ -11,3 +11,4 @@ guidance/
 # Not ours to format
 pnpm-lock.yaml
 spike/
+drizzle/meta/

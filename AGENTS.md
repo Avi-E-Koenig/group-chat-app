@@ -47,6 +47,10 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
   - `pnpm lint`, `pnpm typecheck`, `pnpm format:check` (`pnpm format` fixes)
   - `pnpm test`: unit tests (Vitest)
   - `pnpm build && pnpm e2e`: browser tests against the production build (Playwright; set `E2E_PORT` if 3210 is taken, or `E2E_BASE_URL` to test a deployed site)
+  - `pnpm db:up && pnpm test:db`: database tests against a throwaway Postgres 18 in Docker
+  - `pnpm exec drizzle-kit generate --name <what>` after changing `lib/db/schema.ts`; policies and grants go in a `--custom` migration
+  - `pnpm db:migrate`: applies migrations as the owner (see `scripts/db/migrate.ts` for the variables)
+  - `pnpm db:check`: checks isolation through the pooler at `APP_DATABASE_URL`
   - `pnpm check:session`: rejects session-level Postgres settings (ADR 0008)
 - **Styles:** `app/globals.css` imports `starter/tailwind.css` and points its font tokens at `next/font`. The starter files stay as provided.
 - **CI:** a new job needs an answer in `scripts/ci/classify.mjs` and a place in `all-checks`' `needs`, or the gate fails.
