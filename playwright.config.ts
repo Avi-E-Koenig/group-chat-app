@@ -5,7 +5,7 @@ const port = Number(process.env.E2E_PORT ?? 3210);
 const deployed = process.env.E2E_BASE_URL;
 const baseURL = deployed ?? `http://127.0.0.1:${port}`;
 
-/** Without E2E_BASE_URL this runs against a production build: `pnpm build` first. */
+/** Without E2E_BASE_URL this runs against a production build: `pnpm build` and `pnpm db:up` first. */
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -17,5 +17,12 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "phone", use: { ...devices["Desktop Chrome"], viewport: { width: 375, height: 740 }, hasTouch: true } },
   ],
-  webServer: deployed ? undefined : { command: `pnpm start --port ${port}`, url: baseURL, reuseExistingServer: false },
+  webServer: deployed
+    ? undefined
+    : {
+        command: `node scripts/e2e/server.ts ${port}`,
+        gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 },
+        url: baseURL,
+        reuseExistingServer: false,
+      },
 });
