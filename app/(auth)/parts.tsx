@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "@/app/ui/button";
+import { inviteFrom, withInvite } from "@/lib/auth/rules";
 
 /** What the address asks for, or null until the browser can say. */
 export function useSearch(): URLSearchParams | null {
@@ -12,6 +13,19 @@ export function useSearch(): URLSearchParams | null {
     () => null,
   );
   return search === null ? null : new URLSearchParams(search);
+}
+
+/** The invite that brought them here, as it is now. For when a form is sent, which can be before the page is ready. */
+export const inviteNow = () => inviteFrom(new URLSearchParams(window.location.search).get("next"));
+
+/**
+ * A link that takes the invite along. The page comes without knowing it, so until the browser can say, this is only
+ * text: pressed that early, a link would lose the invite.
+ */
+export function InviteLink({ path, children }: { path: string; children: ReactNode }) {
+  const search = useSearch();
+  if (!search) return <span className="underline underline-offset-4">{children}</span>;
+  return <TextLink href={withInvite(path, inviteFrom(search.get("next")))}>{children}</TextLink>;
 }
 
 /** The secret of an emailed link. It sits behind the "#", so it changes without a new page. */

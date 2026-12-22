@@ -2,9 +2,9 @@
 
 import { useActionState } from "react";
 import { Field } from "@/app/ui/field";
-import { inviteFrom, MIN_PASSWORD, withInvite } from "@/lib/auth/rules";
+import { inviteFrom, MIN_PASSWORD } from "@/lib/auth/rules";
 import { ask } from "../ask";
-import { Failure, NextStep, Submit, TextLink, useLinkToken, useSearch } from "../parts";
+import { Failure, InviteLink, NextStep, Submit, useLinkToken, useSearch } from "../parts";
 
 /** Where the emailed link leads. Opening it changes nothing, because mail scanners open links by themselves. */
 export function ChoosePasswordForm() {
@@ -29,7 +29,7 @@ function Form({ token }: { token: string | null }) {
           {invite ? "Sign in with it, and your invite is next." : "You can sign in with it now."}
         </p>
         <p className="text-base">
-          <TextLink href={withInvite("/sign-in", invite)}>Sign in</TextLink>
+          <InviteLink path="/sign-in">Sign in</InviteLink>
         </p>
       </>
     );
@@ -56,8 +56,8 @@ function Form({ token }: { token: string | null }) {
         </form>
       )}
       <p className="text-sm text-ink-2">
-        Need another link? <TextLink href={withInvite("/sign-up", invite)}>Sign up again</TextLink> if you’re new, or{" "}
-        <TextLink href={withInvite("/forgot-password", invite)}>choose a new password</TextLink> if you have an account.
+        Need another link? <InviteLink path="/sign-up">Sign up again</InviteLink> if you’re new, or{" "}
+        <InviteLink path="/forgot-password">choose a new password</InviteLink> if you have an account.
       </p>
     </>
   );

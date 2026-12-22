@@ -87,7 +87,7 @@ export function pickSuggestion(draft: Draft, search: Search, { name, token }: Su
 
 /** Few enough to fit above a phone's keyboard without scrolling. Another letter narrows them down. */
 const MAX_SUGGESTIONS = 5;
-const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replaceAll("’", "'").toLowerCase();
+export const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").replaceAll("’", "'").toLowerCase();
 
 /**
  * People come only from the channel's own members, so a private channel's suggestions stay among them. Channels are

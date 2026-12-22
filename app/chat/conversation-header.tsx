@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { CountBadge, countText, type Tally } from "./count-badge";
 
@@ -8,18 +8,37 @@ type Props = {
   /** In the club's other channels and direct messages. */
   unreadElsewhere: Tally;
   onBack: () => void;
+  /** Between a phone and a desktop, the channel list opens over the conversation. */
+  onList: () => void;
+  isListOpen: boolean;
   children?: ReactNode;
 };
 
-export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, children }: Props) => (
+export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onList, isListOpen, children }: Props) => (
   <header className="flex min-h-14 items-center gap-2 bg-club px-2 text-on-club [--focus-color:var(--accent)] tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink tablet:[--focus-color:var(--club-ink)] desktop:px-8">
     <button
       type="button"
+      data-back
       onClick={onBack}
       className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
     >
       <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
       <span className="sr-only">Back to channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}</span>
+      {unreadElsewhere.count > 0 && (
+        <span aria-hidden>
+          <CountBadge {...unreadElsewhere} />
+        </span>
+      )}
+    </button>
+    <button
+      type="button"
+      data-list-button
+      aria-expanded={isListOpen}
+      onClick={onList}
+      className="focus-ring hidden h-9 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md bg-club px-2.5 text-on-club hover:bg-club-active tablet:flex desktop:hidden"
+    >
+      <PanelLeft aria-hidden size={18} strokeWidth={1.75} />
+      <span className="sr-only">Channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}</span>
       {unreadElsewhere.count > 0 && (
         <span aria-hidden>
           <CountBadge {...unreadElsewhere} />

@@ -91,6 +91,19 @@ test("signs up from an invite and lands on it", async ({ page, playwright, baseU
   await other.context().close();
 });
 
+test("an invite isn't lost by a press before the page is ready", async ({ page }) => {
+  const invite = `/join/${"0".repeat(32)}`;
+  // The page as it arrives, without its scripts.
+  await page.route("**/_next/static/**/*.js", (route) => route.abort());
+  await page.goto(`/sign-in?next=${encodeURIComponent(invite)}`);
+  await expect(page.getByText("Create an account")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
+  await page.unroute("**/_next/static/**/*.js");
+  await page.reload();
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page).toHaveURL(`/sign-up?${new URLSearchParams({ next: invite })}`);
+});
+
 test("a new password signs out every device, and cuts off its open tab", async ({ page, context }) => {
   test.skip(!process.env.ABLY_API_KEY, "needs Ably");
   test.skip(page.viewportSize()!.width < 760, "runs once, because it has one account to connect with");
