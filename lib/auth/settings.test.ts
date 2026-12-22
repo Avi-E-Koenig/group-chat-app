@@ -6,13 +6,15 @@ const complete = {
   BETTER_AUTH_SECRET: "s".repeat(32),
   BETTER_AUTH_URL: "https://usuals.example",
 };
+const sender = { SMTP_HOST: "smtp.example", SMTP_USER: "u", SMTP_PASSWORD: "p", EMAIL_FROM: "a@b.example" };
 const vercel = { VERCEL_URL: "usuals-abc.vercel.app", VERCEL_BRANCH_URL: "usuals-git-x.vercel.app" };
 
 describe("readAuthSettings", () => {
-  it("reads complete settings, with sign-up closed unless it is opened", () => {
+  it("reads complete settings, with sign-up closed unless it is opened and email can be sent", () => {
     expect(readAuthSettings(complete)).toMatchObject({ baseURL: "https://usuals.example", signUpOpen: false });
-    expect(readAuthSettings({ ...complete, SIGN_UP_OPEN: "" }).signUpOpen).toBe(false);
-    expect(readAuthSettings({ ...complete, SIGN_UP_OPEN: "true" }).signUpOpen).toBe(true);
+    expect(readAuthSettings({ ...complete, ...sender, SIGN_UP_OPEN: "" }).signUpOpen).toBe(false);
+    expect(readAuthSettings({ ...complete, SIGN_UP_OPEN: "true" })).toMatchObject({ signUpOpen: false, sender: null });
+    expect(readAuthSettings({ ...complete, ...sender, SIGN_UP_OPEN: "true" }).signUpOpen).toBe(true);
   });
 
   it("uses Vercel's address on a preview only", () => {

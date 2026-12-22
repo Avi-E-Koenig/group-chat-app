@@ -40,7 +40,7 @@ describe("readSenderSettings", () => {
 });
 
 describe("createSender", () => {
-  const url = "https://usuals.example/choose-password?token=abc&next=%2Fjoin%2F0";
+  const url = "https://usuals.example/choose-password?next=%2Fjoin%2F0&x=1#token=abc";
 
   it("delivers the text and the HTML, with the link whole in both", async () => {
     const catcher = await catchMail();

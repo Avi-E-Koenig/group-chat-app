@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { AuthForm } from "../auth-form";
+import { SignInForm } from "./sign-in-form";
 
 export const metadata: Metadata = { title: "Sign in · Usuals" };
 
 export default function SignInPage() {
-  return <AuthForm mode="sign-in" />;
+  return <SignInForm />;
 }

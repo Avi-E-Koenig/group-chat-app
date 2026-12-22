@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+import { signUp } from "./mailbox";
 
 // Against a deployed site, set E2E_PASSWORD to the demo accounts' password.
 const password = process.env.E2E_BASE_URL ? process.env.E2E_PASSWORD : process.env.ABLY_API_KEY && "only-for-tests";
@@ -671,10 +672,7 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
     baseURL,
     extraHTTPHeaders: { origin: baseURL!, "x-forwarded-for": "10.9.9.9" },
   });
-  const signedUp = await dan.post("/api/auth/sign-up/email", {
-    data: { name: "Dan", email: `${crypto.randomUUID()}@example.com`, password: "correct horse" },
-  });
-  const danId = (await signedUp.json()).user.id;
+  const { id: danId } = await signUp(dan, "Dan");
   expect((await ask(dan, messages, danId)).status()).toBe(404);
   expect((await ask(dan, `/api/channels/${crypto.randomUUID()}/messages`, danId)).status()).toBe(404);
   expect(await (await ask(dan, "/api/unread", danId)).json()).toEqual([]);

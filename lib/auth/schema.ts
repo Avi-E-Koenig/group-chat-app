@@ -1,6 +1,6 @@
 import { bigint, boolean, index, integer, pgSchema, text, timestamp } from "drizzle-orm/pg-core";
 
-/** Better Auth's own tables. The field names are its; only the `usuals_auth` role may touch them. */
+/** Better Auth's own tables, and the email log. The field names are its; only the `usuals_auth` role may touch them. */
 export const auth = pgSchema("auth");
 
 const moment = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
@@ -77,3 +77,16 @@ export const rateLimit = auth.table("rate_limit", {
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });
+
+/** Ours, not Better Auth's: the emails of the last day, for the limits. */
+export const emailLog = auth.table(
+  "email_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    /** In lower case. */
+    address: text("address").notNull(),
+    kind: text("kind").notNull(),
+    sentAt: moment("sent_at").notNull().defaultNow(),
+  },
+  (table) => [index().on(table.sentAt)],
+);

@@ -1,9 +1,12 @@
 import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { cache } from "react";
 import { connect } from "../db/client.ts";
+import { cleanUp } from "./clean-up.ts";
 import { type Auth, createAuth } from "./create.ts";
+import { createSender } from "./sender.ts";
 import { readAuthSettings } from "./settings.ts";
 
 let auth: Auth | undefined;
@@ -11,10 +14,21 @@ let auth: Auth | undefined;
 /** Built on first use, so `next build` needs no secrets. */
 export function getAuth(): Auth {
   if (!auth) {
-    const { databaseUrl, ...settings } = readAuthSettings(process.env);
-    auth = createAuth(connect(databaseUrl).db, settings);
+    const { databaseUrl, sender, ...settings } = readAuthSettings(process.env);
+    auth = createAuth(connect(databaseUrl).db, { ...settings, send: sender && createSender(sender), later: after });
   }
   return auth;
+}
+
+/** For the scheduled job. Doesn't throw: the next run does the same. */
+export async function forgetExpired(): Promise<boolean> {
+  try {
+    await cleanUp(connect(readAuthSettings(process.env).databaseUrl).db);
+    return true;
+  } catch (error) {
+    console.error("Expired sign-in data not deleted", error);
+    return false;
+  }
 }
 
 /** The session, or null when signed out. Asks the database every time, so a session that ended is over at once. */

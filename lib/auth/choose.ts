@@ -1,0 +1,62 @@
+import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { generateId } from "better-auth";
+import type { Database } from "../db/client.ts";
+import { account, session, user, verification } from "./schema.ts";
+
+/**
+ * Whose password a link sets. The address comes first and is closed by a quote and a comma, so all of one person's
+ * links can be found by how they start. The name is there when the link creates the account.
+ */
+const startOf = (address: string) => `[${JSON.stringify(address)},`;
+export const writeLink = (address: string, name: string | null) => `${startOf(address)}${JSON.stringify(name)}]`;
+const readLink = (value: string) => JSON.parse(value) as [address: string, name: string | null];
+
+type Chosen = "done" | "bad-link" | "sign-up-closed";
+
+/**
+ * Uses up a link and sets the password, with everything that belongs to it: all of it or nothing. The account is
+ * made if the link is for signing up, the address counts as confirmed, and all sessions and other links end.
+ */
+export function choosePassword(
+  db: Database,
+  link: { id: string; value: string },
+  { hash, signUpOpen }: { hash: string; signUpOpen: boolean },
+): Promise<Chosen> {
+  const [address, name] = readLink(link.value);
+  return db.transaction(async (tx) => {
+    // One at a time per address, before anything else is locked: two links of one person could wait for each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`choose-password:${address}`}, 0))`);
+    const used = and(eq(verification.id, link.id), gt(verification.expiresAt, sql`now()`));
+    if ((await tx.delete(verification).where(used).returning({ id: verification.id })).length === 0) return "bad-link";
+
+    // A sign-in needs this row for its new session. So it either comes first, and its session goes with the others,
+    // or it waits until this is done, and then finds that its password no longer works (`create.ts`).
+    const [existing] = await tx.select({ id: user.id }).from(user).where(eq(user.email, address)).for("update");
+    // A sign-up link never changes an account that has been made since.
+    if (existing ? name !== null : name === null) return "bad-link";
+    if (!existing && !signUpOpen) return "sign-up-closed";
+
+    const userId = existing?.id ?? generateId();
+    const now = new Date();
+    if (existing) {
+      await tx.delete(session).where(eq(session.userId, userId));
+      await tx.update(user).set({ emailVerified: true, updatedAt: now }).where(eq(user.id, userId));
+    } else {
+      await tx.insert(user).values({ id: userId, name: name!, email: address, emailVerified: true });
+    }
+    const credential = and(eq(account.userId, userId), eq(account.providerId, "credential"));
+    const changed = await tx
+      .update(account)
+      .set({ password: hash, updatedAt: now })
+      .where(credential)
+      .returning({ id: account.id });
+    if (changed.length === 0) {
+      const own = { userId, providerId: "credential", accountId: userId, password: hash, updatedAt: now };
+      await tx.insert(account).values({ id: generateId(), ...own });
+    }
+    await tx
+      .delete(verification)
+      .where(and(ne(verification.id, link.id), sql`starts_with(${verification.value}, ${startOf(address)})`));
+    return "done";
+  });
+}

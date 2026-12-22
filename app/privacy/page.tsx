@@ -31,20 +31,21 @@ export default function PrivacyPage() {
               turned back into it.
             </li>
             <li>
-              <strong>What you do here:</strong> your clubs and channels, your messages, and how far you’ve read.
+              <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), and how far
+              you’ve read.
             </li>
             <li>
-              <strong>Where you’re signed in:</strong> the IP address and browser of each session. A session ends after
-              30 days or when you sign out.
+              <strong>Where you’re signed in:</strong> the IP address and browser of each session. A session ends, and
+              that goes with it, after 30 days or when you sign out.
             </li>
             <li>
               <strong>For limits against abuse:</strong> IP addresses that sign up or sign in, and the addresses we
-              emailed. Both are cleared out automatically once they no longer count, usually within a day or so.
+              emailed. Both are deleted after a day.
             </li>
           </ul>
           <p>
-            If you never finish signing up, there is no account. The name and email address you typed stop working after
-            an hour, and the next clean-up removes them.
+            If you never finish signing up, there is no account. The name and email address you typed are deleted within
+            two hours.
           </p>
           <p>Looking around as a guest needs no account, and what you do there never leaves your browser.</p>
         </Section>
@@ -52,7 +53,8 @@ export default function PrivacyPage() {
         <Section title="Who can see it">
           <p>
             Your clubs see your name, your picture and what you write in channels they’re in. A private channel is only
-            for its members. Nobody in your clubs sees your email address or how far you’ve read.
+            for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address
+            or how far you’ve read.
           </p>
           <p>Messages aren’t end-to-end encrypted: whoever runs Usuals could read them in the database.</p>
         </Section>
