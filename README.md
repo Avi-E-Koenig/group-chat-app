@@ -2,7 +2,7 @@
 
 A real-time group chat for clubs of friends, built for the [Frontend Mentor](https://www.frontendmentor.io/challenges/group-chat-app) Guru product challenge.
 
-Status: stage 1 of 7, the walking skeleton. Live at [usuals-ten.vercel.app](https://usuals-ten.vercel.app): look around [as a guest](https://usuals-ten.vercel.app/guest), no account needed.
+Status: stage 1 of 7, the walking skeleton. Live at [usuals.avi-koenig.dev](https://usuals.avi-koenig.dev): look around [as a guest](https://usuals.avi-koenig.dev/guest), no account needed.
 
 ## How this was built
 

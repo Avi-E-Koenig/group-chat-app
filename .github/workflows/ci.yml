@@ -153,7 +153,7 @@ jobs:
     # Its secrets are only given to workflows from main.
     environment:
       name: production
-      url: https://usuals-ten.vercel.app
+      url: https://usuals.avi-koenig.dev
     env:
       VERCEL: pnpm dlx vercel@69.7.0
       VERCEL_ORG_ID: team_jLU51oQrkWIYupaKYnQ9Td58
@@ -199,5 +199,5 @@ jobs:
       - if: steps.newest.outputs.yes
         run: pnpm e2e e2e/smoke.spec.ts e2e/guest.spec.ts --project desktop
         env:
-          E2E_BASE_URL: https://usuals-ten.vercel.app
+          E2E_BASE_URL: https://usuals.avi-koenig.dev
           E2E_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
