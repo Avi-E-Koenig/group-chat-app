@@ -133,6 +133,66 @@ test("a mention gets its own badge, for the person mentioned", async () => {
   for (const page of [avery, billie]) await page.getByRole("link", { name: "thursday-run" }).click();
 });
 
+test("moves between clubs, each with its own colors and unread mark", async () => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "needs the second club of the test database");
+  const club = (page: Page, name: string) =>
+    page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link", { name });
+  const color = () =>
+    avery.getByRole("navigation", { name: / channels$/ }).evaluate((nav) => getComputedStyle(nav).backgroundColor);
+  const before = await color();
+
+  // By keyboard on a wide screen: the club opens with its first channel beside the list.
+  await club(avery, "Second Shift").focus();
+  await avery.keyboard.press("Enter");
+  await expect(avery.getByRole("heading", { level: 1, name: "late-show" })).toBeVisible();
+  await expect(club(avery, "Second Shift")).toHaveAttribute("aria-current", "true");
+  expect(await color()).not.toBe(before);
+
+  // Billie is on a phone and in the other club. The switcher is above the channel list.
+  await expect(club(billie, "Second Shift")).toBeHidden();
+  const text = unique("doors at ten");
+  await avery.getByRole("textbox", { name: "Message #late-show" }).fill(text);
+  await avery.keyboard.press("Enter");
+  await billie.getByRole("button", { name: "Back to channels" }).click();
+  await expect(club(billie, "Second Shift")).toHaveAccessibleName("Second Shift, 1 unread");
+  expect((await new AxeBuilder({ page: billie }).analyze()).violations).toEqual([]);
+  await club(billie, "Second Shift").click();
+  await expect(billie.getByRole("link", { name: "projection-booth" })).toHaveCount(0);
+  await billie.getByRole("link", { name: "late-show" }).click();
+  await expect(message(billie, text)).toBeInViewport();
+
+  // A channel Billie isn't in looks the same as one that doesn't exist.
+  await avery.getByRole("link", { name: "projection-booth" }).click();
+  await expect(avery.getByRole("heading", { level: 1 })).toContainText("projection-booth");
+  const secret = new URL(avery.url()).pathname;
+  const other = await billie.context().newPage();
+  const seen: string[] = [];
+  for (const path of [
+    secret,
+    `${secret.slice(0, secret.lastIndexOf("/"))}/${crypto.randomUUID()}`,
+    `/app/${crypto.randomUUID()}`,
+  ]) {
+    await other.goto(path);
+    await expect(other.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
+    seen.push(await other.getByRole("main").innerText());
+    expect(await other.content()).not.toContain("projection-booth");
+  }
+  expect(new Set(seen).size).toBe(1);
+  await other.close();
+
+  // Back works, and an address opens straight to its channel.
+  await avery.goBack();
+  await expect(avery.getByRole("heading", { level: 1, name: "late-show" })).toBeVisible();
+  await avery.goto(secret);
+  await expect(avery.getByRole("heading", { level: 1 })).toContainText("projection-booth");
+  for (const page of [avery, billie]) {
+    if (page === billie) await page.getByRole("button", { name: "Back to channels" }).click();
+    await club(page, "Lockside Runners").click();
+    await page.getByRole("link", { name: "thursday-run" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  }
+});
+
 test("an edited message changes for everyone, and a deleted one leaves its place", async () => {
   const text = unique("the start is at sevn");
   const field = avery.getByRole("textbox", { name: "Message #thursday-run" });
@@ -217,7 +277,9 @@ const ask = (request: APIRequestContext, path: string, viewer = "") =>
   request.get(path, { headers: { "x-viewer": viewer } });
 
 test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
-  const id = await avery.evaluate(() => document.querySelector("nav a")!.getAttribute("href")!.split("channel=")[1]);
+  const id = await avery.evaluate(() =>
+    document.querySelector("nav[aria-label$=channels] a")!.getAttribute("href")!.split("/").pop(),
+  );
   const messages = `/api/channels/${id}/messages`;
   for (const path of [messages, "/api/unread", "/api/ably/token", "/api/cron/revocations"]) {
     const response = await ask(request, path);

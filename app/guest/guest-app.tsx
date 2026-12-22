@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ClubView } from "@/app/chat/club-view";
+import { ClubsView } from "@/app/chat/clubs-view";
 import { type ChatSource, createChatSource } from "@/lib/source/chat-source";
 import { createGuestBackend } from "@/lib/source/guest/backend";
 import type { GuestData } from "@/lib/source/guest/data";
@@ -19,8 +19,7 @@ export function GuestApp() {
     return () => request.abort();
   }, []);
 
-  const club = loaded && loaded !== "failed" && loaded.data.clubs.find(({ id }) => id === loaded.data.startClubId);
-  if (!club) {
+  if (!loaded || loaded === "failed") {
     return (
       <p className="p-8 text-base text-ink-2">
         {loaded === "failed" ? "The demo didn’t load. Reload the page to try again." : "Opening the clubhouse…"}
@@ -28,11 +27,12 @@ export function GuestApp() {
     );
   }
   return (
-    <ClubView
+    <ClubsView
       source={loaded.source}
-      club={club}
+      clubs={loaded.data.clubs}
+      base="/guest"
       people={loaded.data.people}
-      startChannelId={loaded.data.startChannelId}
+      start={{ clubId: loaded.data.startClubId, channelId: loaded.data.startChannelId }}
     />
   );
 }

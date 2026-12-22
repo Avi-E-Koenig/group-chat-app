@@ -26,6 +26,22 @@ await owner.query(`
     FROM auth."user" u, conversations c
     WHERE u.id = m.profile_id AND c.id = m.conversation_id AND c.name = 'lap-log'
       AND u.email IN ('avery@usuals.example', 'billie@usuals.example')`);
+// A second club for two of the accounts, with a channel only Avery is in.
+await owner.query(`
+  WITH club AS (
+    INSERT INTO clubs (name, crest, color_pair, created_at) VALUES ('Second Shift', 'film', 'petrol', now() + interval '1 hour') RETURNING id
+  ), people AS (
+    INSERT INTO club_members (club_id, profile_id)
+      SELECT club.id, u.id FROM club, auth."user" u WHERE u.email IN ('avery@usuals.example', 'billie@usuals.example')
+      RETURNING profile_id
+  ), channels AS (
+    INSERT INTO conversations (club_id, kind, name, topic)
+      SELECT club.id, kind::conversation_kind, name, '' FROM club, (VALUES ('public', 'late-show'), ('private', 'projection-booth')) c (kind, name)
+      RETURNING id, kind
+  )
+  INSERT INTO conversation_members (conversation_id, profile_id)
+    SELECT channels.id, u.id FROM channels, auth."user" u
+    WHERE u.email = 'avery@usuals.example' OR (u.email = 'billie@usuals.example' AND channels.kind = 'public')`);
 owner.release();
 
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--port", port], {

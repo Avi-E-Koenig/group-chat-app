@@ -406,7 +406,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 ## Components
 
-**Club switcher.** A narrow `shell` column of crest tiles. Each tile is a line icon in the club's `accent` on its `club` color, with the club's next meet-up under it ("TONIGHT 19:00", "FRI 13 NOV", by the meet-up row's day rules below). The current club gets an `accent` ring and a white bar at the edge; clubs with unread messages get a white dot. A last tile, a plus outlined in `shell-line`, joins or starts a club. On phones the switcher becomes a row along the top of the channel list.
+**Club switcher.** A narrow `shell` column of crest tiles. Each tile is a line icon in the club's `accent` on its `club` color, with the club's next meet-up under it ("TONIGHT 19:00", "FRI 13 NOV", by the meet-up row's day rules below). The current club gets an `accent` ring and a white bar at the edge; clubs with unread messages get a white dot, or a filled "@1" badge if any of them mention you. A last tile, a plus outlined in `shell-line`, joins or starts a club. On phones the switcher becomes a row along the top of the channel list.
 
 **Channel list.** The crest, club name and member count at the top, then search, channels and direct messages (each with a 1.25rem avatar and presence). Your own row sits at the foot: avatar, name, status and the way into settings. Mentions get their own badge ("@1"), a filled `badge`; the ordinary count beside it is outlined in `on-club-muted`, so a mention stands out by more than color. Private channels show a lock instead of `#`. The search fill is only a shade off `club`, so its icon and placeholder are what identify it.
 
