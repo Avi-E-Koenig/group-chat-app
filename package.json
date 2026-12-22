@@ -15,7 +15,7 @@
     "format:check": "prettier --check .",
     "check:session": "node scripts/ci/session-settings.mjs",
     "test:db": "vitest run --project db",
-    "test:live": "vitest run --project live",
+    "test:live": "vitest run --project live --no-file-parallelism",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "node scripts/db/migrate.ts",
     "db:check": "node scripts/db/check-pool.ts",
@@ -33,11 +33,13 @@
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.94.0",
     "next": "16.5.3",
+    "nodemailer": "^10.6.10",
     "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
@@ -52,7 +54,9 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "fast-check": "^5.0.1",
+    "mailparser": "^3.15.7",
     "prettier": "^3.10.3",
+    "smtp-server": "^3.23.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"

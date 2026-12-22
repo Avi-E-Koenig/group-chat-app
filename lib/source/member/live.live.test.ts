@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
 import { createAbly } from "../../realtime/server/ably.ts";
+import { testUser } from "../../realtime/testing.ts";
 import { issueToken } from "../../realtime/server/token.ts";
 import type { BackendEvent } from "../chat-source.ts";
 import { createLive } from "./live.ts";
 
 const run = randomUUID().slice(0, 8);
-const [ann, open] = [`ann-${run}`, `open-${run}`];
+// The channel is new in each run, the person is not: Ably counts them.
+const [ann, open] = [testUser("ann"), `open-${run}`];
 
 let db: TestDb;
 let ably: ReturnType<typeof createAbly>;

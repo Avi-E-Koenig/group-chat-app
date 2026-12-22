@@ -1,13 +1,29 @@
 // Starts the production build against a throwaway database, for Playwright. Usage: node --conditions=react-server scripts/e2e/server.ts <port>
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { createAuth } from "../../lib/auth/create.ts";
+import { catchMail } from "../../lib/auth/mail-catcher.ts";
 import { seedDemo } from "../../lib/db/demo.ts";
 import { createTestDb } from "../../lib/db/testing.ts";
+import { testUser } from "../../lib/realtime/testing.ts";
 
 const port = process.argv[2] ?? "3210";
 const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
+// The same ids in every run (`testUser` says why): numbers, and by name for the new accounts that ask for a token.
+await owner.query(`
+  CREATE SEQUENCE auth.test_user;
+  GRANT USAGE ON SEQUENCE auth.test_user TO usuals_auth;
+  CREATE FUNCTION auth.number_user() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      NEW.id := '${testUser("")}' || lower(NEW.name);
+      IF NEW.name NOT IN ('Live', 'Cara', 'Dan') OR EXISTS (SELECT FROM auth."user" WHERE id = NEW.id) THEN
+        NEW.id := '${testUser("")}' || nextval('auth.test_user');
+      END IF;
+      RETURN NEW;
+    END $$;
+  CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user()`);
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
 // A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.
 await owner.query(`
@@ -44,6 +60,11 @@ await owner.query(`
     WHERE u.email = 'avery@usuals.example' OR (u.email = 'billie@usuals.example' AND channels.kind = 'public')`);
 owner.release();
 
+// Every email the app sends, for the tests to open. They run in other processes, so they ask over HTTP.
+const catcher = await catchMail();
+const mailbox = createServer((_request, response) => response.end(JSON.stringify(catcher.mails)));
+mailbox.listen(Number(port) + 1000, "127.0.0.1");
+
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--port", port], {
   stdio: "inherit",
   env: {
@@ -54,11 +75,18 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
     SIGN_UP_OPEN: "true",
     CRON_SECRET: secret,
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: String(catcher.port),
+    SMTP_USER: "",
+    SMTP_PASSWORD: "",
+    EMAIL_FROM: "hello@usuals.example",
   },
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => next.kill(signal));
 next.on("exit", async (code) => {
+  mailbox.close();
+  await catcher.close();
   await db.drop();
   process.exit(code ?? 0);
 });

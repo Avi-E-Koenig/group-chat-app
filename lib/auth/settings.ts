@@ -1,3 +1,5 @@
+import { readSenderSettings } from "./sender.ts";
+
 const MIN_SECRET = 32;
 
 type Env = Record<string, string | undefined>;
@@ -21,11 +23,14 @@ export function readAuthSettings(env: Env) {
   if (BETTER_AUTH_SECRET.length < MIN_SECRET) {
     throw new Error(`Sign-in isn't set up. BETTER_AUTH_SECRET needs at least ${MIN_SECRET} characters`);
   }
+  const sender = readSenderSettings(env);
   return {
     databaseUrl: AUTH_DATABASE_URL,
     secret: BETTER_AUTH_SECRET,
     baseURL,
     trustedOrigins: VERCEL_BRANCH_URL ? [`https://${VERCEL_BRANCH_URL}`] : [],
-    signUpOpen: env.SIGN_UP_OPEN === "true",
+    sender,
+    // Without the emailed link nobody could finish signing up.
+    signUpOpen: env.SIGN_UP_OPEN === "true" && sender !== null,
   };
 }

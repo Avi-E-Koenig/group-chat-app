@@ -2,19 +2,16 @@ import { createClient } from "@ably/pubsub-device";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
+import { testUser } from "../testing.ts";
 import { hintsChannel, liveChannel, userChannel } from "../contracts/channels.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken } from "./token.ts";
 
-// The Ably app is shared, so every id is unique to this run.
+// The Ably app is shared, so every channel is unique to this run. The people are not: Ably counts them.
 const run = randomUUID().slice(0, 8);
-const [ann, ben, open, secret] = ["ann", "ben", "open", "secret"].map((name) => `${name}-${run}`) as [
-  string,
-  string,
-  string,
-  string,
-];
+const [open, secret] = [`open-${run}`, `secret-${run}`];
+const [ann, ben] = [testUser("ann"), testUser("ben")];
 
 let db: TestDb;
 let ably: ReturnType<typeof createAbly>;

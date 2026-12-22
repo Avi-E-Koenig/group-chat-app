@@ -92,6 +92,13 @@
       "when": 1797972741230,
       "tag": "0012_direct_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797973181077,
+      "tag": "0013_email",
+      "breakpoints": true
     }
   ]
 }

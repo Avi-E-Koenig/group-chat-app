@@ -9,6 +9,12 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           usuals
         </Link>
         {children}
+        <Link
+          href="/privacy"
+          className="focus-ring self-start rounded-xs text-sm text-ink-2 underline underline-offset-4"
+        >
+          Privacy
+        </Link>
       </div>
     </main>
   );
