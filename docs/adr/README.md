@@ -13,3 +13,7 @@ One file per lasting decision. Each records **who decided** (Avi), who drafted o
 | [0007](0007-live-events-ably.md)             | Live events: Ably as a hint channel, scoped tokens, revocation on removal  | Accepted           |
 | [0008](0008-database-access-rls.md)          | Database access: RLS with a transaction-local user, non-owner role         | Accepted           |
 | [0009](0009-photo-storage.md)                | Photos: Neon Object Storage, presigned uploads, short-lived signed reads   | Accepted           |
+| [0010](0010-side-threads.md)                 | Threads: side threads, one channel sequence, participants-only unread      | Accepted           |
+| [0011](0011-notifications.md)                | Notifications: three levels, an Activity list, quiet hours                 | Accepted           |
+| [0012](0012-roles-and-access.md)             | Roles: the access part of Stretch #15                                      | Accepted           |
+| [0013](0013-ui-stack.md)                     | UI: Tailwind v4 with unstyled Radix primitives                             | Accepted           |
