@@ -78,6 +78,11 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:db
+      # A fork's pull request gets no secrets, so it can't run these. Everyone else must.
+      - run: pnpm test:live
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ABLY_API_KEY: ${{ secrets.ABLY_API_KEY }}
 
   e2e:
     needs: changes
