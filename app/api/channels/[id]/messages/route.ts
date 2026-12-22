@@ -1,9 +1,8 @@
 import { getSessionOf } from "@/lib/auth";
 import { withUser } from "@/lib/db";
 import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "@/lib/db/messages";
+import { UUID } from "@/lib/domain/ids";
 import { writeMessage } from "@/lib/write-message";
-
-const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 /**
  * `?after=<seq>` is what came after it, `?before=<seq>` the page leading up to it (back to

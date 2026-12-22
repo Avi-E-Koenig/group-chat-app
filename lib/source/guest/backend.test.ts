@@ -27,7 +27,7 @@ const data = (script: GuestData["script"] = []): GuestData => ({
   clubs: [
     {
       ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "towpath", role: "member" },
-      ...{ memberIds: ["ann", "ben"], ownerId: "ann", adminIds: [], unjoined: [] },
+      ...{ memberIds: ["ann", "ben"], ownerId: "ann", adminIds: [], unjoined: [], directMessages: [] },
       channels: [
         {
           ...{ id: "open", name: "open", topic: "", isPrivate: false, isMain: true },

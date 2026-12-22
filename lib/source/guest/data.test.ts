@@ -29,8 +29,23 @@ it("holds no agents, and nothing said by or to them", () => {
   expect(/agent_/.test(wire)).toBe(false);
 });
 
-it("holds no replies or direct messages yet", () => {
-  const later = clubsFile.messages.filter((m) => ("parentId" in m && m.parentId) || !("channelId" in m && m.channelId));
+it("has the guest's direct messages with people, with something said in each", () => {
+  const direct = data.clubs.flatMap(({ directMessages }) => directMessages);
+  expect(direct.map(({ personId }) => people.get(personId!)!.name.split(" ")[0])).toEqual([
+    "Fran",
+    "Dele",
+    "Kofi",
+    "Hannah",
+    "Nadia",
+  ]);
+  for (const { id } of direct) {
+    expect(data.messages[id]!.length).toBeGreaterThan(0);
+    expect(data.read[id]).toBeLessThanOrEqual(data.messages[id]!.length);
+  }
+});
+
+it("holds no replies yet", () => {
+  const later = clubsFile.messages.filter((m) => "parentId" in m && m.parentId);
   const sent = new Set(allMessages.map(({ id }) => id));
   expect(later.filter(({ id }) => sent.has(id))).toEqual([]);
 });

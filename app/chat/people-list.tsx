@@ -17,14 +17,16 @@ type PersonRowProps = {
   viewerId: string;
   /** Left out where only some of the people could be shown as online. */
   online?: string[];
+  /** Makes the person themselves a button. */
+  onOpen?: () => void;
   children?: ReactNode;
 };
 
-export function PersonRow({ person, club, viewerId, online = [], children }: PersonRowProps) {
+export function PersonRow({ person, club, viewerId, online = [], onOpen, children }: PersonRowProps) {
   const isOnline = online.includes(person.id);
   const notes = [roleOf(club, person.id), isOnline && "Online"].filter(Boolean);
-  return (
-    <li className="flex min-h-14 items-center gap-3 py-1">
+  const who = (
+    <>
       <Avatar person={person} online={isOnline} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm-strong">
@@ -33,6 +35,21 @@ export function PersonRow({ person, club, viewerId, online = [], children }: Per
         </span>
         {notes.length > 0 && <span className="block text-xs text-ink-2">{notes.join(" · ")}</span>}
       </span>
+    </>
+  );
+  return (
+    <li className="flex min-h-14 items-center gap-3 py-1">
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="focus-ring -ml-1.5 flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-1.5 text-left hover:bg-card"
+        >
+          {who}
+        </button>
+      ) : (
+        who
+      )}
       {children}
     </li>
   );
@@ -47,6 +64,9 @@ export function sortPeople(club: Club, viewerId: string, people: Person[]): Pers
   const rank = ({ id }: Person) => (id === viewerId ? 0 : id === club.ownerId ? 1 : club.adminIds.includes(id) ? 2 : 3);
   return people.toSorted((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
+
+/** Someone who has left the club: they may still be in another one, but here they no longer have a name. */
+export const FORMER_MEMBER: Person = { id: "", name: "Former member", avatarSeed: "former-member" };
 
 export const ROW_BUTTON =
   "focus-ring min-h-11 shrink-0 rounded-sm border border-rule-strong bg-ground px-3 text-sm-strong hover:bg-card aria-disabled:opacity-60 tablet:min-h-8";

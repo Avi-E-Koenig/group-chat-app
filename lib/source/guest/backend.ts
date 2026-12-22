@@ -36,6 +36,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
     onNew: (channelId) => messages.set(channelId, []),
     onGone: (channelId) => messages.delete(channelId),
     onJoin: (channelId) => read.set(channelId, messages.get(channelId)?.length ?? 0),
+    onSend: (message) => void send(message),
   });
 
   function rowsOf(channelId: string): Row[] {
@@ -59,6 +60,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
     rows.push(row);
     for (const listen of watchers) listen({ type: "changed" });
     return row;
+  }
+
+  function send({ channelId, clientMsgId, body }: { channelId: string; clientMsgId: string; body: string }): Row {
+    const earlier = rowsOf(channelId).find((row) => row.clientMsgId === clientMsgId);
+    if (guestClubs.isClosed(channelId)) throw new NoAccess();
+    return earlier ?? store(channelId, { id: clientMsgId, authorId: data.viewerId, body, clientMsgId });
   }
 
   /** A new object each time, so a copy that was read earlier stays as it was. */
@@ -130,10 +137,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
       return { follow() {}, stop: () => watchers.delete(listen) };
     },
 
-    async send({ channelId, clientMsgId, body }) {
-      const earlier = rowsOf(channelId).find((row) => row.clientMsgId === clientMsgId);
-      return earlier ?? store(channelId, { id: clientMsgId, authorId: data.viewerId, body, clientMsgId });
-    },
+    send: async (message) => send(message),
 
     async edit({ channelId, id, body }) {
       if (!body || body.length > MAX_BODY) throw new RangeError("Too long, or empty");

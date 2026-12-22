@@ -127,6 +127,11 @@ test("moves through messages with the arrow keys, as one Tab stop", async ({ pag
   await expect(messages.last()).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(messages.nth(-2)).toBeFocused();
+  // Its author, and Escape gives the focus back.
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(messages.nth(-2)).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("textbox")).toBeFocused();
 });
@@ -228,6 +233,22 @@ test("leaves a club as a guest", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(clubs.getByRole("link", { name: "Back Row" })).toHaveCount(0);
   await expect(clubs.getByRole("link", { name: "Lockside Runners" })).toHaveAttribute("aria-current", "true");
+});
+
+test("reads and starts direct messages as a guest", async ({ page }) => {
+  await page.goto("/guest/club_run");
+  await page.getByRole("link", { name: /^Fran/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /Fran/ })).toBeVisible();
+  await expect(page.getByRole("article").first()).toBeAttached();
+  await page.goto("/guest/club_run");
+  await page.getByRole("button", { name: "New message" }).click();
+  await page.getByRole("textbox", { name: "Find someone in the club" }).fill("gareth");
+  await page.getByRole("button", { name: /^Message Gareth/ }).click();
+  await page.getByRole("textbox", { name: /^Message Gareth/ }).fill("Coming tonight?");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("article").last()).toContainText("Coming tonight?");
+  await expect(page).toHaveURL(/\/guest\/club_run\/[\da-f-]{36}$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test("every color pair is readable", async ({ page }) => {

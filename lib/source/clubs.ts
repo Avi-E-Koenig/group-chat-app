@@ -21,7 +21,10 @@ export type ClubsBackend = {
   removeFromChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
   /** The viewer's own. */
   editProfile: (details: ProfileDetails) => Promise<unknown>;
+  /** To someone in the club, which starts a conversation if they have none there. Stores a `clientMsgId` once. */
+  sendDirect: (clubId: string, message: DirectDraft) => Promise<ChannelEntry>;
 };
+export type DirectDraft = { personId: string; clientMsgId: string; body: string };
 
 export type ClubsStore = {
   /** The same object until something changes. */
@@ -40,6 +43,7 @@ export type ClubsStore = {
   addToChannel: (...args: Parameters<ClubsBackend["addToChannel"]>) => Promise<ChannelEntry | null>;
   removeFromChannel: (...args: Parameters<ClubsBackend["removeFromChannel"]>) => Promise<ChannelEntry | null>;
   editProfile: (details: ProfileDetails) => Promise<boolean>;
+  sendDirect: (...args: Parameters<ClubsBackend["sendDirect"]>) => Promise<ChannelEntry | null>;
 };
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
@@ -107,6 +111,7 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     addToChannel: (...args) => change<ChannelEntry | null>(() => backend.addToChannel(...args), null),
     removeFromChannel: (...args) => change<ChannelEntry | null>(() => backend.removeFromChannel(...args), null),
     editProfile: (details) => change(() => backend.editProfile(details).then(() => true), false),
+    sendDirect: (...args) => change<ChannelEntry | null>(() => backend.sendDirect(...args), null),
   };
 
   return {
@@ -117,7 +122,9 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
      * is a reason to look again, and the same one isn't.
      */
     meet(channelId: string, rows: Pick<Row, "authorId" | "seq">[]) {
-      const club = home.clubs.find(({ channels }) => channels.some(({ id }) => id === channelId));
+      const club = home.clubs.find(({ channels, directMessages }) =>
+        [...channels, ...directMessages].some(({ id }) => id === channelId),
+      );
       if (!club) return;
       let isNews = false;
       for (const { authorId, seq } of rows) {

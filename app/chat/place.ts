@@ -1,6 +1,6 @@
 import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
-import { type Club, isOpen, type OpenChannel } from "@/lib/domain/chat";
+import { type Club, type DirectMessage, isOpen, type OpenChannel } from "@/lib/domain/chat";
 
 /** Where a club starts: `/app/new`. No club has this id. */
 export const NEW = "new";
@@ -11,6 +11,8 @@ export type Place = {
   club: Club;
   /** Undefined when they aren't in any of the club's channels. */
   channel: OpenChannel | undefined;
+  /** Instead of a channel. Without an id it has yet to be started. */
+  direct?: DirectMessage | { id?: undefined; personId: string };
   /** On a phone, the channel list and the conversation take turns. */
   isListOnPhone: boolean;
 };
@@ -19,9 +21,10 @@ export type Start = { clubId?: string; channelId?: string };
 
 /**
  * `/app` is where someone starts, `/app/<club>` a club (on phones, its channel list) and `/app/<club>/<channel>` a
- * conversation. Null for an address they can't open, whether it is someone else's or was never there.
+ * conversation. `/app/<club>/@<person>` is the one with that person, which may not have started. Null for an address
+ * they can't open, whether it is someone else's or was never there.
  */
-export function findPlace(clubs: Club[], segments: string[], start: Start = {}): Place | null {
+export function findPlace(clubs: Club[], segments: string[], start: Start = {}, viewerId = ""): Place | null {
   const [clubId, channelId, ...rest] = segments;
   const club = clubId === undefined ? (clubs.find(({ id }) => id === start.clubId) ?? clubs[0]) : byId(clubs, clubId);
   if (!club || rest.length > 0) return null;
@@ -29,10 +32,19 @@ export function findPlace(clubs: Club[], segments: string[], start: Start = {}):
   const open = club.channels.filter(isOpen);
   if (channelId !== undefined) {
     const channel = byId(open, channelId);
-    return channel ? { club, channel, isListOnPhone: false } : null;
+    if (channel) return { club, channel, isListOnPhone: false };
+    const direct = findDirect(club, channelId, viewerId);
+    return direct ? { club, channel, direct, isListOnPhone: false } : null;
   }
   const channel = open.find(({ id }) => id === start.channelId) ?? open[0];
   return { club, channel, isListOnPhone: clubId !== undefined || !channel };
+}
+
+function findDirect(club: Club, segment: string, viewerId: string): Place["direct"] {
+  if (!segment.startsWith("@")) return byId(club.directMessages, segment);
+  const personId = segment.slice(1);
+  const existing = club.directMessages.find((direct) => direct.personId === personId);
+  return existing ?? (personId !== viewerId && club.memberIds.includes(personId) ? { personId } : undefined);
 }
 
 const byId = <Item extends { id: string }>(items: Item[], id: string) => items.find((item) => item.id === id);

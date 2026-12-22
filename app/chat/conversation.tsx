@@ -1,71 +1,64 @@
 "use client";
 
-import { ArrowLeft, Lock, WifiOff } from "lucide-react";
+import { Lock, WifiOff } from "lucide-react";
 import { useMemo } from "react";
-import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
+import type { Club, DirectMessage, OpenChannel, Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts } from "@/lib/source/unread";
 import { Announcer } from "./announcer";
 import { ChannelDetails } from "./channel-details";
 import { Composer } from "./composer";
-import { CountBadge, countText } from "./count-badge";
+import { ConversationHeader } from "./conversation-header";
+import type { Tally } from "./count-badge";
+import { DirectTitle } from "./direct-title";
 import { MessageList } from "./message-list";
+import { FORMER_MEMBER } from "./people-list";
 import { useChannel } from "./use-channel";
 
 type Props = {
   source: ChatSource;
-  channel: OpenChannel;
+  /** One of the two. */
+  channel?: OpenChannel;
+  direct?: DirectMessage;
   club: Club;
   people: ReadonlyMap<string, Person>;
-  /** In the club's other channels. */
-  unreadElsewhere: Counts;
+  unreadElsewhere: Tally;
   onBack: () => void;
   /** They left the channel, or it's deleted. */
   onGone: () => void;
+  onPerson: (id: string) => void;
+  /** They were writing when this opened. */
+  autoFocus?: boolean;
 };
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
-export function Conversation({ source, channel, club, people, unreadElsewhere, onBack, onGone }: Props) {
-  const [view, opened] = useChannel(source, channel.id);
+export function Conversation(props: Props) {
+  const { source, channel, direct, club, unreadElsewhere, onBack, onGone, onPerson, autoFocus } = props;
+  const [view, opened] = useChannel(source, (channel ?? direct)!.id);
+  const other = (direct?.personId && props.people.get(direct.personId)) || FORMER_MEMBER;
+  const isClosed = direct?.personId === null;
+  // Whoever left stays a former member in here, also when they have come back to the club since.
+  const people = useMemo(
+    () => (isClosed ? new Map([...props.people].filter(([id]) => id === source.viewerId)) : props.people),
+    [isClosed, props.people, source.viewerId],
+  );
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
-  const online = view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id));
+  // In a direct message it would only say who has it open. Stage 4 brings who is around at all.
+  const online = channel ? view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id)) : [];
   const mentionable = useMemo(() => [...club.channels, ...club.unjoined], [club]);
-  const suggestFrom = { people, memberIds: channel.memberIds, viewerId: source.viewerId, channels: mentionable };
-  const label = channel.isPrivate ? channel.name : `#${channel.name}`;
+  const memberIds = channel ? channel.memberIds : [source.viewerId, other.id];
+  const suggestFrom = { people, memberIds, viewerId: source.viewerId, channels: mentionable };
+  const label = !channel ? other.name : channel.isPrivate ? channel.name : `#${channel.name}`;
 
   return (
     <section aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground text-ink">
-      <header className="flex min-h-14 items-center gap-2 bg-club px-2 text-on-club [--focus-color:var(--accent)] tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink tablet:[--focus-color:var(--club-ink)] desktop:px-8">
-        <button
-          type="button"
-          onClick={onBack}
-          className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
-        >
-          <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
-          <span className="sr-only">
-            Back to channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}
-          </span>
-          {unreadElsewhere.count > 0 && (
-            <span aria-hidden>
-              <CountBadge {...unreadElsewhere} />
-            </span>
-          )}
-        </button>
-        <div className="min-w-0 flex-1">
-          <h1 className="flex items-center gap-1 truncate font-display text-[1.5rem] leading-tight font-bold tablet:text-[1.875rem] desktop:text-display-lg desktop:leading-tight">
-            {channel.isPrivate ? (
-              <Lock role="img" aria-label="Private channel:" size={20} className="text-accent tablet:text-club-ink" />
-            ) : (
-              <span aria-hidden className="text-accent tablet:text-club-ink">
-                #
-              </span>
-            )}
-            {channel.name}
-          </h1>
-          <p className="hidden truncate pt-0.5 text-sm text-ink-2 desktop:block">{channel.topic}</p>
-        </div>
-        <ChannelDetails {...{ source, club, channel, people, online, onGone }} />
-      </header>
+      <ConversationHeader
+        title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
+        topic={channel?.topic}
+        unreadElsewhere={unreadElsewhere}
+        onBack={onBack}
+      >
+        {channel && <ChannelDetails {...{ source, club, channel, people, online, onGone, onPerson }} />}
+      </ConversationHeader>
 
       {online.length > 0 && (
         <p
@@ -96,7 +89,9 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
             onDiscard={opened.discard}
             onEdit={opened.edit}
             onDelete={opened.remove}
-            mayDeleteAny={club.role !== "member"}
+            mayDeleteAny={channel !== undefined && club.role !== "member"}
+            onPerson={onPerson}
+            isClosed={isClosed}
             suggestFrom={suggestFrom}
           />
         ) : (
@@ -106,7 +101,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
         )
       ) : (
         <p className="flex-1 px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
-          {view.status === "loading" ? "Loading messages…" : "You’re not in this channel."}
+          {view.status === "loading" ? "Loading messages…" : "This isn’t open to you any more."}
         </p>
       )}
       <p role="status" className="sr-only">
@@ -133,12 +128,37 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
           </>
         )}
       </p>
-      {view.status !== "no-access" && (
-        <Composer to={label} suggestFrom={suggestFrom} onSend={opened.send} onTyped={opened.typed} />
+      {isClosed ? (
+        <p className="border-t border-rule px-4 py-4 text-sm text-ink-2 tablet:px-6 desktop:px-8">
+          They’ve left the club, so nobody can write here any more. You can still read it.
+        </p>
+      ) : (
+        view.status !== "no-access" && (
+          <Composer
+            to={label}
+            suggestFrom={suggestFrom}
+            onSend={opened.send}
+            onTyped={opened.typed}
+            autoFocus={autoFocus}
+          />
+        )
       )}
     </section>
   );
 }
+
+const ChannelTitle = ({ channel }: { channel: OpenChannel }) => (
+  <>
+    {channel.isPrivate ? (
+      <Lock role="img" aria-label="Private channel:" size={20} className="text-accent tablet:text-club-ink" />
+    ) : (
+      <span aria-hidden className="text-accent tablet:text-club-ink">
+        #
+      </span>
+    )}
+    {channel.name}
+  </>
+);
 
 function typingText(names: string[]): string {
   if (names.length === 1) return `${names[0]} is typing…`;

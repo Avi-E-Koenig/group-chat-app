@@ -1,8 +1,8 @@
-import { asc, eq, ne, type SQL, sql } from "drizzle-orm";
+import { asc, desc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { GivenRole, Home, Role } from "../domain/chat.ts";
 import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
 import type { Tx } from "./client.ts";
-import { clubMembers, clubs, conversationMembers, conversations, profiles } from "./schema.ts";
+import { clubMembers, clubs, conversationMembers, conversations, messages, profiles } from "./schema.ts";
 
 const staff = (role: Role) => sql`
   select ${clubMembers.profileId} from ${clubMembers}
@@ -56,6 +56,27 @@ export async function readClubs(tx: Tx): Promise<Home> {
     .where(ne(conversations.kind, "dm"))
     .orderBy(asc(conversations.createdAt), asc(conversations.id));
 
+  const directMessages = await tx
+    .select({
+      id: conversations.id,
+      clubId: conversations.clubId,
+      personId: sql<string | null>`(
+        select ${conversationMembers.profileId} from ${conversationMembers}
+        where ${conversationMembers.conversationId} = ${conversations.id}
+          and ${conversationMembers.profileId} <> access.me()
+      )`,
+    })
+    .from(conversations)
+    // RLS leaves only their own.
+    .where(eq(conversations.kind, "dm"))
+    .orderBy(
+      desc(sql`(
+        select ${messages.createdAt} from ${messages}
+        where ${messages.conversationId} = ${conversations.id} and ${messages.seq} = ${conversations.lastSeq}
+      )`),
+      asc(conversations.id),
+    );
+
   const people = await tx
     .select({ id: profiles.id, name: profiles.displayName, avatarSeed: profiles.avatarSeed })
     .from(profiles);
@@ -85,6 +106,9 @@ export async function readClubs(tx: Tx): Promise<Home> {
             isPrivate: false,
             members: memberIds.length,
           })),
+        directMessages: directMessages
+          .filter(({ clubId }) => clubId === club.id)
+          .map(({ id, personId }) => ({ id, personId })),
       };
     }),
     people,

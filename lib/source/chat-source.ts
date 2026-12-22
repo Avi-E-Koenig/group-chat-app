@@ -9,6 +9,7 @@ import {
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
+import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { createUnread, type UnreadStore } from "./unread.ts";
 
 /** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
@@ -114,6 +115,8 @@ export type ChatSource = {
   viewerId: string;
   clubs: ClubsStore;
   channel: (channelId: string) => OpenedChannel;
+  /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
+  draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
 };
 
@@ -122,17 +125,33 @@ const TYPING_EVERY_MS = 2000;
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 const openIds = ({ clubs }: Home) =>
-  new Set(clubs.flatMap(({ channels }) => channels.filter(isOpen).map(({ id }) => id)));
+  new Set(
+    clubs.flatMap(({ channels, directMessages }) =>
+      [...channels.filter(isOpen), ...directMessages].map(({ id }) => id),
+    ),
+  );
+
+/** The one with someone who is still in the club. */
+const directWith = ({ clubs }: Home, clubId: string, personId: string) =>
+  clubs.find(({ id }) => id === clubId)?.directMessages.find((direct) => direct.personId === personId);
+
+const isClosedIn = ({ clubs }: Home, channelId: string) =>
+  clubs.some(({ directMessages }) => directMessages.some(({ id, personId }) => id === channelId && personId === null));
 
 /** `home` is what the page was opened with. */
 export function createChatSource(backend: Backend, home: Home): ChatSource {
   const channels = new Map<string, ReturnType<typeof openChannelView>>();
+  const drafts = new Map<string, ReturnType<typeof createDraft>>();
   const clubs = createClubs(backend.viewerId, backend.clubs, home, (before) => {
-    const [had, has] = [openIds(before), openIds(clubs.store.getHome())];
-    if (had.size === has.size && [...had].every((id) => has.has(id))) return;
+    const now = clubs.store.getHome();
+    settleDrafts(now);
+    const [had, has] = [openIds(before), openIds(now)];
+    const closed = [...has].filter((id) => isClosedIn(now, id) && !isClosedIn(before, id));
+    if (closed.length === 0 && had.size === has.size && [...had].every((id) => has.has(id))) return;
     unread.look();
     for (const [id, channel] of channels) {
-      if (has.has(id)) channel.lookAgain();
+      if (closed.includes(id)) channel.close();
+      else if (has.has(id)) channel.lookAgain();
       else if (had.has(id)) {
         // They left, were taken out, or it's gone. Nothing of it stays in memory, not even what they were sending.
         channel.lose();
@@ -144,25 +163,47 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
+    isClosed: (channelId) => isClosedIn(clubs.store.getHome(), channelId),
   });
+
+  function channelView(channelId: string) {
+    let channel = channels.get(channelId);
+    if (!channel)
+      channels.set(
+        channelId,
+        (channel = openChannelView(
+          backend,
+          channelId,
+          unread,
+          (rows) => clubs.meet(channelId, rows),
+          () => void clubs.refresh(),
+          () => isClosedIn(clubs.store.getHome(), channelId),
+        )),
+      );
+    return channel;
+  }
+
+  /** Whoever wrote first, and whether or not the answer got through: the conversation takes over what is unsent. */
+  function settleDrafts(now: Home) {
+    for (const [key, { clubId, personId, end }] of drafts) {
+      const direct = directWith(now, clubId, personId);
+      if (!direct && now.clubs.some(({ id, memberIds }) => id === clubId && memberIds.includes(personId))) continue;
+      drafts.delete(key);
+      const unsent = end();
+      if (direct) channelView(direct.id).adopt(unsent);
+    }
+  }
+
   return {
     viewerId: backend.viewerId,
     unread: unread.store,
     clubs: clubs.store,
-    channel(channelId) {
-      let channel = channels.get(channelId);
-      if (!channel)
-        channels.set(
-          channelId,
-          (channel = openChannelView(
-            backend,
-            channelId,
-            unread,
-            (rows) => clubs.meet(channelId, rows),
-            () => void clubs.refresh(),
-          )),
-        );
-      return channel.opened;
+    channel: (channelId) => channelView(channelId).opened,
+    draft(clubId, personId) {
+      const key = `${clubId}/${personId}`;
+      let entry = drafts.get(key);
+      if (!entry) drafts.set(key, (entry = createDraft(backend.viewerId, clubId, personId, clubs.store)));
+      return entry.draft;
     },
   };
 }
@@ -175,6 +216,8 @@ function openChannelView(
   reads: Reads,
   meet: (rows: Row[]) => void,
   onRefused: () => void,
+  /** Nothing happens in there any more, so there is nothing to listen to, and the server wouldn't allow it. */
+  isClosed: () => boolean,
 ) {
   let state: ChannelState<Row> = openChannel();
   let noAccess = false;
@@ -421,7 +464,7 @@ function openChannelView(
       if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
       // After closing, the next visit loads it with everything else, once access is confirmed.
-      if (sentDuring !== visit) return changed();
+      if (sentDuring !== visit || !disconnect) return changed();
       apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
     } catch (error) {
       update("failed");
@@ -457,7 +500,7 @@ function openChannelView(
         // Set before connecting: a backend may report straight away.
         disconnect = () => {};
         const opened = visit;
-        disconnect = backend.connect(channelId, (event) => opened === visit && hear(event));
+        if (!isClosed()) disconnect = backend.connect(channelId, (event) => opened === visit && hear(event));
         hear({ type: "resync" });
       }
       return () => {
@@ -503,15 +546,7 @@ function openChannelView(
     send(text) {
       const body = text.trim();
       if (!body) return;
-      const message: ViewMessage = {
-        key: crypto.randomUUID(),
-        authorId: backend.viewerId,
-        body,
-        createdAt: new Date().toISOString(),
-        state: "sending",
-        edited: false,
-        deleted: false,
-      };
+      const message = newMessage(backend.viewerId, body);
       pending = [...pending, message];
       lastTyped = -Infinity;
       void deliver(message);
@@ -550,6 +585,27 @@ function openChannelView(
     lose() {
       visit++;
       loseAccess();
+    },
+    /** The other person left: it can still be read, and nothing is listened to any more. */
+    close() {
+      if (!disconnect) return;
+      disconnect();
+      disconnect = () => {};
+      online = [];
+      connection = "connected";
+      for (const userId of [...typing.keys()]) stopTyping(userId);
+      hear({ type: "resync" });
+    },
+    /**
+     * Messages written before the conversation existed. One after the other, so they keep their order, and under the
+     * same keys, so one that had arrived already isn't stored twice.
+     */
+    async adopt(messages: ViewMessage[]) {
+      pending = [...pending, ...messages];
+      changed();
+      for (const message of messages) {
+        if (message.state === "sending" && pending.some(({ key }) => key === message.key)) await deliver(message);
+      }
     },
     /** A mention may be of a channel that they can see now, or can't any more. */
     lookAgain: () => disconnect && hear({ type: "resync" }),

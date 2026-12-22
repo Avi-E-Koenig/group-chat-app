@@ -61,11 +61,17 @@ export function guestData(): GuestData {
       };
     }),
     unjoined: [],
+    directMessages: clubsFile.directMessages.flatMap(({ id, clubId, participantIds }) => {
+      const personId = participantIds.find((person) => person !== guest.id);
+      if (clubId !== club.id || !participantIds.includes(guest.id) || !personId || agents.has(personId)) return [];
+      readable.add(id);
+      return [{ id, personId }];
+    }),
   }));
 
   const messages: Record<string, Row[]> = Object.fromEntries([...readable].map((id) => [id, []]));
   for (const message of clubsFile.messages.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))) {
-    const channel = "channelId" in message && message.channelId ? messages[message.channelId] : undefined;
+    const channel = messages[placeOf(message)];
     const isReply = "parentId" in message && message.parentId;
     if (!channel || isReply || agents.has(message.authorId) || mentionsAgent(message.body)) continue;
     const { id, authorId, body, createdAt } = message;
@@ -83,9 +89,9 @@ export function guestData(): GuestData {
 
   const read: Record<string, number> = {};
   for (const state of clubsFile.readState) {
-    const rows = "channelId" in state && state.channelId ? messages[state.channelId] : undefined;
+    const rows = messages[placeOf(state)];
     if (!rows || state.userId !== guest.id) continue;
-    read[state.channelId!] = rows.filter(({ createdAt }) => createdAt <= state.lastReadAt).length;
+    read[placeOf(state)] = rows.filter(({ createdAt }) => createdAt <= state.lastReadAt).length;
   }
 
   return {
@@ -101,6 +107,10 @@ export function guestData(): GuestData {
     script: (scriptFile.events.slice(0, SCRIPT_EVENTS) as ScriptEvent[]).flatMap((event) => pickEvent(event, readable)),
   };
 }
+
+/** The sample data has one field for channels and one for direct messages. */
+const placeOf = (item: { channelId?: string | null; conversationId?: string | null }): string =>
+  item.channelId ?? item.conversationId ?? "";
 
 /** The script is private data too, until it's checked against the channels the guest is in. */
 export function pickEvent(event: ScriptEvent, readable: ReadonlySet<string>): ScriptEvent[] {

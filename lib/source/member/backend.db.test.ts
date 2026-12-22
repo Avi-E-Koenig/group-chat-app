@@ -10,6 +10,7 @@ import {
   readOlder,
   readPage,
   readUnread,
+  sendDirect,
   sendMessage,
   SNAPSHOT,
 } from "../../db/messages.ts";
@@ -84,6 +85,11 @@ describeChatSource("member", async () => {
           editChannel: (id, details) => change((tx) => editChannel(tx, id, details)),
           deleteChannel: (id) => change((tx) => deleteChannel(tx, id)),
           addToChannel: (id, personId) => change((tx) => addToChannel(tx, id, personId)),
+          async sendDirect(clubId, message) {
+            const sent = await runAs(db.app, "cat", (tx) => sendDirect(tx, { clubId, ...message })).catch(() => null);
+            if (!sent) throw new NoAccess();
+            return sent;
+          },
           removeFromChannel: (id, personId) => change((tx) => removeFromChannel(tx, id, personId)),
           editProfile: (details) => change((tx) => editProfile(tx, details)),
         },

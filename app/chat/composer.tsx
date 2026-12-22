@@ -25,11 +25,12 @@ type Props = {
   suggestFrom: SuggestFrom;
   onSend: (body: string) => void;
   onTyped?: () => void;
+  autoFocus?: boolean;
   /** Turns it into the form that changes a sent message. `onSave` says whether it worked. */
   editing?: { body: string; onSave: (body: string) => Promise<boolean>; onClose: () => void };
 };
 
-export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
+export function Composer({ to, suggestFrom, onSend, onTyped, autoFocus, editing }: Props) {
   const [draft, setDraft] = useState(() =>
     editing ? decodeDraft(editing.body, suggestFrom.people, suggestFrom.channels) : EMPTY_DRAFT,
   );
@@ -50,6 +51,9 @@ export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
   const isOpen = suggestions.length > 0;
   const chosen = Math.min(active, suggestions.length - 1);
 
+  useEffect(() => {
+    if (autoFocus) field.current?.focus();
+  }, [autoFocus]);
   useLayoutEffect(() => {
     if (nextCaret.current === null) return;
     field.current?.setSelectionRange(nextCaret.current, nextCaret.current);
