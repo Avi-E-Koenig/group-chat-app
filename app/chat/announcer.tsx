@@ -29,7 +29,12 @@ export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) 
     const seen = known.current;
     known.current = new Map(view.messages.map(({ key, state }) => [key, state]));
     if (!seen) return;
-    for (const message of view.messages) {
+    // Older messages load above the ones that were there, and aren't news.
+    const from = Math.max(
+      0,
+      view.messages.findIndex(({ key }) => seen.has(key)),
+    );
+    for (const message of view.messages.slice(from)) {
       const text = bodyText(parseBody(message.body, people, channels));
       if (message.state === "failed" && seen.get(message.key) !== "failed") waiting.current.push(`Not sent: ${text}`);
       if (seen.has(message.key) || message.authorId === viewerId) continue;

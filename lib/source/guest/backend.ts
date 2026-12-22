@@ -1,4 +1,4 @@
-import type { Row } from "../../domain/chat.ts";
+import { PAGE_SIZE, type Row } from "../../domain/chat.ts";
 import { type Backend, type BackendEvent, NoAccess } from "../chat-source.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
@@ -55,7 +55,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
 
     async fetchMessages(channelId, after) {
       const rows = rowsOf(channelId);
-      return { rows: rows.filter(({ seq }) => seq > (after ?? 0)), latestSeq: rows.length };
+      const page = after === null ? rows.slice(-PAGE_SIZE) : rows.slice(after, after + PAGE_SIZE);
+      return { rows: page, latestSeq: rows.length };
+    },
+
+    async fetchOlder(channelId, before) {
+      const end = before - 1;
+      return { rows: rowsOf(channelId).slice(Math.max(0, end - PAGE_SIZE), end) };
     },
 
     async send({ channelId, clientMsgId, body }) {

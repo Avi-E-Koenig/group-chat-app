@@ -1,4 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vitest";
+import { PAGE_SIZE } from "../domain/chat.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
 export type ContractSetup = {
@@ -69,6 +70,27 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await setup.otherPosts("missed", { silently: true });
       setup.resync();
       await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("missed");
+    });
+
+    it("loads older messages a page at a time, back to the first", async () => {
+      const setup = await setUp();
+      for (let i = 1; i <= PAGE_SIZE * 2; i++) await setup.otherPosts(`message ${i}`, { silently: true });
+      const { channel } = await open(setup);
+      expect(bodies(channel.getView())[0]).toBe(`message ${PAGE_SIZE + 1}`);
+      expect(channel.getView().messages).toHaveLength(PAGE_SIZE);
+      expect(channel.getView().older).toBe("more");
+
+      channel.loadOlder();
+      channel.loadOlder();
+      expect(channel.getView().older).toBe("loading");
+      await expect.poll(() => bodies(channel.getView())[0]).toBe("message 1");
+      expect(channel.getView().messages).toHaveLength(PAGE_SIZE * 2);
+
+      channel.loadOlder();
+      await expect.poll(() => channel.getView().older).toBe("none");
+      const all = bodies(channel.getView());
+      expect(all.length).toBeGreaterThan(PAGE_SIZE * 2);
+      expect(new Set(channel.getView().messages.map(({ key }) => key)).size).toBe(all.length);
     });
 
     it("keeps every message once when both sides post at the same time", async () => {

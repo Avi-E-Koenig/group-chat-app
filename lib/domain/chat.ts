@@ -27,5 +27,7 @@ export type Row = {
 };
 
 export const MAX_BODY = 4000;
+/** How many messages load at a time. */
+export const PAGE_SIZE = 50;
 
 export const isOpen = (channel: Club["channels"][number]): channel is OpenChannel => channel.name !== undefined;

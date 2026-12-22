@@ -9,6 +9,14 @@ const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
+// Enough history in the second channel for a few pages.
+await owner.query(`
+  WITH channel AS (SELECT id, last_seq FROM conversations WHERE name = 'race-day')
+  INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at)
+    SELECT channel.id, last_seq + n, (SELECT author_id FROM messages WHERE conversation_id = channel.id LIMIT 1),
+      uuidv7(), 'Lap ' || n, now() - make_interval(mins => 10 * (121 - n))
+    FROM channel, generate_series(1, 120) n`);
+await owner.query("UPDATE conversations SET last_seq = last_seq + 120 WHERE name = 'race-day'");
 owner.release();
 
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--port", port], {

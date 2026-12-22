@@ -28,6 +28,7 @@ export function createMemberBackend({ viewerId, send, onSignedOut }: Options): B
     viewerId,
     fetchMessages: (channelId, after) =>
       get(`/api/channels/${encodeURIComponent(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
+    fetchOlder: (channelId, before) => get(`/api/channels/${encodeURIComponent(channelId)}/messages?before=${before}`),
     async send(message) {
       const result = await send(viewerId, message);
       if (result.status === "sent") return result.row;

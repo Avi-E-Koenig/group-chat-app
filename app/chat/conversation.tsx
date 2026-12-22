@@ -68,6 +68,8 @@ export function Conversation({ source, channel, club, people, onBack }: Props) {
             people={people}
             channels={club.channels}
             online={online}
+            older={view.older}
+            onOlder={opened.loadOlder}
             onRetry={opened.retry}
             onDiscard={opened.discard}
           />
@@ -81,10 +83,13 @@ export function Conversation({ source, channel, club, people, onBack }: Props) {
           {view.status === "loading" ? "Loading messages…" : "You’re not in this channel."}
         </p>
       )}
+      <p role="status" className="sr-only">
+        {view.connection === "offline" ? "You’re offline" : view.connection === "reconnecting" ? "Reconnecting" : ""}
+      </p>
       <Announcer view={view} viewerId={source.viewerId} people={people} channels={club.channels} />
 
       <p className="flex h-7 items-center gap-2 px-4 text-xs text-ink-2 tablet:px-6 desktop:px-8">
-        {view.connected ? (
+        {view.connection === "connected" ? (
           view.typing.length > 0 && (
             <>
               <span aria-hidden className="typing-dots flex gap-0.75 rounded-md bg-card px-2 py-1.5">
@@ -98,7 +103,7 @@ export function Conversation({ source, channel, club, people, onBack }: Props) {
         ) : (
           <>
             <WifiOff aria-hidden size={14} strokeWidth={1.75} />
-            Reconnecting… New messages will show up when you’re back.
+            {view.connection === "offline" ? "You’re offline. New messages will wait." : "Reconnecting…"}
           </>
         )}
       </p>

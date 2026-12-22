@@ -33,6 +33,8 @@ export type ChannelEvent<Row extends Sequenced> =
   | { type: "requested" }
   /** `latestSeq` is the channel's newest seq, read in the same snapshot as the rows. */
   | { type: "received"; rows: readonly Row[]; latestSeq: number }
+  /** The rows just before `before`, up to a page of them. None means the channel begins there. */
+  | { type: "older"; before: number; rows: readonly Row[] }
   | { type: "failed" };
 
 export function openChannel<Row extends Sequenced>(): ChannelState<Row> {
@@ -48,6 +50,9 @@ export function nextFetch(state: ChannelState<Sequenced>): { after: number | nul
   const behind = state.cursor === null || state.known > state.cursor;
   return state.stale || behind ? { after: state.cursor } : null;
 }
+
+/** Whether the channel goes back further than what is loaded. Seqs count from 1 without gaps. */
+export const hasOlder = (state: ChannelState<Sequenced>): boolean => state.start !== null && state.start > 1;
 
 export function reduceChannel<Row extends Sequenced>(
   state: ChannelState<Row>,
@@ -73,6 +78,11 @@ export function reduceChannel<Row extends Sequenced>(
 
     case "failed":
       return { ...state, stale: true, request: null };
+
+    case "older":
+      // An answer to a question from before the list changed would leave a hole.
+      if (state.start !== event.before) return state;
+      return { ...state, messages: merge(state.messages, event.rows), start: event.rows[0]?.seq ?? 1 };
 
     case "received": {
       if (!state.request) return state;

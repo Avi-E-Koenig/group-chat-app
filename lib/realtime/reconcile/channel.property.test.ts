@@ -1,6 +1,14 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type ChannelEvent, type ChannelState, type Sequenced, nextFetch, openChannel, reduceChannel } from "./channel";
+import {
+  type ChannelEvent,
+  type ChannelState,
+  type Sequenced,
+  hasOlder,
+  nextFetch,
+  openChannel,
+  reduceChannel,
+} from "./channel";
 
 const PAGE = 3;
 
@@ -14,6 +22,8 @@ class World {
   state: ChannelState<Sequenced> = openChannel();
   /** Where the first page began, noted from the server's side. */
   private start: number | null = null;
+  /** The running request for older messages. */
+  private digging: { before: number } | null = null;
   /** The running fetch. `logged` is the log's length at the moment the server read it, once it has. */
   private reading: { after: number | null; logged: number | null } | null = null;
 
@@ -78,6 +88,19 @@ class World {
     this.apply({ type: "received", rows, latestSeq: log.length });
   }
 
+  startOlder() {
+    if (!this.digging && hasOlder(this.state)) this.digging = { before: this.state.start! };
+  }
+
+  finishOlder(ok: boolean) {
+    const { digging } = this;
+    this.digging = null;
+    if (!digging || !ok) return;
+    const rows = this.log.filter(({ seq }) => seq < digging.before).slice(-PAGE);
+    this.start = rows[0]!.seq;
+    this.apply({ type: "older", ...digging, rows });
+  }
+
   settle() {
     this.finishFetch(true);
     for (let i = 0; nextFetch(this.state); i++) {
@@ -85,6 +108,14 @@ class World {
       this.startFetch();
       this.finishFetch(true);
     }
+  }
+
+  readToTheBeginning() {
+    while (hasOlder(this.state)) {
+      this.startOlder();
+      this.finishOlder(true);
+    }
+    expect(this.state.messages).toEqual(this.log);
   }
 
   expectInStep() {
@@ -106,6 +137,8 @@ const step = fc.oneof(
   fc.record({ do: fc.constant("read" as const) }),
   fc.record({ do: fc.constant("finish" as const), ok: fc.boolean() }),
   fc.record({ do: fc.constant("resync" as const) }),
+  fc.record({ do: fc.constant("start older" as const) }),
+  fc.record({ do: fc.constant("finish older" as const), ok: fc.boolean() }),
 );
 type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
 
@@ -119,6 +152,8 @@ function play(steps: readonly Step[]) {
     if (s.do === "start") world.startFetch();
     if (s.do === "read") world.read();
     if (s.do === "finish") world.finishFetch(s.ok);
+    if (s.do === "start older") world.startOlder();
+    if (s.do === "finish older") world.finishOlder(s.ok);
     if (s.do === "resync") world.apply({ type: "resync" });
   }
   return world;
@@ -135,6 +170,7 @@ describe("channel reconcile, whatever the network does", () => {
         world.apply({ type: "resync" });
         world.settle();
         world.expectInStep();
+        world.readToTheBeginning();
       }),
       { numRuns: 2000 },
     );
