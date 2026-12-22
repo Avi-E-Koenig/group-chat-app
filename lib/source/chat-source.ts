@@ -4,6 +4,7 @@ import {
   type ChannelState,
   hasOlder,
   nextFetch,
+  nextRefresh,
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
@@ -15,6 +16,8 @@ export type Connection = "connected" | "reconnecting" | "offline";
 /** What happens in a channel while it is open. Content never arrives this way: a hint only says "look again". */
 export type BackendEvent =
   | { type: "hint"; seq: number }
+  /** An earlier message was edited or deleted. */
+  | { type: "change"; seq: number }
   /** Something may have been missed: just attached, reconnected, or back in view. */
   | { type: "resync" }
   | { type: "connection"; state: Connection }
@@ -40,6 +43,9 @@ export type Backend = {
   fetchOlder: (channelId: string, before: number, from: number | null) => Promise<{ rows: Row[] }>;
   /** Must store a `clientMsgId` once, however often it is sent. */
   send: (message: { channelId: string; clientMsgId: string; body: string }) => Promise<Row>;
+  /** Both change the viewer's own message, and are safe to repeat. */
+  edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
+  remove: (message: { channelId: string; id: string }) => Promise<Row>;
   connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
   sendTyping: (channelId: string) => void;
   /** Every channel they are in. */
@@ -59,6 +65,9 @@ export type ViewMessage = {
   body: string;
   createdAt: string;
   state: "sent" | "sending" | "failed";
+  edited: boolean;
+  /** Only the place it had is left, without its text. */
+  deleted: boolean;
 };
 
 export type ChannelView = {
@@ -88,6 +97,9 @@ export type OpenedChannel = {
   send: (body: string) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
+  /** Change or erase one of their own. False when it didn't work, and then nothing has changed. */
+  edit: (key: string, body: string) => Promise<boolean>;
+  remove: (key: string) => Promise<boolean>;
   /** Call on every keystroke; it tells the others at most every two seconds. */
   typed: () => void;
 };
@@ -147,7 +159,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   }
   /** Other people's loaded messages after a seq. */
   function newAfter(seq: number) {
-    return state.messages.filter((row) => row.seq > seq && row.authorId !== backend.viewerId);
+    return state.messages.filter((row) => row.seq > seq && row.authorId !== backend.viewerId && !row.deleted);
   }
 
   function findLine(): ChannelView["newFrom"] {
@@ -158,7 +170,6 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   }
 
   function buildView(): ChannelView {
-    const stored = new Set(state.messages.map(mine));
     return {
       status: noAccess ? "no-access" : state.cursor === null ? "loading" : "ready",
       messages: [
@@ -168,9 +179,10 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
           body: row.body,
           createdAt: row.createdAt,
           state: "sent",
+          edited: row.edited,
+          deleted: row.deleted,
         })),
-        // The hint can bring your message back before the send itself has answered.
-        ...pending.filter(({ key }) => !stored.has(key)),
+        ...pending,
       ],
       older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
       unread: readSeq === null ? 0 : newAfter(readSeq).length,
@@ -188,8 +200,16 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
 
   function apply(event: ChannelEvent<Row>) {
     state = reduceChannel(state, event);
-    void fetchIfNeeded();
+    // The hint can bring your message back before the send has answered, or without it ever answering.
+    const stored = new Set(state.messages.map(mine));
+    pending = pending.filter(({ key }) => !stored.has(key));
+    lookAgain();
     changed();
+  }
+
+  function lookAgain() {
+    void fetchIfNeeded();
+    void refreshIfNeeded();
   }
 
   async function fetchIfNeeded() {
@@ -220,6 +240,31 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
     }
   }
 
+  /** Reads messages again that may have been edited or deleted. */
+  async function refreshIfNeeded() {
+    if (!disconnect || noAccess || retryTimer !== undefined) return;
+    const wanted = nextRefresh(state, older === "loading");
+    if (!wanted) return;
+    state = reduceChannel(state, { type: "refreshing" });
+    const asked = visit;
+    try {
+      for (let to = wanted.to; ;) {
+        const { rows } = await backend.fetchOlder(channelId, to + 1, wanted.from);
+        if (asked !== visit || noAccess) return;
+        const ends = rows.length === 0 || rows[0]!.seq <= wanted.from;
+        apply({ type: "refreshed", rows, ends });
+        if (ends) return;
+        to = rows[0]!.seq - 1;
+      }
+    } catch (error) {
+      if (asked !== visit || noAccess) return;
+      state = reduceChannel(state, { type: "refreshFailed" });
+      // The ordinary fetch decides whether access is really gone.
+      if (error instanceof NoAccess) return hear({ type: "resync" });
+      retryTimer ??= setTimeout(retryNow, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+    }
+  }
+
   async function loadOlder() {
     if (older === "loading" || noAccess || !disconnect || !hasOlder(state)) return;
     const asked = visit;
@@ -240,6 +285,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
       older = "failed";
       olderTarget = null;
       changed();
+      void refreshIfNeeded();
       // The ordinary fetch decides whether access is really gone.
       if (error instanceof NoAccess) hear({ type: "resync" });
     }
@@ -267,7 +313,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   function retryNow() {
     clearTimeout(retryTimer);
     retryTimer = undefined;
-    void fetchIfNeeded();
+    lookAgain();
   }
 
   function stopTyping(userId: string) {
@@ -281,6 +327,8 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
     switch (event.type) {
       case "hint":
         return apply({ type: "hinted", seq: event.seq });
+      case "change":
+        return apply({ type: "changed", seq: event.seq });
       case "resync":
         // Access may have come back, and there's no reason to sit out the rest of a backoff.
         noAccess = false;
@@ -327,6 +375,20 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
       apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
     } catch {
       update("failed");
+    }
+  }
+
+  async function change(key: string, request: (id: string) => Promise<Row>): Promise<boolean> {
+    const row = state.messages.find((item) => mine(item) === key);
+    if (!row) return false;
+    const asked = visit;
+    try {
+      const changedRow = await request(row.id);
+      if (asked === visit && !noAccess)
+        apply({ type: "refreshed", rows: [{ ...changedRow, clientMsgId: key }], ends: false });
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -391,6 +453,8 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
         body,
         createdAt: new Date().toISOString(),
         state: "sending",
+        edited: false,
+        deleted: false,
       };
       pending = [...pending, message];
       lastTyped = -Infinity;
@@ -406,6 +470,9 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
       pending = pending.filter((item) => item.key !== key || item.state !== "failed");
       changed();
     },
+
+    edit: (key, text) => change(key, (id) => backend.edit({ channelId, id, body: text.trim() })),
+    remove: (key) => change(key, (id) => backend.remove({ channelId, id })),
 
     typed() {
       if (Date.now() - lastTyped < TYPING_EVERY_MS) return;

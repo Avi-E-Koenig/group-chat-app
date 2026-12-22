@@ -1,7 +1,17 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { MAX_BODY, PAGE_SIZE } from "../domain/chat.ts";
-import { markRead, NotAMember, readOlder, readPage, readUnread, sendMessage, SNAPSHOT } from "./messages.ts";
+import {
+  deleteMessage,
+  editMessage,
+  markRead,
+  NotAMember,
+  readOlder,
+  readPage,
+  readUnread,
+  sendMessage,
+  SNAPSHOT,
+} from "./messages.ts";
 import { type TestDb, createTestDb, newClientId, seedTestClubs } from "./testing.ts";
 import { runAs } from "./with-user.ts";
 
@@ -45,7 +55,7 @@ describe("sendMessage", () => {
     expect(new Set(results.map(({ id }) => id)).size).toBe(1);
     expect((await send("ben", "open")).seq).toBe(3);
     const { rows } = await read("cat", "open", 1);
-    expect(rows).toEqual([{ ...results[0], authorId: "ann", body: "once", seq: 2 }, expect.anything()]);
+    expect(rows).toMatchObject([{ id: results[0]!.id, authorId: "ann", body: "once", seq: 2 }, expect.anything()]);
   });
 
   it("keeps the same client id apart in two conversations", async () => {
@@ -131,7 +141,7 @@ describe("read positions", () => {
     await send("ann", "open");
     const gone = await send("ann", "open");
     await send("cat", "open");
-    await db.owner.query("UPDATE messages SET deleted_at = now() WHERE id = $1", [gone.id]);
+    await runAs(db.app, "ann", (tx) => deleteMessage(tx, gone.id));
     expect(await unread("cat")).toEqual({ open: 1 });
     expect((await unread("ann")).open).toBe(1);
     await db.owner.query(`
@@ -220,11 +230,78 @@ describe("mentions", () => {
 
   it.each([
     "INSERT INTO notifications (recipient_id, kind, conversation_id, message_id, seq) VALUES ('ben', 'mention', 'open', 'm_open', 1)",
-    "SELECT access.notify_mentioned(m) FROM messages m",
+    "SELECT access.notify_mentioned(id) FROM messages",
     "DELETE FROM notifications",
   ])("can't be forged or removed by the app: %s", async (query) => {
     await expect(runAs(db.app, "ann", (tx) => tx.execute(sql.raw(query)))).rejects.toMatchObject({
       cause: { code: "42501" },
     });
+  });
+});
+
+describe("editing and deleting", () => {
+  const edit = (user: string, id: string, body: string) => runAs(db.app, user, (tx) => editMessage(tx, id, body));
+  const remove = (user: string, id: string) => runAs(db.app, user, (tx) => deleteMessage(tx, id));
+  const stored = async (id: string) => (await db.owner.query("SELECT * FROM messages WHERE id = $1", [id])).rows[0];
+  const notified = async (id: string) =>
+    (
+      await db.owner.query("SELECT recipient_id AS r FROM notifications WHERE message_id = $1 ORDER BY 1", [id])
+    ).rows.map(({ r }) => r);
+
+  it("changes the text, says so, and keeps its place", async () => {
+    const { id, seq, createdAt } = await send("cat", "open", "frist");
+    expect(await edit("cat", id, " first ")).toMatchObject({ id, seq, createdAt, body: "first", edited: true, rev: 1 });
+    expect(await edit("cat", id, "first")).toMatchObject({ rev: 1 });
+    expect((await read("ann", "open")).rows.at(-1)).toMatchObject({ body: "first", edited: true, deleted: false });
+    await expect(edit("cat", id, "  ")).rejects.toBeInstanceOf(RangeError);
+  });
+
+  it("erases the text and the notifications, and leaves the place", async () => {
+    const { id, seq } = await send("ann", "open", "hi <@cat>");
+    await edit("ann", id, "secret for <@cat>");
+    expect(await remove("ann", id)).toMatchObject({ id, seq, body: "", deleted: true, rev: 2 });
+    expect(await remove("ann", id)).toMatchObject({ rev: 2 });
+    expect(JSON.stringify(await stored(id))).not.toContain("secret");
+    expect(await notified(id)).toEqual([]);
+    expect(await unread("cat")).toEqual({ open: 0 });
+    await expect(edit("ann", id, "back")).rejects.toBeInstanceOf(NotAMember);
+    expect((await send("ann", "open", "next")).seq).toBe(seq + 1);
+  });
+
+  it("notifies only people who are newly mentioned, and forgets those who no longer are", async () => {
+    const { id } = await send("ann", "open", "<@ben>");
+    const before = (await db.owner.query("SELECT id FROM notifications WHERE recipient_id = 'ben'")).rows;
+    await edit("ann", id, "<@ben> and <@cat>");
+    expect(await notified(id)).toEqual(["ben", "cat"]);
+    expect((await db.owner.query("SELECT id FROM notifications WHERE recipient_id = 'ben'")).rows).toEqual(before);
+    await edit("ann", id, "only <@cat>");
+    expect(await notified(id)).toEqual(["cat"]);
+  });
+
+  it("refuses anyone but the author, and the author once they have left", async () => {
+    const { id } = await send("ben", "secret", "mine");
+    for (const user of ["ann", "cat", "dan"]) {
+      await expect(edit(user, id, "theirs")).rejects.toBeInstanceOf(NotAMember);
+      await expect(remove(user, id)).rejects.toBeInstanceOf(NotAMember);
+    }
+    await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'secret' AND profile_id = 'ben'");
+    await expect(edit("ben", id, "still mine")).rejects.toBeInstanceOf(NotAMember);
+    await expect(remove("ben", id)).rejects.toBeInstanceOf(NotAMember);
+    expect((await stored(id)).body).toBe("mine");
+  });
+
+  it("can only be done through the functions", async () => {
+    for (const query of ["UPDATE messages SET body = 'x'", "DELETE FROM messages"]) {
+      await expect(runAs(db.app, "ann", (tx) => tx.execute(sql.raw(query)))).rejects.toMatchObject({
+        cause: { code: "42501" },
+      });
+    }
+  });
+
+  it("settles when an edit and a deletion arrive together", async () => {
+    const { id } = await send("ann", "open", "one <@cat>");
+    await Promise.allSettled([edit("ann", id, "two <@ben>"), remove("ann", id), edit("ann", id, "three <@cat>")]);
+    expect(await stored(id)).toMatchObject({ body: "" });
+    expect(await notified(id)).toEqual([]);
   });
 });

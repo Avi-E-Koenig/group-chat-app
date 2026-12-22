@@ -30,9 +30,14 @@ export type Row = {
   id: string;
   seq: number;
   authorId: string;
+  /** Empty once deleted. */
   body: string;
   /** ISO 8601. */
   createdAt: string;
+  edited: boolean;
+  deleted: boolean;
+  /** Goes up with every change, so the newest copy of a message is known. */
+  rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */
   clientMsgId?: string;
 };

@@ -1,4 +1,4 @@
-import type { Mentionable } from "./body.ts";
+import { type Mentionable, parseBody } from "./body.ts";
 import { isOpen, type Person } from "./chat.ts";
 
 /** A name chosen from the suggestions: `text.slice(start, end)` shows it, and `token` is what gets sent. */
@@ -40,6 +40,24 @@ export function encodeDraft({ text, mentions }: Draft): string {
     from = end;
   }
   return body + text.slice(from);
+}
+
+/** The other way round, to edit a message. Every mention keeps its token, also when its name is no longer known. */
+export function decodeDraft(
+  body: string,
+  people: ReadonlyMap<string, Person>,
+  channels: readonly Mentionable[],
+): Draft {
+  let text = "";
+  const mentions: Mention[] = [];
+  for (const token of body.split(/(<[@#][\w-]+>)/)) {
+    const [part] = parseBody(token, people, channels);
+    if (!part) continue;
+    const start = text.length;
+    text += part.type === "text" ? part.text : `${part.type === "person" ? "@" : "#"}${part.name}`;
+    if (part.type !== "text") mentions.push({ start, end: text.length, token });
+  }
+  return { text, mentions };
 }
 
 /** The "@fra" being typed: where it starts, and what comes after the sign. */

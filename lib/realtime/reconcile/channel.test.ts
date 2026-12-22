@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { type ChannelEvent, type Sequenced, nextFetch, openChannel, reduceChannel } from "./channel";
+import { type ChannelEvent, type Sequenced, nextFetch, nextRefresh, openChannel, reduceChannel } from "./channel";
 
-const row = (seq: number): Sequenced => ({ id: `m_${seq}`, seq });
+const row = (seq: number): Sequenced => ({ id: `m_${seq}`, seq, rev: 0 });
 const rows = (...seqs: number[]) => seqs.map(row);
 const run = (...events: ChannelEvent<Sequenced>[]) => events.reduce(reduceChannel, openChannel<Sequenced>());
 const seqs = (state: { messages: readonly Sequenced[] }) => state.messages.map(({ seq }) => seq);
@@ -15,6 +15,24 @@ describe("channel reconcile", () => {
   it("asks for the newest page first, then rests", () => {
     expect(nextFetch(run())).toEqual({ after: null });
     expect(nextFetch(run(...loaded))).toBeNull();
+  });
+
+  it("finds a message whose first news is an edit", () => {
+    const state = run(requested, received(0), { type: "changed", seq: 1 });
+    expect(nextFetch(state)).toEqual({ after: 0 });
+  });
+
+  it("remembers an edit of a message that isn't loaded yet", () => {
+    const edited = run(...loaded, { type: "changed", seq: 4 }, { type: "changed", seq: 2 }, { type: "refreshing" });
+    expect(edited.refreshing).toEqual({ from: 2, to: 2 });
+    // The late answer to the send, from before the edit.
+    const late = [{ type: "refreshed", rows: rows(2), ends: true } as const, { type: "sent", row: row(4) } as const];
+    expect(nextRefresh(late.reduce(reduceChannel<Sequenced>, edited), false)).toEqual({ from: 4, to: 4 });
+  });
+
+  it("accepts rows from a server that doesn't count changes", () => {
+    const old = { id: "m_1", seq: 1 } as Sequenced;
+    expect(seqs(run(requested, { type: "received", rows: [old], latestSeq: 1 }))).toEqual([1]);
   });
 
   it("rests on an empty channel, and picks up its first message", () => {

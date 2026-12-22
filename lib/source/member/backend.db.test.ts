@@ -1,9 +1,20 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readClub } from "../../db/clubs.ts";
-import { markRead, NotAMember, readOlder, readPage, readUnread, sendMessage, SNAPSHOT } from "../../db/messages.ts";
+import {
+  deleteMessage,
+  editMessage,
+  markRead,
+  NotAMember,
+  readOlder,
+  readPage,
+  readUnread,
+  sendMessage,
+  SNAPSHOT,
+} from "../../db/messages.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
+import type { Row } from "../../domain/chat.ts";
 import { type BackendEvent, createChatSource, NoAccess, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
 
@@ -14,8 +25,17 @@ beforeAll(async () => {
   db = await createTestDb();
 });
 afterAll(() => db.drop());
+/** The previous test may still be saving a read position, and Postgres then stops one of the two. */
+async function truncate() {
+  const query = () => db.owner.query("TRUNCATE profiles, clubs, realtime_jobs CASCADE");
+  await query().catch((error: { code?: string }) => {
+    if (error.code !== "40P01") throw error;
+    return query();
+  });
+}
+
 beforeEach(async () => {
-  await db.owner.query("TRUNCATE profiles, clubs, realtime_jobs CASCADE");
+  await truncate();
   await seedTestClubs(db.owner);
 });
 
@@ -27,6 +47,12 @@ describeChatSource("member", async () => {
   const tell = (event: BackendEvent) => listeners.forEach((listen) => listen(event));
   const send = (userId: string, conversationId: string, clientMsgId: string, body: string) =>
     runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body }));
+
+  const changed = (row: Row) => {
+    tell({ type: "change", seq: row.seq });
+    tellWatchers({ type: "changed" });
+    return row;
+  };
 
   return {
     source: createChatSource({
@@ -40,6 +66,8 @@ describeChatSource("member", async () => {
           throw error instanceof NotAMember ? new NoAccess() : error;
         }),
       send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
+      edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
+      remove: async ({ id }) => changed(await runAs(db.app, "cat", (tx) => deleteMessage(tx, id))),
       connect(_id, listen) {
         listeners.add(listen);
         return () => listeners.delete(listen);

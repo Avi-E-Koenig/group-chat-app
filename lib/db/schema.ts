@@ -123,11 +123,17 @@ export const messages = pgTable(
     createdAt: moment("created_at")
       .notNull()
       .default(sql`clock_timestamp()`),
-    /** A deleted message keeps its seq as a tombstone. */
+    editedAt: moment("edited_at"),
+    /** A deleted message keeps its seq as a tombstone, and loses its text. */
     deletedAt: moment("deleted_at"),
+    /** Goes up with every edit and the deletion, so an older copy that arrives late is recognized. */
+    rev: integer("rev").notNull().default(0),
   },
   (table) => [
-    check("body_length", sql`length(${table.body}) between 1 and 4000`),
+    check(
+      "body_length",
+      sql`case when ${table.deletedAt} is null then length(${table.body}) between 1 and 4000 else ${table.body} = '' end`,
+    ),
     unique().on(table.conversationId, table.seq),
     unique().on(table.conversationId, table.authorId, table.clientMsgId),
     index().on(table.conversationId, table.createdAt, table.id),

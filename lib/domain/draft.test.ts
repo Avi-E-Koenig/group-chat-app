@@ -1,6 +1,15 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Draft, editDraft, EMPTY_DRAFT, encodeDraft, findSearch, pickSuggestion, suggest } from "./draft.ts";
+import {
+  decodeDraft,
+  type Draft,
+  editDraft,
+  EMPTY_DRAFT,
+  encodeDraft,
+  findSearch,
+  pickSuggestion,
+  suggest,
+} from "./draft.ts";
 
 const fran = { id: "u_fran", name: "Fran Whitlock", token: "<@u_fran>" };
 const routes = { id: "c_routes", name: "routes", token: "<#c_routes>" };
@@ -44,7 +53,7 @@ describe("a draft", () => {
       pick: fc.option(fc.constantFrom(...names)),
     });
     fc.assert(
-      fc.property(fc.array(step, { maxLength: 25 }), (steps) => {
+      fc.property(fc.array(step, { maxLength: 25, size: "max" }), (steps) => {
         let draft: Draft = EMPTY_DRAFT;
         for (const { from, to, insert, pick } of steps) {
           const [start, end] = [from, to].map((n) => n % (draft.text.length + 1)).toSorted((a, b) => a - b) as [
@@ -63,6 +72,22 @@ describe("a draft", () => {
       }),
       { numRuns: 2000 },
     );
+  });
+});
+
+describe("editing a sent message", () => {
+  const people = new Map([["u_fran", { id: "u_fran", name: "Fran Whitlock", avatarSeed: "" }]]);
+  const channels = [
+    { id: "c_routes", name: "routes", isPrivate: false },
+    { id: "c_secret", isPrivate: true as const },
+  ];
+
+  it("shows names, and sends back the same tokens if nothing changes", () => {
+    const body = "Ask <@u_fran> or <@u_gone>, in <#c_routes> or <#c_secret>.\nThanks";
+    const draft = decodeDraft(body, people, channels);
+    expect(draft.text).toBe("Ask @Fran Whitlock or @former member, in #routes or #private channel.\nThanks");
+    expect(encodeDraft(draft)).toBe(body);
+    expect(encodeDraft(type(draft, "Please: ", 0))).toBe(`Please: ${body}`);
   });
 });
 

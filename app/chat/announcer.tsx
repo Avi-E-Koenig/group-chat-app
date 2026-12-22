@@ -35,6 +35,7 @@ export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) 
       view.messages.findIndex(({ key }) => seen.has(key)),
     );
     for (const message of view.messages.slice(from)) {
+      if (message.deleted) continue;
       const text = bodyText(parseBody(message.body, people, channels));
       if (message.state === "failed" && seen.get(message.key) !== "failed") waiting.current.push(`Not sent: ${text}`);
       if (seen.has(message.key) || message.authorId === viewerId) continue;

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
@@ -14,6 +14,9 @@ const columns = {
   body: messages.body,
   createdAt: messages.createdAt,
   clientMsgId: messages.clientMsgId,
+  edited: sql<boolean>`${messages.editedAt} is not null`,
+  deleted: sql<boolean>`${messages.deletedAt} is not null`,
+  rev: messages.rev,
 };
 
 const toRow = (stored: Omit<Row, "createdAt"> & { createdAt: Date }): Row => ({
@@ -27,21 +30,47 @@ export class NotAMember extends Error {}
 export async function sendMessage(
   tx: Tx,
   message: { conversationId: string; clientMsgId: string; body: string },
-): Promise<Row> {
-  const body = message.body.trim();
+): Promise<Written> {
+  const body = cleanBody(message.body);
+  return written(tx, sql`access.send_message(${message.conversationId}, ${message.clientMsgId}, ${body})`);
+}
+
+/** Changes the user's own message, while they are in the conversation. Throws `NotAMember` for any other. */
+export const editMessage = (tx: Tx, messageId: string, body: string): Promise<Written> =>
+  written(tx, sql`access.edit_message(${messageId}, ${cleanBody(body)})`);
+
+/** Erases the text and the notifications of the user's own message. What's left says that it was deleted. */
+export const deleteMessage = (tx: Tx, messageId: string): Promise<Written> =>
+  written(tx, sql`access.delete_message(${messageId})`);
+
+function cleanBody(text: string): string {
+  const body = text.trim();
   if (body.length === 0 || body.length > MAX_BODY) throw new RangeError(`A message has 1 to ${MAX_BODY} characters`);
+  return body;
+}
+
+/** With its channel, which the database knows better than whoever asked. */
+export type Written = Row & { channelId: string };
+
+/** The message as one of the writing functions left it. */
+async function written(tx: Tx, call: SQL): Promise<Written> {
   const [row] = await tx
     .select({
-      id: sql<string>`sent.id`,
-      seq: sql<number>`sent.seq`,
-      authorId: sql<string>`sent.author_id`,
-      body: sql<string>`sent.body`,
-      createdAt: sql`sent.created_at`.mapWith(messages.createdAt),
-      clientMsgId: sql<string>`sent.client_msg_id`,
+      channelId: sql<string>`done.conversation_id`,
+      id: sql<string>`done.id`,
+      seq: sql<number>`done.seq`,
+      authorId: sql<string>`done.author_id`,
+      body: sql<string>`done.body`,
+      createdAt: sql`done.created_at`.mapWith(messages.createdAt),
+      clientMsgId: sql<string>`done.client_msg_id`,
+      edited: sql<boolean>`done.edited_at is not null`,
+      deleted: sql<boolean>`done.deleted_at is not null`,
+      rev: sql<number>`done.rev`,
     })
-    .from(sql`access.send_message(${message.conversationId}, ${message.clientMsgId}, ${body}) as sent`);
+    .from(sql`${call} as done`);
   if (!row) throw new NotAMember();
-  return toRow(row);
+  const { channelId, ...stored } = row;
+  return { ...toRow(stored), channelId };
 }
 
 /**

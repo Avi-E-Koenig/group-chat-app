@@ -116,7 +116,7 @@ sequenceDiagram
   action-->>other: message 18
 ```
 
-- Writes go through server actions running in `withUser`. The user's identity comes from the Better Auth session, never from the client.
+- Writes run in `withUser`. Sending, editing and deleting messages are ordinary requests with a time limit rather than server actions (changed 2026-12-22): Next.js runs a page's actions one at a time, so on a dead connection one stuck send would hold up every later one. The user's identity comes from the Better Auth session, never from the client.
 - **No duplicate sends:**
   1. The send, one database function, takes the channel lock first.
   2. It checks unique `(channel, sender, client_msg_id)`.

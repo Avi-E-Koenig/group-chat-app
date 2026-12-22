@@ -1,12 +1,15 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Lock, Pencil, Trash2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BodyPart, type Mentionable, parseBody } from "@/lib/domain/body";
 import { countLabel, type Person } from "@/lib/domain/chat";
+import type { SuggestFrom } from "@/lib/domain/draft";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
+import { Composer, LINK_BUTTON } from "./composer";
+import { DeleteDialog } from "./delete-dialog";
 
 type Props = {
   messages: ViewMessage[];
@@ -22,6 +25,9 @@ type Props = {
   onLook: (newestOnScreen: boolean) => void;
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
+  onEdit: (key: string, body: string) => Promise<boolean>;
+  onDelete: (key: string) => Promise<boolean>;
+  suggestFrom: SuggestFrom;
 };
 
 const NEAR_BOTTOM_PX = 80;
@@ -44,6 +50,9 @@ export function MessageList({
   onLook,
   onRetry,
   onDiscard,
+  onEdit,
+  onDelete,
+  suggestFrom,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -54,6 +63,8 @@ export function MessageList({
   const wantsLine = useRef(false);
   const [atLatest, setAtLatest] = useState(true);
   const [active, setActive] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const placed = useMemo(() => placeMessages(messages), [messages]);
   const firstKey = messages[0]?.key;
   const last = messages.at(-1);
@@ -94,6 +105,22 @@ export function MessageList({
     if (!landed.current) return;
     if (unread === 0 || !toLine()) toLatest();
   }
+
+  /** The form or the dialog goes away, and with it the focus. */
+  function finish(key: string) {
+    setEditing(null);
+    setDeleting(null);
+    focusMessage(key);
+  }
+
+  // The form is taller than the message was, and its buttons are at the bottom.
+  const onEditing = useEffectEvent(() => {
+    const form = editing === null ? null : find(editing);
+    if (!form) return;
+    const view = scroller.current!;
+    view.scrollTop += Math.max(0, form.getBoundingClientRect().bottom - view.getBoundingClientRect().bottom + 8);
+  });
+  useEffect(() => onEditing(), [editing]);
 
   // Older messages push everything down, so scroll by as much and what they're reading stays put.
   useLayoutEffect(() => {
@@ -201,6 +228,8 @@ export function MessageList({
           {placed.map(({ message, startsDay, grouped: follows }) => {
             const isFirstNew = message.key === newFrom?.key;
             const grouped = follows && !isFirstNew;
+            const isMine = message.authorId === viewerId && message.state === "sent" && !message.deleted;
+            const isEdited = isMine && editing === message.key;
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
             const isOnline = online.includes(author.id);
             return (
@@ -224,7 +253,7 @@ export function MessageList({
                   data-message={message.key}
                   tabIndex={message.key === stop ? 0 : -1}
                   onFocus={() => setActive(message.key)}
-                  className={`group focus-ring flex scroll-my-4 gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
+                  className={`group focus-ring relative flex scroll-my-4 gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
                     message.state === "failed" ? "bg-danger-tint" : "hover:bg-card"
                   } ${grouped ? "" : "mt-2"}`}
                 >
@@ -245,12 +274,28 @@ export function MessageList({
                         </time>
                       )}
                     </h2>
-                    <p
-                      className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
-                    >
-                      <Body parts={parseBody(message.body, people, channels)} />
-                      {message.state === "sending" && <span className="text-xs"> Sending…</span>}
-                    </p>
+                    {isEdited ? (
+                      <Composer
+                        to=""
+                        suggestFrom={suggestFrom}
+                        onSend={() => {}}
+                        editing={{
+                          body: message.body,
+                          onSave: (body) => onEdit(message.key, body),
+                          onClose: () => finish(message.key),
+                        }}
+                      />
+                    ) : message.deleted ? (
+                      <p className="text-base text-ink-2 italic">Message deleted</p>
+                    ) : (
+                      <p
+                        className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
+                      >
+                        <Body parts={parseBody(message.body, people, channels)} />
+                        {message.edited && <span className="text-xs text-ink-2"> (edited)</span>}
+                        {message.state === "sending" && <span className="text-xs"> Sending…</span>}
+                      </p>
+                    )}
                     {message.state === "failed" && (
                       <p className="flex flex-wrap items-center gap-x-3 text-sm-strong text-danger">
                         <span className="flex items-center gap-1.5">
@@ -280,12 +325,37 @@ export function MessageList({
                       </p>
                     )}
                   </div>
+                  {isMine && !isEdited && (
+                    // Shown on hover, and while the message has the focus: by keyboard, or after a tap. The bigger targets on
+                    // a phone sit higher, so that they don't cover the message itself.
+                    <div className="invisible absolute -top-9 right-3 flex rounded-md bg-ground p-0.5 text-ink-2 shadow-sm ring-1 ring-rule group-focus-within:visible group-hover:visible group-focus:visible tablet:-top-3">
+                      <button
+                        type="button"
+                        aria-label="Edit message"
+                        tabIndex={message.key === stop ? 0 : -1}
+                        onClick={() => setEditing(message.key)}
+                        className={ACTION}
+                      >
+                        <Pencil aria-hidden size={16} strokeWidth={1.75} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Delete message"
+                        tabIndex={message.key === stop ? 0 : -1}
+                        onClick={() => setDeleting(message.key)}
+                        className={ACTION}
+                      >
+                        <Trash2 aria-hidden size={16} strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  )}
                 </article>
               </li>
             );
           })}
         </ol>
       </div>
+      {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
       {newFrom?.key === null && (
         <button
           type="button"
@@ -319,7 +389,7 @@ export function MessageList({
 const JUMP_BUTTON =
   "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
-const LINK_BUTTON = "focus-ring min-h-11 rounded-xs underline underline-offset-4 tablet:min-h-8";
+const ACTION = "focus-ring grid size-11 place-items-center rounded-sm hover:bg-card tablet:size-8";
 const FORMER_MEMBER: Person = { id: "", name: "Former member", avatarSeed: "former-member" };
 
 function Body({ parts }: { parts: BodyPart[] }) {

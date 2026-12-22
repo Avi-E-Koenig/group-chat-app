@@ -6,6 +6,7 @@ import {
   type Sequenced,
   hasOlder,
   nextFetch,
+  nextRefresh,
   openChannel,
   reduceChannel,
 } from "./channel";
@@ -17,15 +18,24 @@ class World {
   log: Sequenced[] = [];
   /** Hints published but not delivered. */
   wire: number[] = [];
-  /** Own messages committed but not confirmed to the client yet. */
-  unconfirmed: number[] = [];
+  /** The same for edits and deletions. */
+  changes: number[] = [];
+  /** The latest news of each message, if the client has heard nothing since. */
+  unheard = new Map<number, "hinted" | "changed">();
+  /** Own messages committed but not confirmed to the client yet, as they were then. */
+  unconfirmed: Sequenced[] = [];
   state: ChannelState<Sequenced> = openChannel();
   /** Where the first page began, noted from the server's side. */
   private start: number | null = null;
   /** The running request for older messages. */
-  private digging: { before: number } | null = null;
-  /** The running fetch. `logged` is the log's length at the moment the server read it, once it has. */
-  private reading: { after: number | null; logged: number | null } | null = null;
+  private digging: { before: number; log: Sequenced[] | null } | null = null;
+  /** The running request for messages that changed. */
+  private refreshing: { from: number; to: number; log: Sequenced[] | null } | null = null;
+  /** The running fetch. `log` is what the server read for it, once it has. */
+  private reading: { after: number | null; log: Sequenced[] | null } | null = null;
+
+  /** The newest copy of each message the client has had. */
+  private shown = new Map<number, number>();
 
   apply(event: ChannelEvent<Sequenced>) {
     const before = this.state.cursor ?? 0;
@@ -40,73 +50,113 @@ class World {
     expect(seqs).toEqual([...new Set(seqs)].sort((a, b) => a - b));
     if (cursor === null || this.start === null) return;
     expect(cursor).toBeGreaterThanOrEqual(before);
-    expect(messages.filter(({ seq }) => seq <= cursor)).toEqual(this.log.slice(this.start - 1, cursor));
+    const complete = messages.filter(({ seq }) => seq <= cursor);
+    expect(complete.map(({ id }) => id)).toEqual(this.log.slice(this.start - 1, cursor).map(({ id }) => id));
+    // Nothing ever goes back to an older copy.
+    for (const { seq, rev } of messages) {
+      expect(rev).toBeGreaterThanOrEqual(this.shown.get(seq) ?? 0);
+      this.shown.set(seq, rev);
+    }
   }
 
   commit() {
     const seq = this.log.length + 1;
-    this.log.push({ id: `m_${seq}`, seq });
+    this.log.push({ id: `m_${seq}`, seq, rev: 0 });
     this.wire.push(seq);
-    return seq;
+    this.unheard.set(seq, "hinted");
+    return this.log.at(-1)!;
+  }
+
+  /** Someone edits or deletes a message. */
+  change(pick: number) {
+    const row = this.log[pick % this.log.length];
+    if (!row) return;
+    this.log[row.seq - 1] = { ...row, rev: row.rev + 1 };
+    this.changes.push(row.seq);
+    this.unheard.set(row.seq, "changed");
   }
 
   /** Delivers, repeats or loses one waiting hint, in any order. */
-  hint(pick: number, fate: "deliver" | "repeat" | "drop") {
-    const index = pick % this.wire.length;
-    const seq = this.wire[index];
+  hint(type: "hinted" | "changed", pick: number, fate: "deliver" | "repeat" | "drop") {
+    const wire = type === "hinted" ? this.wire : this.changes;
+    const index = pick % wire.length;
+    const seq = wire[index];
     if (seq === undefined) return;
-    if (fate !== "repeat") this.wire.splice(index, 1);
-    if (fate !== "drop") this.apply({ type: "hinted", seq });
+    if (fate !== "repeat") wire.splice(index, 1);
+    if (fate === "drop") return;
+    if (type === "changed" || this.unheard.get(seq) === "hinted") this.unheard.delete(seq);
+    this.apply({ type, seq });
   }
 
   confirm(pick: number, arrives: boolean) {
-    const [seq] = this.unconfirmed.splice(pick % this.unconfirmed.length, 1);
-    if (seq !== undefined && arrives) this.apply({ type: "sent", row: this.log[seq - 1]! });
+    const [row] = this.unconfirmed.splice(pick % this.unconfirmed.length, 1);
+    if (row && arrives) this.apply({ type: "sent", row });
   }
 
   startFetch() {
     const fetch = nextFetch(this.state);
     if (!fetch) return;
-    this.reading = { ...fetch, logged: null };
+    this.reading = { ...fetch, log: null };
     this.apply({ type: "requested" });
   }
 
-  /** The server takes its snapshot, at any moment between the request and the response. */
+  /** The server takes its snapshot, at any moment between a request and its response. */
   read() {
-    if (this.reading) this.reading.logged ??= this.log.length;
+    for (const request of [this.reading, this.digging, this.refreshing]) if (request) request.log ??= [...this.log];
   }
 
   finishFetch(ok: boolean) {
     if (!this.reading) return;
     this.read();
-    const { after, logged } = this.reading;
+    const { after, log } = this.reading as { after: number | null; log: Sequenced[] };
     this.reading = null;
     if (!ok) return this.apply({ type: "failed" });
-    const log = this.log.slice(0, logged!);
     const rows = after === null ? log.slice(-PAGE) : log.filter(({ seq }) => seq > after).slice(0, PAGE);
     this.start ??= Math.max(1, log.length - PAGE + 1);
     this.apply({ type: "received", rows, latestSeq: log.length });
   }
 
   startOlder() {
-    if (!this.digging && hasOlder(this.state)) this.digging = { before: this.state.start! };
+    if (!this.digging && hasOlder(this.state)) this.digging = { before: this.state.start!, log: null };
   }
 
   finishOlder(ok: boolean) {
+    this.read();
     const { digging } = this;
     this.digging = null;
     if (!digging || !ok) return;
-    const rows = this.log.filter(({ seq }) => seq < digging.before).slice(-PAGE);
+    const rows = digging.log!.filter(({ seq }) => seq < digging.before).slice(-PAGE);
     this.start = rows[0]!.seq;
-    this.apply({ type: "older", ...digging, rows });
+    this.apply({ type: "older", before: digging.before, rows });
+  }
+
+  startRefresh() {
+    const wanted = nextRefresh(this.state, this.digging !== null);
+    if (!wanted) return;
+    this.refreshing = { ...wanted, log: null };
+    this.apply({ type: "refreshing" });
+  }
+
+  finishRefresh(ok: boolean) {
+    this.read();
+    const { refreshing } = this;
+    this.refreshing = null;
+    if (!refreshing) return;
+    if (!ok) return this.apply({ type: "refreshFailed" });
+    const { from, to, log } = refreshing;
+    this.apply({ type: "refreshed", rows: log!.filter(({ seq }) => seq >= from && seq <= to), ends: true });
   }
 
   settle() {
     this.finishFetch(true);
-    for (let i = 0; nextFetch(this.state); i++) {
-      if (i > this.log.length + 2) throw new Error("keeps fetching without settling");
+    this.finishOlder(true);
+    this.finishRefresh(true);
+    for (let i = 0; nextFetch(this.state) || nextRefresh(this.state, false); i++) {
+      if (i > this.log.length + 4) throw new Error("keeps fetching without settling");
       this.startFetch();
       this.finishFetch(true);
+      this.startRefresh();
+      this.finishRefresh(true);
     }
   }
 
@@ -133,6 +183,14 @@ const step = fc.oneof(
     pick: fc.nat(20),
     fate: fc.constantFrom("deliver" as const, "repeat" as const, "drop" as const),
   }),
+  fc.record({ do: fc.constant("change" as const), pick: fc.nat(20) }),
+  fc.record({
+    do: fc.constant("hint of change" as const),
+    pick: fc.nat(20),
+    fate: fc.constantFrom("deliver" as const, "repeat" as const, "drop" as const),
+  }),
+  fc.record({ do: fc.constant("start refresh" as const) }),
+  fc.record({ do: fc.constant("finish refresh" as const), ok: fc.boolean() }),
   fc.record({ do: fc.constant("start" as const) }),
   fc.record({ do: fc.constant("read" as const) }),
   fc.record({ do: fc.constant("finish" as const), ok: fc.boolean() }),
@@ -148,7 +206,11 @@ function play(steps: readonly Step[]) {
     if (s.do === "theirs") world.commit();
     if (s.do === "mine") world.unconfirmed.push(world.commit());
     if (s.do === "confirm") world.confirm(s.pick, s.arrives);
-    if (s.do === "hint") world.hint(s.pick, s.fate);
+    if (s.do === "hint") world.hint("hinted", s.pick, s.fate);
+    if (s.do === "change") world.change(s.pick);
+    if (s.do === "hint of change") world.hint("changed", s.pick, s.fate);
+    if (s.do === "start refresh") world.startRefresh();
+    if (s.do === "finish refresh") world.finishRefresh(s.ok);
     if (s.do === "start") world.startFetch();
     if (s.do === "read") world.read();
     if (s.do === "finish") world.finishFetch(s.ok);
@@ -159,7 +221,8 @@ function play(steps: readonly Step[]) {
   return world;
 }
 
-const steps = fc.array(step, { maxLength: 60 });
+// `size`: without it, runs are about five steps long, whatever the maximum.
+const steps = fc.array(step, { maxLength: 80, size: "max" });
 
 /** Undelivered hints and confirmations are simply lost in both properties. */
 describe("channel reconcile, whatever the network does", () => {
@@ -172,19 +235,21 @@ describe("channel reconcile, whatever the network does", () => {
         world.expectInStep();
         world.readToTheBeginning();
       }),
-      { numRuns: 2000 },
+      { numRuns: 10_000 },
     );
   });
 
-  it("matches the server without one, as long as the newest message's hint arrives", async () => {
+  it("matches the server without one, as long as the last news of each message arrives", async () => {
     await fc.assert(
       fc.property(steps, (list) => {
         const world = play(list);
-        if (world.log.length > 0) world.apply({ type: "hinted", seq: world.log.length });
+        for (const [seq, type] of world.unheard) {
+          if (type === "changed" || seq === world.log.length) world.apply({ type, seq });
+        }
         world.settle();
         world.expectInStep();
       }),
-      { numRuns: 2000 },
+      { numRuns: 10_000 },
     );
   });
 });

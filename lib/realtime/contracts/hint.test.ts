@@ -8,6 +8,10 @@ describe("parseHint", () => {
     expect(parseHint({ ...hint, body: "secret" })).toEqual(hint);
   });
 
+  it("accepts news of a change", () => {
+    expect(parseHint({ ...hint, type: "changed" })).toEqual({ ...hint, type: "changed" });
+  });
+
   it.each([
     ["nothing", undefined],
     ["null", null],

@@ -11,6 +11,9 @@ const row = (seq: number, extra: Partial<Row> = {}): Row => ({
   authorId: "ben",
   body: `message ${seq}`,
   createdAt: "2027-01-10T10:00:00.000Z",
+  edited: false,
+  deleted: false,
+  rev: 0,
   ...extra,
 });
 
@@ -21,6 +24,8 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
     fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
+    edit: vi.fn<Backend["edit"]>(async ({ body }) => row(1, { authorId: "ann", body, edited: true, rev: 1 })),
+    remove: vi.fn<Backend["remove"]>(async () => row(1, { authorId: "ann", body: "", deleted: true, rev: 1 })),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),
@@ -206,7 +211,9 @@ it("doesn't show a send that is confirmed while the channel is closed, until it 
   sending.resolve(row(2, { body: "bye" }));
   await flush();
   expect(channel.getView().messages).toEqual([]);
-  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(1), row(2, { body: "bye" })], latestSeq: 2 });
+  const rows = [row(1), row(2, { body: "bye" })];
+  backend.fetchMessages.mockResolvedValueOnce({ rows, latestSeq: 2 });
+  backend.fetchOlder.mockResolvedValue({ rows });
   channel.subscribe(() => {});
   await flush();
   expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1", "bye"]);
@@ -249,4 +256,53 @@ it("ignores older messages that arrive after access is lost, or on a later visit
   late[1]!.resolve({ rows: [row(2)] });
   await flush();
   expect(channel.getView()).toMatchObject({ older: "more", messages: [{ body: "message 3" }] });
+});
+
+it("reads a message again when someone changed it, and everything loaded after a reconnect", async () => {
+  const { backend, channel, hear } = open({
+    fetchMessages: vi.fn(async (_id: string, after: number | null) => ({
+      rows: after === null ? [row(1), row(2), row(3)] : [],
+      latestSeq: 3,
+    })),
+  });
+  await flush();
+  backend.fetchOlder.mockClear();
+  backend.fetchOlder.mockResolvedValueOnce({ rows: [row(2, { body: "better", edited: true, rev: 1 })] });
+  hear({ type: "change", seq: 2 });
+  await flush();
+  expect(backend.fetchOlder.mock.calls).toEqual([["open", 3, 2]]);
+  expect(channel.getView().messages[1]).toMatchObject({ body: "better", edited: true });
+
+  backend.fetchOlder.mockRejectedValueOnce(new Error("offline"));
+  hear({ type: "resync" });
+  await flush();
+  backend.fetchOlder.mockResolvedValueOnce({
+    rows: [row(1, { body: "", deleted: true, rev: 1 }), row(2), row(3)],
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(backend.fetchOlder.mock.lastCall).toEqual(["open", 4, 1]);
+  // The answer's copy of the second message is older than the one on screen.
+  expect(channel.getView().messages).toMatchObject([
+    { deleted: true, body: "" },
+    { body: "better" },
+    { body: "message 3" },
+  ]);
+});
+
+it("forgets a send without an answer once the message turns up", async () => {
+  const { backend, channel, stop, hear } = open({ send: () => Promise.reject(new Error("no answer")) });
+  await flush();
+  channel.send("sent after all");
+  await flush();
+  const { key } = channel.getView().messages.at(-1)!;
+  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(2, { authorId: "ann", clientMsgId: key })], latestSeq: 2 });
+  hear({ type: "hint", seq: 2 });
+  await flush();
+  expect(channel.getView().messages).toMatchObject([{ body: "message 1" }, { key, state: "sent" }]);
+  // Closing the channel lets go of what was loaded. The failed copy must not come back in its place.
+  stop();
+  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(1)], latestSeq: 1 });
+  channel.subscribe(() => {});
+  await flush();
+  expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1"]);
 });

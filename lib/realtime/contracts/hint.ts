@@ -3,7 +3,8 @@
  * the client fetches the change from Postgres, where RLS decides whether it may see it.
  */
 export type Hint = {
-  type: "message";
+  /** A new message, or an earlier one that was edited or deleted. */
+  type: "message" | "changed";
   channelId: string;
   id: string;
   /** The message's position in its channel, counting from 1 without gaps (ADR 0003). */
@@ -21,7 +22,7 @@ const isSeq = (value: unknown): value is number =>
 export function parseHint(payload: unknown): Hint | null {
   if (typeof payload !== "object" || payload === null) return null;
   const { type, channelId, id, seq } = payload as Record<string, unknown>;
-  if (type !== "message" || !isId(channelId) || !isId(id) || !isSeq(seq)) return null;
+  if ((type !== "message" && type !== "changed") || !isId(channelId) || !isId(id) || !isSeq(seq)) return null;
   return { type, channelId, id, seq };
 }
 

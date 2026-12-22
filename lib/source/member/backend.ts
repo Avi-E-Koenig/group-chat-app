@@ -2,19 +2,26 @@ import type { Row } from "../../domain/chat.ts";
 import { type Backend, NoAccess } from "../chat-source.ts";
 import { createLive, SignedOut } from "./live.ts";
 
-export type SendResult = { status: "sent"; row: Row } | { status: "signed-out" } | { status: "refused" };
+/**
+ * A dead connection can swallow a request without an error, for minutes. Giving up means a send says that it failed,
+ * and catching up starts again.
+ */
+const GIVE_UP_MS = 10_000;
 
 type Options = {
   viewerId: string;
-  send: (viewerId: string, message: Parameters<Backend["send"]>[0]) => Promise<SendResult>;
   /** Nobody is signed in any more, or someone else is. */
   onSignedOut: () => void;
 };
 
 /** Postgres through the server, with Ably to say when to look. */
-export function createMemberBackend({ viewerId, send, onSignedOut }: Options): Backend {
+export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend {
   async function request(path: string, init?: RequestInit) {
-    const response = await fetch(path, { ...init, headers: { "x-viewer": viewerId } });
+    const response = await fetch(path, {
+      ...init,
+      headers: { "x-viewer": viewerId },
+      signal: AbortSignal.timeout(GIVE_UP_MS),
+    });
     if (response.status === 401) {
       onSignedOut();
       throw new SignedOut();
@@ -26,6 +33,9 @@ export function createMemberBackend({ viewerId, send, onSignedOut }: Options): B
   const get = async (path: string) => (await request(path)).json();
   const pathOf = (channelId: string) => `/api/channels/${encodeURIComponent(channelId)}`;
 
+  const write = async (method: string, path: string, body?: object): Promise<Row> =>
+    (await request(path, { method, body: JSON.stringify(body) })).json();
+
   return {
     viewerId,
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
@@ -36,12 +46,10 @@ export function createMemberBackend({ viewerId, send, onSignedOut }: Options): B
       // Reading the last message and closing the tab still counts.
       await request(`${pathOf(channelId)}/read`, { method: "POST", body: JSON.stringify({ seq }), keepalive: true });
     },
-    async send(message) {
-      const result = await send(viewerId, message);
-      if (result.status === "sent") return result.row;
-      if (result.status === "signed-out") onSignedOut();
-      throw new Error("Not sent");
-    },
+    // Not server actions: Next.js runs those one at a time, so one that hangs would hold up every later one.
+    send: ({ channelId, ...message }) => write("POST", `${pathOf(channelId)}/messages`, message),
+    edit: ({ id, body }) => write("PATCH", `/api/messages/${encodeURIComponent(id)}`, { body }),
+    remove: ({ id }) => write("DELETE", `/api/messages/${encodeURIComponent(id)}`),
     ...createLive(viewerId, { getToken: () => get("/api/ably/token") }),
   };
 }
