@@ -3,9 +3,9 @@
 import { useActionState, useState } from "react";
 import { Button } from "@/app/ui/button";
 import { Field } from "@/app/ui/field";
-import { EMAILS_PER_HOUR, inviteFrom, MAX_NAME, withInvite } from "@/lib/auth/rules";
+import { EMAILS_PER_HOUR, MAX_NAME } from "@/lib/auth/rules";
 import { ask } from "./ask";
-import { Failure, NextStep, Submit, TextLink, useSearch } from "./parts";
+import { Failure, InviteLink, inviteNow, NextStep, Submit } from "./parts";
 
 const COPY = {
   "sign-up": {
@@ -32,9 +32,8 @@ type Entered = { name: string; email: string };
 /** Signing up and forgetting a password: both only ask for an email with a link in it. */
 export function EmailForm({ mode }: { mode: keyof typeof COPY }) {
   const copy = COPY[mode];
-  const invite = inviteFrom(useSearch()?.get("next"));
   const [sentTo, setSentTo] = useState<Entered | null>(null);
-  const send = (entered: Entered) => ask(copy.path, { ...entered, next: invite ?? undefined });
+  const send = (entered: Entered) => ask(copy.path, { ...entered, next: inviteNow() ?? undefined });
 
   const [failure, submit, busy] = useActionState(async (_previous: unknown, form: FormData) => {
     const value = (name: string) => String(form.get(name) ?? "").trim();
@@ -71,7 +70,7 @@ export function EmailForm({ mode }: { mode: keyof typeof COPY }) {
         <Submit busy={busy}>{busy ? "Sending…" : copy.submit}</Submit>
       </form>
       <p className="text-sm text-ink-2">
-        {copy.other.text} <TextLink href={withInvite("/sign-in", invite)}>{copy.other.link}</TextLink>
+        {copy.other.text} <InviteLink path="/sign-in">{copy.other.link}</InviteLink>
       </p>
     </>
   );

@@ -3,19 +3,17 @@
 import { useRouter } from "next/navigation";
 import { useActionState } from "react";
 import { Field } from "@/app/ui/field";
-import { inviteFrom, withInvite } from "@/lib/auth/rules";
 import { ask } from "../ask";
-import { Failure, Submit, TextLink, useSearch } from "../parts";
+import { Failure, InviteLink, inviteNow, Submit } from "../parts";
 
 export function SignInForm() {
   const router = useRouter();
-  const invite = inviteFrom(useSearch()?.get("next"));
 
   const [failure, submit, busy] = useActionState(async (_previous: unknown, form: FormData) => {
     const email = String(form.get("email")).trim();
     const message = await ask("/sign-in/email", { email, password: form.get("password") });
     if (message) return { message, email };
-    router.replace(invite ?? "/app");
+    router.replace(inviteNow() ?? "/app");
     return null;
   }, null);
 
@@ -30,10 +28,10 @@ export function SignInForm() {
       </form>
       <div className="flex flex-col gap-3 text-sm text-ink-2">
         <p>
-          <TextLink href={withInvite("/forgot-password", invite)}>Forgot your password?</TextLink>
+          <InviteLink path="/forgot-password">Forgot your password?</InviteLink>
         </p>
         <p>
-          New to Usuals? <TextLink href={withInvite("/sign-up", invite)}>Create an account</TextLink>
+          New to Usuals? <InviteLink path="/sign-up">Create an account</InviteLink>
         </p>
       </div>
     </>
