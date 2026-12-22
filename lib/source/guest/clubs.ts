@@ -7,13 +7,14 @@ type Rooms = {
   onNew: (channelId: string) => void;
   onGone: (channelId: string) => void;
   onJoin: (channelId: string) => void;
+  onSend: (message: { channelId: string; clientMsgId: string; body: string }) => void;
 };
 
 /** The same rules as the database's, for one person whose changes nobody else sees. */
 export function createGuestClubs(
   { viewerId, people, clubs: initial }: Home & { viewerId: string },
-  { onNew, onGone, onJoin }: Rooms,
-): ClubsBackend & { isIn: (channelId: string) => boolean } {
+  { onNew, onGone, onJoin, onSend }: Rooms,
+): ClubsBackend & { isIn: (channelId: string) => boolean; isClosed: (channelId: string) => boolean } {
   let clubs = initial;
   /** Public channels the guest left, to come back to. */
   const left = new Map<string, OpenChannel>();
@@ -41,7 +42,7 @@ export function createGuestClubs(
 
   /** With everything the guest had in it. */
   function drop(club: Club) {
-    for (const { id } of [...club.channels, ...club.unjoined]) {
+    for (const { id } of [...club.channels, ...club.unjoined, ...club.directMessages]) {
       onGone(id);
       left.delete(id);
     }
@@ -59,7 +60,11 @@ export function createGuestClubs(
   }
 
   return {
-    isIn: (channelId) => clubs.some((club) => openIn(club, channelId)),
+    isIn: (channelId) =>
+      clubs.some((club) => openIn(club, channelId) || club.directMessages.some(({ id }) => id === channelId)),
+    /** The other person has left. */
+    isClosed: (channelId) =>
+      clubs.some(({ directMessages }) => directMessages.some(({ id, personId }) => id === channelId && !personId)),
     fetchHome: async () => ({ clubs, people }),
 
     async create(details) {
@@ -79,6 +84,7 @@ export function createGuestClubs(
           adminIds: [],
           channels: [{ ...main, isMain: true, createdBy: viewerId }],
           unjoined: [],
+          directMessages: [],
         },
       ];
       return { clubId };
@@ -98,7 +104,8 @@ export function createGuestClubs(
       const club = findClub(clubId);
       if (club.ownerId === personId || !(personId === viewerId || mayRemove(club, personId))) throw new NoAccess();
       if (personId === viewerId) return drop(club);
-      update(clubId, ({ memberIds, adminIds, channels }) => ({
+      update(clubId, ({ memberIds, adminIds, channels, directMessages }) => ({
+        directMessages: directMessages.map((dm) => (dm.personId === personId ? { ...dm, personId: null } : dm)),
         memberIds: memberIds.filter((id) => id !== personId),
         adminIds: adminIds.filter((id) => id !== personId),
         channels: channels.map((channel) =>
@@ -131,6 +138,19 @@ export function createGuestClubs(
       const channel = { id, name, topic, isPrivate, isMain: false, createdBy: viewerId, memberIds: [viewerId] };
       update(clubId, ({ channels }) => ({ channels: [...channels, channel] }));
       return { channelId: id };
+    },
+
+    async sendDirect(clubId, { personId, ...message }) {
+      const club = findClub(clubId);
+      if (personId === viewerId || !club.memberIds.includes(personId)) throw new NoAccess();
+      const existing = club.directMessages.find((dm) => dm.personId === personId);
+      const channelId = existing?.id ?? crypto.randomUUID();
+      if (!existing) {
+        onNew(channelId);
+        update(clubId, ({ directMessages }) => ({ directMessages: [{ id: channelId, personId }, ...directMessages] }));
+      }
+      onSend({ channelId, ...message });
+      return { channelId };
     },
 
     async editChannel(channelId, { name, topic }) {

@@ -1,18 +1,21 @@
 "use client";
 
 import { Lock } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { Counts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
 import { ClubMembers } from "./club-members";
-import { ClubSwitcher, sumCounts } from "./club-switcher";
+import { ClubSwitcher } from "./club-switcher";
 import { Conversation } from "./conversation";
-import { CountBadge, countText } from "./count-badge";
+import { CountBadge, countText, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
+import { DirectMessages } from "./direct-messages";
 import { NewChannel } from "./new-channel";
+import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
+import { PersonCard } from "./person-card";
 import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
@@ -39,7 +42,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
   const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
-  const place = isStart || isSettings ? null : findPlace(clubs, segments, start);
+  const place = isStart || isSettings ? null : findPlace(clubs, segments, start, source.viewerId);
   const unread = useUnread(source);
   const frame = useRef<HTMLDivElement>(null);
   /** Set when whatever had the focus is about to go, so that the club can take it. */
@@ -49,6 +52,11 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
     focusNext.current = null;
     frame.current?.querySelector<HTMLElement>(isStart ? "main input" : "[aria-current=true]")?.focus();
   }, [place, isStart]);
+  // Once the conversation with someone exists it has an address of its own, which outlasts their membership.
+  const settled = segments[1]?.startsWith("@") && place?.direct?.id ? `${place.club.id}/${place.direct.id}` : null;
+  useEffect(() => {
+    if (settled) window.history.replaceState(null, "", `${base}/${settled}`);
+  }, [settled, base]);
   function openClub(clubId: string) {
     focusNext.current = clubId;
     window.history.pushState(null, "", `${base}/${clubId}`);
@@ -114,13 +122,25 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
 function ClubView({ source, place, people, base, account, unread, onLeave }: ClubViewProps) {
-  const { club, channel, isListOnPhone } = place;
+  const { club, channel, direct, isListOnPhone } = place;
+  const [card, setCard] = useState<string | null>(null);
+  /** Whoever they have just written to for the first time, to go on writing in the conversation that starts. */
+  const [writingTo, setWritingTo] = useState<string | null>(null);
   // Someone who left this club is a former member here, even if they are in another one of the viewer's clubs.
   const byId = useMemo(() => {
     const here = new Set([...club.memberIds, source.viewerId]);
     return new Map(people.filter(({ id }) => here.has(id)).map((person) => [person.id, person]));
   }, [people, club, source]);
   const clubHref = `${base}/${club.id}`;
+  const currentId = channel?.id ?? direct?.id;
+  const openPerson = (personId: string) => openChannel(`@${encodeURIComponent(personId)}`);
+  const shown = card === null ? undefined : byId.get(card);
+  const newTo = direct && !direct.id ? byId.get(direct.personId!) : undefined;
+  const elsewhere = {
+    unreadElsewhere: sumCounts(club, unread, currentId),
+    onBack: () => window.history.pushState(null, "", clubHref),
+    onPerson: setCard,
+  };
   const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
   return (
@@ -147,6 +167,7 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
                 club={club}
                 people={byId}
                 onGone={() => onLeave(club.id, source.clubs.getHome().clubs[0]?.id)}
+                onPerson={setCard}
               />
             </div>
           </div>
@@ -169,6 +190,13 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
               ))}
             </ul>
           </div>
+          <DirectMessages
+            key={`${club.id}-direct`}
+            {...{ club, clubHref, currentId, unread }}
+            viewerId={source.viewerId}
+            people={byId}
+            onMessage={openPerson}
+          />
           <OtherChannels key={`${club.id}-others`} source={source} channels={club.unjoined} onJoined={openChannel} />
           {account && <div className="mt-auto">{account}</div>}
         </nav>
@@ -177,21 +205,36 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
         data-club={club.colorPair}
         className={`${isListOnPhone ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 tablet:flex`}
       >
-        {channel ? (
-          <Conversation
-            key={channel.id}
-            source={source}
-            channel={channel}
-            club={club}
+        {newTo ? (
+          <NewDirect
+            key={newTo.id}
+            {...{ source, club, ...elsewhere }}
+            person={newTo}
             people={byId}
-            unreadElsewhere={sumCounts(club, unread, channel.id)}
-            onBack={() => window.history.pushState(null, "", clubHref)}
-            onGone={() => onLeave(`${club.id}/${channel.id}`, club.id)}
+            onSend={() => setWritingTo(newTo.id)}
+          />
+        ) : currentId ? (
+          <Conversation
+            key={currentId}
+            {...{ source, club, channel, ...elsewhere }}
+            direct={direct?.id ? direct : undefined}
+            people={byId}
+            autoFocus={writingTo !== null && direct?.personId === writingTo}
+            onGone={() => onLeave(`${club.id}/${currentId}`, club.id)}
           />
         ) : (
           <p className="p-8 text-base text-ink-2">You’re not in any of this club’s channels yet.</p>
         )}
       </div>
+      {shown && (
+        <PersonCard
+          person={shown}
+          club={club}
+          isViewer={shown.id === source.viewerId}
+          onMessage={() => openPerson(shown.id)}
+          onClose={() => setCard(null)}
+        />
+      )}
     </main>
   );
 }

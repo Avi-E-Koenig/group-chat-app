@@ -1,0 +1,37 @@
+import { ArrowLeft } from "lucide-react";
+import type { ReactNode } from "react";
+import { CountBadge, countText, type Tally } from "./count-badge";
+
+type Props = {
+  title: ReactNode;
+  topic?: string;
+  /** In the club's other channels and direct messages. */
+  unreadElsewhere: Tally;
+  onBack: () => void;
+  children?: ReactNode;
+};
+
+export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, children }: Props) => (
+  <header className="flex min-h-14 items-center gap-2 bg-club px-2 text-on-club [--focus-color:var(--accent)] tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink tablet:[--focus-color:var(--club-ink)] desktop:px-8">
+    <button
+      type="button"
+      onClick={onBack}
+      className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
+    >
+      <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
+      <span className="sr-only">Back to channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}</span>
+      {unreadElsewhere.count > 0 && (
+        <span aria-hidden>
+          <CountBadge {...unreadElsewhere} />
+        </span>
+      )}
+    </button>
+    <div className="min-w-0 flex-1">
+      <h1 className="flex items-center gap-1 truncate font-display text-[1.5rem] leading-tight font-bold tablet:text-[1.875rem] desktop:text-display-lg desktop:leading-tight">
+        {title}
+      </h1>
+      {topic !== undefined && <p className="hidden truncate pt-0.5 text-sm text-ink-2 desktop:block">{topic}</p>}
+    </div>
+    {children}
+  </header>
+);

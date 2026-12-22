@@ -20,12 +20,13 @@ type Props = {
   online: string[];
   /** They left it, or it's deleted. */
   onGone: () => void;
+  onPerson: (id: string) => void;
 };
 
 type View = "details" | "add" | "edit" | "leave" | "delete" | { remove: Person };
 
 /** Who is in the channel, and everything that can be done to it. */
-export function ChannelDetails({ source, club, channel, people, online, onGone }: Props) {
+export function ChannelDetails({ source, club, channel, people, online, onGone, onPerson }: Props) {
   const [view, setView] = useState<View | null>(null);
   const { clubs, viewerId } = source;
   // The sample channels don't count the guest.
@@ -61,7 +62,17 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
               <h3 className="text-sm-strong">In this channel</h3>
               <PeopleList label="Members">
                 {members.map((person) => (
-                  <PersonRow key={person.id} person={person} club={club} viewerId={viewerId} online={online}>
+                  <PersonRow
+                    key={person.id}
+                    person={person}
+                    club={club}
+                    viewerId={viewerId}
+                    online={online}
+                    onOpen={() => {
+                      done();
+                      onPerson(person.id);
+                    }}
+                  >
                     {person.id !== viewerId && mayRemove(club, person.id) && (
                       <button type="button" onClick={() => setView({ remove: person })} className={ROW_BUTTON}>
                         Remove<span className="sr-only"> {person.name}</span>
@@ -160,7 +171,7 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
   );
 }
 
-type AddPeopleProps = Omit<Props, "onGone"> & { viewerId: string; label: string; onClose: () => void };
+type AddPeopleProps = Omit<Props, "onGone" | "onPerson"> & { viewerId: string; label: string; onClose: () => void };
 
 function AddPeople({ source, club, channel, people, viewerId, online, label, onClose }: AddPeopleProps) {
   const [search, setSearch] = useState("");

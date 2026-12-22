@@ -10,6 +10,7 @@ import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
 import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
+import { FORMER_MEMBER } from "./people-list";
 
 type Props = {
   messages: ViewMessage[];
@@ -29,6 +30,10 @@ type Props = {
   onDelete: (key: string) => Promise<boolean>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
+  /** Someone's name or avatar was pressed. */
+  onPerson: (id: string) => void;
+  /** Nothing can be sent or changed in here any more, only deleted. */
+  isClosed?: boolean;
   suggestFrom: SuggestFrom;
 };
 
@@ -55,6 +60,8 @@ export function MessageList({
   onEdit,
   onDelete,
   mayDeleteAny,
+  onPerson,
+  isClosed = false,
   suggestFrom,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -185,6 +192,13 @@ export function MessageList({
     const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-message]")];
     const index = rows.indexOf(event.target as HTMLElement);
     if (index === -1) return;
+    if (event.key === "Enter") {
+      const authorId = messages.find(({ key }) => key === rows[index]!.dataset.message)?.authorId;
+      // Or the same key press goes on to the dialog's first button.
+      event.preventDefault();
+      if (authorId && people.has(authorId)) onPerson(authorId);
+      return;
+    }
     const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
@@ -233,7 +247,7 @@ export function MessageList({
             const grouped = follows && !isFirstNew;
             const isThere = message.state === "sent" && !message.deleted;
             const isMine = isThere && message.authorId === viewerId;
-            const isEdited = isMine && editing === message.key;
+            const isEdited = isMine && !isClosed && editing === message.key;
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
             const isOnline = online.includes(author.id);
             return (
@@ -266,11 +280,25 @@ export function MessageList({
                       <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
                     </span>
                   ) : (
-                    <Avatar person={author} online={isOnline} />
+                    // The same as the name next to it. By keyboard it's Enter on the message, which keeps the list one Tab stop.
+                    <span onClick={() => author.id && onPerson(author.id)} className={author.id && "cursor-pointer"}>
+                      <Avatar person={author} online={isOnline} />
+                    </span>
                   )}
                   <div className="min-w-0 flex-1">
                     <h2 className={grouped ? "sr-only" : "flex items-baseline gap-2 text-base-strong"}>
-                      <span className="min-w-0 break-words">{author.name}</span>
+                      {author.id && !grouped ? (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={() => onPerson(author.id)}
+                          className="focus-ring min-w-0 rounded-xs text-left break-words hover:underline"
+                        >
+                          {author.name}
+                        </button>
+                      ) : (
+                        <span className="min-w-0 break-words">{author.name}</span>
+                      )}
                       {isOnline && <span className="sr-only">, online</span>}
                       {!grouped && (
                         <time dateTime={message.createdAt} className="font-display text-display-xs text-ink-3">
@@ -306,16 +334,18 @@ export function MessageList({
                           <CircleAlert aria-hidden size={16} strokeWidth={1.75} />
                           Not sent.
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            focusMessage(message.key);
-                            onRetry(message.key);
-                          }}
-                          className={LINK_BUTTON}
-                        >
-                          Try again
-                        </button>
+                        {!isClosed && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              focusMessage(message.key);
+                              onRetry(message.key);
+                            }}
+                            className={LINK_BUTTON}
+                          >
+                            Try again
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -333,7 +363,7 @@ export function MessageList({
                     // Shown on hover, and while the message has the focus: by keyboard, or after a tap. The bigger targets on
                     // a phone sit higher, so that they don't cover the message itself.
                     <div className="invisible absolute -top-9 right-3 flex rounded-md bg-ground p-0.5 text-ink-2 shadow-sm ring-1 ring-rule group-focus-within:visible group-hover:visible group-focus:visible tablet:-top-3">
-                      {isMine && (
+                      {isMine && !isClosed && (
                         <button
                           type="button"
                           aria-label="Edit message"
@@ -396,7 +426,6 @@ const JUMP_BUTTON =
   "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 const ACTION = "focus-ring grid size-11 place-items-center rounded-sm hover:bg-card tablet:size-8";
-const FORMER_MEMBER: Person = { id: "", name: "Former member", avatarSeed: "former-member" };
 
 function Body({ parts }: { parts: BodyPart[] }) {
   return parts.map((part, index) => {

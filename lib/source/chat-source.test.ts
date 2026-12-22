@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import type { Home, Row } from "../domain/chat.ts";
 import { type Backend, type BackendEvent, createChatSource, NoAccess } from "./chat-source.ts";
 
@@ -31,7 +31,7 @@ function open(
       edit: vi.fn(),
       resetInvite: vi.fn(),
       removeFromClub: vi.fn(),
-      setRole: vi.fn(),
+      setRole: vi.fn(async () => {}),
       deleteClub: vi.fn(),
       createChannel: vi.fn(),
       editChannel: vi.fn(),
@@ -39,6 +39,7 @@ function open(
       addToChannel: vi.fn(),
       removeFromChannel: vi.fn(),
       editProfile: vi.fn(),
+      sendDirect: vi.fn(),
     },
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
@@ -332,7 +333,7 @@ const HOME = {
   clubs: [
     {
       ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "towpath", role: "member" as const },
-      ...{ memberIds: ["ann", "ben"], ownerId: "ben", adminIds: [], unjoined: [] },
+      ...{ memberIds: ["ann", "ben"], ownerId: "ben", adminIds: [], unjoined: [], directMessages: [] },
       channels: [
         {
           ...{ id: "open", name: "open", topic: "", isPrivate: false, isMain: true, createdBy: null },
@@ -382,4 +383,119 @@ it("looks at the clubs again when a channel turns them away, in case the notice 
   await flush();
   // `fetchHome` has nothing left for them.
   expect(t.source.clubs.getHome()).toEqual(NO_CLUBS);
+});
+
+describe("a direct message", () => {
+  const withDirect = (personId: string | null): Home => ({
+    ...HOME,
+    clubs: [{ ...HOME.clubs[0]!, directMessages: [{ id: "dm", personId }] }],
+  });
+
+  it("isn't connected to once it's closed, and still shows what was said", async () => {
+    const t = open({}, withDirect(null));
+    const direct = t.source.channel("dm");
+    direct.subscribe(() => {});
+    await flush();
+    expect(direct.getView().messages).toHaveLength(1);
+    expect(t.backend.connect.mock.calls.map(([id]) => id)).toEqual(["open"]);
+  });
+
+  it("stops listening, and forgets who is typing, when the other one leaves while it's open", async () => {
+    const t = open({}, withDirect("ben"));
+    const stopped = vi.fn();
+    let listen!: (event: BackendEvent) => void;
+    t.backend.connect.mockImplementationOnce((_id, next) => ((listen = next), stopped));
+    const direct = t.source.channel("dm");
+    direct.subscribe(() => {});
+    await flush();
+    listen({ type: "typing", userId: "ben" });
+    listen({ type: "connection", state: "reconnecting" });
+    expect(direct.getView()).toMatchObject({ typing: ["ben"], connection: "reconnecting" });
+    Object.assign(t.backend.clubs, { fetchHome: async () => withDirect(null) });
+    await t.source.clubs.setRole("run", "ben", "member");
+    await flush();
+    expect(stopped).toHaveBeenCalledOnce();
+    expect(direct.getView()).toMatchObject({ status: "ready", typing: [], connection: "connected" });
+    expect(direct.getView().messages).toHaveLength(1);
+  });
+
+  it("loses everything when they leave the club, like a channel", async () => {
+    const t = open({}, withDirect("ben"));
+    const direct = t.source.channel("dm");
+    direct.subscribe(() => {});
+    await flush();
+    expect(direct.getView().messages).toHaveLength(1);
+    t.backend.clubs.removeFromClub.mockResolvedValue(undefined);
+    await t.source.clubs.removeFromClub("run", "ann", false);
+    expect(direct.getView()).toMatchObject({ status: "no-access", messages: [] });
+  });
+});
+
+describe("writing to someone for the first time", () => {
+  const withDirect = { ...HOME, clubs: [{ ...HOME.clubs[0]!, directMessages: [{ id: "dm", personId: "ben" }] }] };
+  /** The server has `after` from the moment the first message is sent. */
+  function write(after: Home, answer: () => Promise<{ channelId: string } | { refusal: "too-many-new-messages" }>) {
+    const send = vi.fn<Backend["send"]>(async (m) =>
+      row(9, { id: m.clientMsgId, authorId: "ann", body: m.body, clientMsgId: m.clientMsgId }),
+    );
+    const t = open({ send }, HOME);
+    Object.assign(t.backend.clubs, { fetchHome: async () => after });
+    t.backend.clubs.sendDirect.mockImplementation(answer);
+    return { ...t, send, draft: t.source.draft("run", "ben") };
+  }
+  const texts = (messages: { body: string; state: string }[]) => messages.map(({ body, state }) => `${body}: ${state}`);
+
+  it("moves what is unsent into the conversation, in order, even when the answer got lost", async () => {
+    const { draft, send, backend } = write(withDirect, () => Promise.reject(new Error("lost")));
+    draft.send("one");
+    draft.send("two");
+    const [first] = draft.getView().messages;
+    expect(texts(draft.getView().messages)).toEqual(["one: sending", "two: sending"]);
+    await flush();
+    expect(backend.clubs.sendDirect).toHaveBeenCalledOnce();
+    // The first goes again under its own ID, which the server stores only once.
+    expect(send.mock.calls.map(([{ channelId, body }]) => [channelId, body])).toEqual([
+      ["dm", "one"],
+      ["dm", "two"],
+    ]);
+    expect(send.mock.calls[0]![0].clientMsgId).toBe(first!.key);
+    expect(draft.getView().messages).toEqual([]);
+  });
+
+  it("keeps them when it didn't work, also while they look elsewhere, and sends the same one again", async () => {
+    const { draft, source, backend } = write(HOME, async () => ({ refusal: "too-many-new-messages" }));
+    draft.send("one");
+    draft.send("two");
+    await flush();
+    const { messages, refusal } = source.draft("run", "ben").getView();
+    expect([texts(messages), refusal]).toEqual([["one: failed", "two: failed"], "too-many-new-messages"]);
+    draft.retry();
+    await flush();
+    const [before, after] = backend.clubs.sendDirect.mock.calls.map(([, { clientMsgId }]) => clientMsgId);
+    expect(after).toBe(before);
+    for (const { key } of messages) draft.discard(key);
+    expect(draft.getView().messages).toEqual([]);
+  });
+
+  it("hands over what failed when the other one writes first", async () => {
+    const { draft, source, backend, send } = write(HOME, () => Promise.reject(new Error("offline")));
+    draft.send("one");
+    await flush();
+    Object.assign(backend.clubs, { fetchHome: async () => withDirect });
+    await source.clubs.setRole("run", "ben", "member");
+    const direct = source.channel("dm");
+    expect(texts(direct.getView().messages)).toEqual(["one: failed"]);
+    direct.retry(direct.getView().messages[0]!.key);
+    await flush();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("goes with the club", async () => {
+    const { draft, source, backend } = write(HOME, () => Promise.reject(new Error("offline")));
+    draft.send("one");
+    await flush();
+    Object.assign(backend.clubs, { fetchHome: async () => NO_CLUBS });
+    await source.clubs.setRole("run", "ben", "member");
+    expect(source.draft("run", "ben").getView().messages).toEqual([]);
+  });
 });

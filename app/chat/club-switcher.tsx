@@ -1,7 +1,7 @@
 import { Plus } from "lucide-react";
-import { type Club, countLabel } from "@/lib/domain/chat";
+import type { Club } from "@/lib/domain/chat";
 import type { Counts } from "@/lib/source/unread";
-import { countText } from "./count-badge";
+import { countText, loudLabel, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
 import { linkTo, NEW } from "./place";
 
@@ -46,12 +46,12 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                   {counts.count > 0 && `, ${countText(counts)}`}
                 </span>
               </a>
-              {counts.mentions > 0 ? (
+              {loudLabel(counts) ? (
                 <span
                   aria-hidden
                   className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-6 place-items-center rounded-full bg-accent px-1 text-xs-strong text-on-accent ring-2 ring-shell"
                 >
-                  @{countLabel(counts.mentions)}
+                  {loudLabel(counts)}
                 </span>
               ) : (
                 counts.count > 0 && (
@@ -77,15 +77,4 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
       </ul>
     </nav>
   );
-}
-
-/** What is unread in a club, leaving out the channel on screen. */
-export function sumCounts(club: Club, unread: ReadonlyMap<string, Counts>, exceptId?: string): Counts {
-  const sum = { count: 0, mentions: 0 };
-  for (const { id } of club.channels) {
-    const counts = id === exceptId ? undefined : unread.get(id);
-    sum.count += counts?.count ?? 0;
-    sum.mentions += counts?.mentions ?? 0;
-  }
-  return sum;
 }

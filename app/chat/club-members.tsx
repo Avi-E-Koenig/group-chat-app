@@ -16,12 +16,13 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   /** They left it, or it's deleted. */
   onGone: () => void;
+  onPerson: (id: string) => void;
 };
 
 type View = "members" | "leave" | "delete" | { manage: string } | { remove: string };
 
 /** The member count under the club's name. It opens who is in the club, what they are, and the way out. */
-export function ClubMembers({ source, club, people, onGone }: Props) {
+export function ClubMembers({ source, club, people, onGone, onPerson }: Props) {
   const [view, setView] = useState<View | null>(null);
   const { clubs, viewerId } = source;
   const count = `${club.memberIds.length} ${club.memberIds.length === 1 ? "member" : "members"}`;
@@ -56,7 +57,16 @@ export function ClubMembers({ source, club, people, onGone }: Props) {
             <div className="flex flex-col gap-4 pt-4">
               <PeopleList label="Members">
                 {members.map((person) => (
-                  <PersonRow key={person.id} person={person} club={club} viewerId={viewerId}>
+                  <PersonRow
+                    key={person.id}
+                    person={person}
+                    club={club}
+                    viewerId={viewerId}
+                    onOpen={() => {
+                      close();
+                      onPerson(person.id);
+                    }}
+                  >
                     {mayManage(person.id) && (
                       <button type="button" onClick={() => setView({ manage: person.id })} className={ROW_BUTTON}>
                         Manage<span className="sr-only"> {person.name}</span>

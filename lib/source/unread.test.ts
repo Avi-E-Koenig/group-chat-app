@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import type { Backend, WatchEvent } from "./chat-source.ts";
 import { createUnread } from "./unread.ts";
 
@@ -19,7 +19,7 @@ function start(first = at(5, 3)) {
     watch: vi.fn<Backend["watch"]>((listen) => ((tell = listen), { follow, stop })),
   };
   const onRead = vi.fn();
-  const unread = createUnread(backend, { onRead, onClubs: () => {} });
+  const unread = createUnread(backend, { onRead, onClubs: () => {}, isClosed: (id) => id === "closed" });
   const leave = unread.store.subscribe(() => {});
   return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
 }
@@ -149,4 +149,18 @@ it("stops saving how far they read in a channel they lost", async () => {
   await vi.advanceTimersByTimeAsync(120_000);
   expect(t.backend.markRead).toHaveBeenCalledTimes(1);
   expect(t.unread.readUpTo("a")).toBe(3);
+});
+
+it("listens to every channel except closed conversations", async () => {
+  const follow = vi.fn();
+  const row = (channelId: string) => ({ channelId, latestSeq: 1, readSeq: 0, count: 1, mentions: 0 });
+  const backend = {
+    fetchUnread: async () => [row("open"), row("closed")],
+    markRead: async () => {},
+    watch: () => ({ follow, stop() {} }),
+  };
+  const unread = createUnread(backend, { onRead() {}, onClubs() {}, isClosed: (id) => id === "closed" });
+  onTestFinished(unread.store.subscribe(() => {}));
+  await vi.waitFor(() => expect(follow).toHaveBeenCalledWith(["open"]));
+  expect([...unread.store.getCounts().keys()]).toEqual(["open", "closed"]);
 });

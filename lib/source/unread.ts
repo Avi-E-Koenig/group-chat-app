@@ -21,9 +21,11 @@ type Listeners = {
   onRead: (channelId: string, seq: number) => void;
   /** Their clubs or channels may have changed. */
   onClubs: () => void;
+  /** Nothing new can come into this one. */
+  isClosed: (channelId: string) => boolean;
 };
 
-export function createUnread(backend: Watched, { onRead, onClubs }: Listeners) {
+export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Listeners) {
   let rows: Unread[] = [];
   let counts = NONE;
   /** How far they have read as far as this device knows, which can be ahead of the server. */
@@ -90,7 +92,7 @@ export function createUnread(backend: Watched, { onRead, onClubs }: Listeners) {
       failures = 0;
       rows = answer.filter(({ channelId }) => !refused.has(channelId));
       for (const { channelId, readSeq } of rows) learn(channelId, readSeq);
-      watch?.follow(rows.map(({ channelId }) => channelId));
+      watch?.follow(rows.map(({ channelId }) => channelId).filter((id) => !isClosed(id)));
       changed();
       // The server already had the position, so this answer was simply older. Otherwise saving it asks again.
       // Only once: a server that keeps disagreeing must not be asked forever.

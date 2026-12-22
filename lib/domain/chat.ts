@@ -16,6 +16,13 @@ export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate" | "top
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
+/** Between the viewer and one other person, in one club. */
+export type DirectMessage = {
+  id: string;
+  /** Null once that person has left the club. Then it can only be read, even if they come back. */
+  personId: string | null;
+};
+
 /** What the owner can make someone. */
 export type GivenRole = Exclude<Role, "owner">;
 export type Role = "owner" | "admin" | "member";
@@ -37,6 +44,8 @@ export type Club = {
   channels: (OpenChannel | HiddenChannel)[];
   /** Public channels they haven't joined: a message can mention those too. */
   unjoined: ListedChannel[];
+  /** Newest activity first, as of when the club was loaded. */
+  directMessages: DirectMessage[];
 };
 
 /** Everything about their clubs except what is said in them. `people` are those from all the clubs together. */

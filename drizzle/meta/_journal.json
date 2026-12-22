@@ -85,6 +85,13 @@
       "when": 1797971961910,
       "tag": "0011_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797972741230,
+      "tag": "0012_direct_messages",
+      "breakpoints": true
     }
   ]
 }

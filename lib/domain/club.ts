@@ -56,6 +56,8 @@ export const REFUSALS = {
   "club-full": "This club is full. It already has 200 members.",
   "too-many-created": "You’ve made 20 channels in this club, which is the most anyone can make.",
   "name-taken": "This club already has a public channel with that name.",
+  "too-many-new-messages":
+    "You’ve started 20 conversations today, which is the most anyone can start. Try again tomorrow.",
   "person-has-too-many": "They’re in 150 channels, which is the most anyone can be in.",
 };
 export type Refusal = keyof typeof REFUSALS;

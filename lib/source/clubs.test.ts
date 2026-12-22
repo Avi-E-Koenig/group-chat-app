@@ -25,6 +25,7 @@ function start(home = homeOf("ann")) {
     editChannel: vi.fn<ClubsBackend["editChannel"]>(async () => ({ channelId: "open" })),
     deleteChannel: vi.fn<ClubsBackend["deleteChannel"]>(async () => ({ channelId: "open" })),
     addToChannel: vi.fn<ClubsBackend["addToChannel"]>(async () => ({ channelId: "open" })),
+    sendDirect: vi.fn<ClubsBackend["sendDirect"]>(async () => ({ channelId: "dm" })),
     removeFromChannel: vi.fn<ClubsBackend["removeFromChannel"]>(async () => ({ channelId: "open" })),
     editProfile: vi.fn<ClubsBackend["editProfile"]>(async () => {}),
   };
@@ -65,6 +66,7 @@ it("looks again when someone who isn't in the club writes, but not twice for one
       ownerId: "ann",
       adminIds: [],
       unjoined: [],
+      directMessages: [],
     },
     memberIds: ["ann", "cat"],
     channels: [

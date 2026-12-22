@@ -53,6 +53,7 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       editChannel: (channelId, details) => write("PATCH", pathOf(channelId), details),
       deleteChannel: (channelId) => write("DELETE", pathOf(channelId)),
       addToChannel: (channelId, personId) => write("POST", `${pathOf(channelId)}/members`, { personId }),
+      sendDirect: (clubId, message) => write("POST", `/api/clubs/${encodeURIComponent(clubId)}/messages`, message),
       removeFromChannel: (channelId, personId) => write("DELETE", `${pathOf(channelId)}/members`, { personId }),
       editProfile: (details) => write("PATCH", "/api/profile", details),
     },

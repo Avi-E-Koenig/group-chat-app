@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
+import type { Refusal } from "../domain/club.ts";
 import { markHidden } from "./channels.ts";
 import type { Tx } from "./client.ts";
 import { conversations, messages } from "./schema.ts";
@@ -34,6 +35,22 @@ export async function sendMessage(
 ): Promise<Written> {
   const body = cleanBody(message.body);
   return written(tx, sql`access.send_message(${message.conversationId}, ${message.clientMsgId}, ${body})`);
+}
+
+/** A message to someone in the club. `tell` is both of them when it started a new conversation, and otherwise nobody. */
+export async function sendDirect(
+  tx: Tx,
+  message: { clubId: string; personId: string; clientMsgId: string; body: string },
+): Promise<{ refusal: Refusal } | { channelId: string; id: string; seq: number; tell: string[] }> {
+  const { clubId, personId, clientMsgId } = message;
+  const { rows } = (await tx.execute(sql`
+    select conversation as "channelId", message as id, seq, refusal, tell
+    from access.send_direct(${clubId}, ${personId}, ${clientMsgId}, ${cleanBody(message.body)})`)) as {
+    rows: { channelId: string; id: string; refusal: Refusal | null; tell: string[]; seq: number }[];
+  };
+  if (!rows[0]) throw new NotAMember();
+  const { refusal, ...sent } = rows[0];
+  return refusal ? { refusal } : sent;
 }
 
 /** Changes the user's own message, while they are in the conversation. Throws `NotAMember` for any other. */
