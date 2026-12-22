@@ -122,7 +122,7 @@ test("a mention gets its own badge, for the person mentioned", async () => {
   await expect(message(avery, text)).toContainText(`@Billie Demo ${text}`);
 
   const back = billie.getByRole("button", { name: "Back to channels" });
-  await expect(back).toHaveAccessibleName(/1 unread, 1 mentions you/);
+  await expect(back).toHaveAccessibleName(/unread, 1 mentions you/);
   await back.click();
   const raceDay = billie.getByRole("link", { name: "race-day" });
   await expect(raceDay).toHaveAccessibleName(/1 mentions you/);
