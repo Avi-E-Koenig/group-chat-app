@@ -380,7 +380,7 @@ flowchart LR
 
 ## Delivery: FM's seven stages, each done on the live URL
 
-One spec with GitHub issues per stage, written just before the stage starts. PRs are small, GPT reviews the risky ones (auth, RLS, realtime, storage), and Avi merges each one.
+One spec with GitHub issues per stage, written just before the stage starts. PRs are small, GPT reviews the risky ones (auth, RLS, realtime, storage), and Avi merges each one. For stage 1 he let Claude merge under those same conditions, and checks the live demo at the end.
 
 ### Stage 1: walking skeleton
 

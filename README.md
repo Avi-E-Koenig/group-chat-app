@@ -2,13 +2,13 @@
 
 A real-time group chat for clubs of friends, built for the [Frontend Mentor](https://www.frontendmentor.io/challenges/group-chat-app) Guru product challenge.
 
-Status: planning.
+Status: stage 1 of 7, the walking skeleton. Live at [usuals-ten.vercel.app](https://usuals-ten.vercel.app), a placeholder for now.
 
 ## How this was built
 
 This project is built by Avi with two AI models, and the repo records who did what:
 
-- **Avi** decides: scope, architecture, product trade-offs, every merge.
+- **Avi** decides: scope, architecture, product trade-offs, and what gets merged.
 - **Claude Code** drafts the plans and writes the code, tests and docs.
 - **GPT** (via the Codex CLI) red-teams plans and reviews PRs, read-only.
 
