@@ -117,7 +117,7 @@ export function createChatSource(backend: Backend): ChatSource {
   };
 }
 
-type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead">;
+type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead" | "drop">;
 
 function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   let state: ChannelState<Row> = openChannel();
@@ -257,6 +257,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   function loseAccess() {
     noAccess = true;
     forget();
+    reads.drop(channelId);
     pending = [];
     online = [];
     for (const userId of [...typing.keys()]) stopTyping(userId);

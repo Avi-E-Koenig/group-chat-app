@@ -74,7 +74,9 @@ export function createLive(
       hints.unsubscribe(onMessage);
       const left = hintUsers.get(channelId)! - 1;
       hintUsers.set(channelId, left);
-      if (left === 0) hints.detach().catch(ignore);
+      if (left > 0) return;
+      hintUsers.delete(channelId);
+      hints.detach().catch(ignore);
     };
   }
 

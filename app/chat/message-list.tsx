@@ -82,7 +82,8 @@ export function MessageList({
 
   function look() {
     const view = scroller.current!.getBoundingClientRect();
-    const newest = find(last?.key)?.getBoundingClientRect();
+    // Your own unsent messages come after it, and say nothing about what has been read.
+    const newest = find(messages.findLast(({ state }) => state === "sent")?.key)?.getBoundingClientRect();
     const seen = view.height > 0 && newest !== undefined && newest.top < view.bottom - PEEK_PX;
     onLook(seen && document.visibilityState === "visible");
   }

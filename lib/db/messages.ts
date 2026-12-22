@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, lt, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
-import { messages } from "./schema.ts";
+import { conversations, messages } from "./schema.ts";
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
@@ -49,17 +49,16 @@ export async function sendMessage(
  * unread one if that isn't too far. Oldest first. Run it with `SNAPSHOT`.
  */
 export async function readPage(tx: Tx, conversationId: string, after: number | null): Promise<Page> {
-  const [unread] = await readUnread(tx, conversationId);
-  if (!unread) throw new NotAMember();
-  const { latestSeq } = unread;
-  const from = after === null ? firstPageStart(unread) : after + 1;
+  const latestSeq = await latestSeqOf(tx, conversationId);
+  const [unread] = after === null ? await readUnread(tx, conversationId) : [];
+  const from = unread ? firstPageStart(unread) : (after ?? 0) + 1;
   const rows = await tx
     .select(columns)
     .from(messages)
     .where(and(eq(messages.conversationId, conversationId), gte(messages.seq, from)))
     .orderBy(asc(messages.seq))
-    .limit(after === null ? MAX_PAGE : PAGE_SIZE);
-  return after === null ? { rows: rows.map(toRow), latestSeq, unread } : { rows: rows.map(toRow), latestSeq };
+    .limit(unread ? MAX_PAGE : PAGE_SIZE);
+  return { rows: rows.map(toRow), latestSeq, ...(unread && { unread }) };
 }
 
 /** The page of messages just before a seq, oldest first. With `from`, everything back to there, up to `MAX_PAGE`. */
@@ -69,8 +68,7 @@ export async function readOlder(
   before: number,
   from: number | null = null,
 ): Promise<{ rows: Row[] }> {
-  // Throwing for a non-member means that an empty answer always says there is nothing there.
-  if ((await readUnread(tx, conversationId)).length === 0) throw new NotAMember();
+  await latestSeqOf(tx, conversationId);
   const rows = await tx
     .select(columns)
     .from(messages)
@@ -78,6 +76,16 @@ export async function readOlder(
     .orderBy(desc(messages.seq))
     .limit(from === null ? PAGE_SIZE : MAX_PAGE);
   return { rows: rows.reverse().map(toRow) };
+}
+
+/** Throws for a non-member, so an empty answer always means there is nothing there. */
+async function latestSeqOf(tx: Tx, conversationId: string): Promise<number> {
+  const [conversation] = await tx
+    .select({ lastSeq: conversations.lastSeq, joined: sql<boolean>`access.in_conversation(${conversations.id})` })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId));
+  if (!conversation?.joined) throw new NotAMember();
+  return conversation.lastSeq;
 }
 
 /** Where the user stands in one conversation, or in all of theirs. Nothing for one they aren't in. */

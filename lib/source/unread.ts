@@ -22,22 +22,32 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
   /** What the server is known to have. */
   const stored = new Map<string, number>();
   const saving = new Set<string>();
+  const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let saveFailures = 0;
   const listeners = new Set<() => void>();
   let watch: ReturnType<Backend["watch"]> | null = null;
   /** Changes when watching stops, so a late answer is ignored. */
   let visit = 0;
   let loading = false;
   let again = false;
+  let askedTwice = false;
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
   const readUpTo = (channelId: string) => read.get(channelId) ?? 0;
 
+  /** This row was counted before they read part of what it counts. Only the server can say what is left. */
+  const isStale = ({ channelId, readSeq, latestSeq }: Unread) =>
+    readSeq < readUpTo(channelId) && readUpTo(channelId) < latestSeq;
+
   function changed() {
     const next = new Map(
       rows
-        .filter(({ channelId, latestSeq, count }) => count > 0 && readUpTo(channelId) < latestSeq)
-        .map(({ channelId, count }) => [channelId, count]),
+        .map(({ channelId, latestSeq, count }): [string, number] => [
+          channelId,
+          Math.min(count, latestSeq - readUpTo(channelId)),
+        ])
+        .filter(([, count]) => count > 0),
     );
     if (next.size === counts.size && [...next].every(([id, count]) => counts.get(id) === count)) return;
     counts = next;
@@ -69,6 +79,11 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
       for (const { channelId, readSeq } of rows) learn(channelId, readSeq);
       watch?.follow(rows.map(({ channelId }) => channelId));
       changed();
+      // The server already had the position, so this answer was simply older. Otherwise saving it asks again.
+      // Only once: a server that keeps disagreeing must not be asked forever.
+      const older = rows.some((row) => isStale(row) && !isBehind(row.channelId));
+      if (older && !askedTwice) again = true;
+      askedTwice = older && !askedTwice;
     } catch {
       if (asked !== visit) return;
       again = false;
@@ -78,17 +93,27 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
     if (again) void load();
   }
 
+  const isBehind = (channelId: string) => (stored.get(channelId) ?? 0) < readUpTo(channelId);
+
   async function save(channelId: string) {
     if (saving.has(channelId)) return;
     saving.add(channelId);
+    clearTimeout(saveTimers.get(channelId));
     try {
-      while ((stored.get(channelId) ?? 0) < readUpTo(channelId)) {
+      while (isBehind(channelId)) {
         const seq = readUpTo(channelId);
         await backend.markRead(channelId, seq);
         stored.set(channelId, Math.max(stored.get(channelId) ?? 0, seq));
       }
+      saveFailures = 0;
+      if (rows.some((row) => row.channelId === channelId && isStale(row))) void load();
     } catch {
-      // Tried again with the next message they see, or when the connection comes back.
+      const wait = RETRY_MS[Math.min(saveFailures++, RETRY_MS.length - 1)];
+      if (watch)
+        saveTimers.set(
+          channelId,
+          setTimeout(() => save(channelId), wait),
+        );
     }
     saving.delete(channelId);
   }
@@ -100,10 +125,10 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
       if (!watch) {
         watch = backend.watch((event) => {
           if (event.type === "read") {
-            const latest = rows.find(({ channelId }) => channelId === event.channelId)?.latestSeq ?? 0;
             if (learn(event.channelId, event.seq)) changed();
+            const row = rows.find(({ channelId }) => channelId === event.channelId);
             // Only part of it was read, or there is more than we knew of: the server has the count.
-            if (event.seq !== latest) void load();
+            if (!row || isStale(row) || event.seq > row.latestSeq) void load();
             return;
           }
           for (const channelId of read.keys()) void save(channelId);
@@ -119,6 +144,7 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
         visit++;
         loading = false;
         clearTimeout(retryTimer);
+        for (const timer of saveTimers.values()) clearTimeout(timer);
       };
     },
   };
@@ -126,6 +152,12 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
   return {
     store,
     readUpTo,
+    /** They were turned away from this channel, so its count goes at once. */
+    drop(channelId: string) {
+      rows = rows.filter((row) => row.channelId !== channelId);
+      changed();
+      void load();
+    },
     /** They have seen everything up to here. Clears the count at once, and tells the server. */
     markRead(channelId: string, seq: number) {
       if (seq > readUpTo(channelId)) {

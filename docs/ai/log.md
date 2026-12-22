@@ -93,3 +93,5 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi** chose `usuals.avi-koenig.dev` as the site's address. The old `usuals-ten.vercel.app` redirects there, because sign-in only works on one address.
 - **Avi** closed stage 1, approved the stage 2 spec (#31), and lets Claude merge stage 2's PRs on the same terms: checks pass, and anything touching access gets a GPT review first.
 - **Claude** noticed that loading older messages by time and id, as ADR 0003 said, could skip one of two messages sent in the same millisecond. **Avi** chose seq for both directions.
+- **Claude** built unread counts and the "New" line (#33). Members can see each other's membership rows, so the read position is a column the app can't select: nobody can look up what someone else has read. A screenshot caught what the browser tests had missed: on phones, jumping to the line pushed the header off the screen.
+- **GPT** reviewed unread counts ([review](reviews/2026-12-22-unread-gpt.md)): an old answer could bring a count back, and a failed read was not retried. Both fixed. The first fix could loop forever, which the tests caught.

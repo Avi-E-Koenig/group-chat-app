@@ -58,8 +58,7 @@ it("saves the furthest position, one request at a time, and again after a failur
   t.unread.markRead("a", 5);
   await flush();
   expect(t.backend.markRead).toHaveBeenCalledTimes(1);
-  t.tell({ type: "changed" });
-  await flush();
+  await vi.advanceTimersByTimeAsync(1000);
   expect(t.backend.markRead.mock.calls).toEqual([
     ["a", 4],
     ["a", 6],
@@ -93,4 +92,36 @@ it("tries again when the server is down, and stops when nobody watches", async (
   expect(t.stop).toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(t.backend.fetchUnread.mock.calls.length).toBe(calls + 1);
+});
+
+it("asks again when an answer is older than a read that covered only part of it", async () => {
+  const t = start(at(10, 0));
+  await flush();
+  t.backend.fetchUnread.mockResolvedValueOnce(at(11, 0)).mockResolvedValue(at(11, 10));
+  t.tell({ type: "read", channelId: "a", seq: 10 });
+  expect(countOf(t)).toBe(0);
+  t.tell({ type: "changed" });
+  await flush();
+  expect(countOf(t)).toBe(1);
+  expect(t.backend.fetchUnread).toHaveBeenCalledTimes(3);
+});
+
+it("drops the count of a channel they were turned away from", async () => {
+  const t = start();
+  await flush();
+  t.backend.fetchUnread.mockResolvedValue([]);
+  t.unread.drop("a");
+  expect(countOf(t)).toBe(0);
+  await flush();
+  expect(countOf(t)).toBe(0);
+});
+
+it("doesn't keep asking a server that never agrees", async () => {
+  const t = start(at(9, 3));
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  t.unread.markRead("a", 6);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(t.backend.fetchUnread).toHaveBeenCalledTimes(2);
+  expect(countOf(t)).toBe(3);
 });

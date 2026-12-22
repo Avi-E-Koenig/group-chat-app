@@ -53,3 +53,31 @@ CREATE FUNCTION access.mark_read(conversation text, up_to integer) RETURNS SETOF
 REVOKE ALL ON FUNCTION access.start_as_read(), access.unread(text), access.mark_read(text, integer) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION access.unread(text), access.mark_read(text, integer) TO usuals_app;
+--> statement-breakpoint
+-- The same as in 0004, but memberships are locked against deletion only. These locks last while Ably answers, and
+-- marking something as read would have to wait for that, just when a page opens.
+CREATE OR REPLACE FUNCTION access.lock_live_access(session_id text) RETURNS TABLE (ms_left bigint, conversation_ids text[])
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  my_clubs text[];
+BEGIN
+  SELECT extract(epoch FROM s.expires_at - clock_timestamp()) * 1000 INTO ms_left FROM auth.session s
+    WHERE s.id = session_id AND s.user_id = access.me()
+    FOR SHARE;
+  IF NOT FOUND OR ms_left <= 0 THEN
+    RETURN;
+  END IF;
+  -- Clubs before conversations, the order in which leaving a club deletes them. The other way round could deadlock.
+  my_clubs := ARRAY(
+    SELECT cm.club_id FROM public.club_members cm WHERE cm.profile_id = access.me() ORDER BY cm.club_id FOR SHARE
+  );
+  conversation_ids := ARRAY(
+    SELECT m.conversation_id
+    FROM public.conversation_members m
+    JOIN public.conversations c ON c.id = m.conversation_id
+    WHERE m.profile_id = access.me() AND c.club_id = ANY(my_clubs)
+    ORDER BY m.conversation_id
+    FOR KEY SHARE OF m
+  );
+  RETURN NEXT;
+END $$;
