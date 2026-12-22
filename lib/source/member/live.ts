@@ -1,6 +1,6 @@
 import { createClient, type PresenceMessage } from "@ably/pubsub-device";
 import { hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
-import { parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
+import { type Hint, parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
 import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
 
 type Options = Exclude<Parameters<typeof createClient>[0], string>;
@@ -58,7 +58,7 @@ export function createLive(
 
   /** The open channel and the unread counts listen to the same hints, so the last one to stop detaches. */
   const hintUsers = new Map<string, number>();
-  function onHints(channelId: string, { onHint, onGap }: { onHint: (seq: number) => void; onGap: () => void }) {
+  function onHints(channelId: string, { onHint, onGap }: { onHint: (hint: Hint) => void; onGap: () => void }) {
     const hints = getClient().channels.get(hintsChannel(channelId));
     hintUsers.set(channelId, (hintUsers.get(channelId) ?? 0) + 1);
     // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
@@ -66,7 +66,7 @@ export function createLive(
     hints.on(["attached", "update", "failed"], onGap);
     const onMessage = ({ data }: { data?: unknown }) => {
       const hint = parseHint(data);
-      if (hint?.channelId === channelId) onHint(hint.seq);
+      if (hint?.channelId === channelId) onHint(hint);
     };
     hints.subscribe(onMessage).catch(ignore);
     return () => {
@@ -111,7 +111,10 @@ export function createLive(
       ably.connection.on(onConnection);
 
       const resync = () => listen({ type: "resync" });
-      const stopHints = onHints(channelId, { onHint: (seq) => listen({ type: "hint", seq }), onGap: resync });
+      const stopHints = onHints(channelId, {
+        onHint: ({ type, seq }) => listen({ type: type === "changed" ? "change" : "hint", seq }),
+        onGap: resync,
+      });
 
       // The name on a message or presence comes from Ably, which checked it against the token.
       const onTyping = ({ clientId }: { clientId?: string }) => {

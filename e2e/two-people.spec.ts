@@ -133,6 +133,78 @@ test("a mention gets its own badge, for the person mentioned", async () => {
   for (const page of [avery, billie]) await page.getByRole("link", { name: "thursday-run" }).click();
 });
 
+test("an edited message changes for everyone, and a deleted one leaves its place", async () => {
+  const text = unique("the start is at sevn");
+  const field = avery.getByRole("textbox", { name: "Message #thursday-run" });
+  await field.fill(text);
+  await field.press("Enter");
+  await expect(message(billie, text)).toBeVisible();
+
+  // By keyboard: from the field back to the message, then to its actions.
+  const sent = message(avery, text);
+  await sent.focus();
+  await avery.keyboard.press("Tab");
+  await expect(avery.getByRole("button", { name: "Edit message" }).and(avery.locator(":focus"))).toBeVisible();
+  await avery.keyboard.press("Enter");
+  const form = avery.getByRole("textbox", { name: "Edit message" });
+  await expect(form).toBeFocused();
+  await expect(form).toHaveValue(text);
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await avery.keyboard.press("Escape");
+  await expect(sent).toBeFocused();
+
+  await avery.keyboard.press("Tab");
+  await avery.keyboard.press("Enter");
+  const better = text.replace("sevn", "seven");
+  await form.fill(better);
+  await avery.keyboard.press("Enter");
+  await expect(message(avery, better)).toBeFocused();
+  await expect(message(avery, better)).toContainText("(edited)");
+  await expect(message(billie, better)).toContainText("(edited)");
+  // Only your own can be changed.
+  await message(billie, better).click();
+  await expect(message(billie, better).getByRole("button")).toHaveCount(0);
+
+  await avery.keyboard.press("Tab");
+  await avery.keyboard.press("Tab");
+  await avery.keyboard.press("Enter");
+  const dialog = avery.getByRole("dialog", { name: "Delete this message?" });
+  await expect(dialog.getByRole("button", { name: "Keep it" })).toBeFocused();
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await avery.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(message(avery, better)).toBeFocused();
+  await avery.keyboard.press("Tab");
+  await avery.keyboard.press("Tab");
+  await avery.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  for (const page of [avery, billie]) {
+    await expect(message(page, better)).toHaveCount(0);
+    await expect(page.getByRole("article").last()).toContainText("Message deleted");
+  }
+  await expect(avery.getByRole("article").last()).toBeFocused();
+});
+
+test("changes missed while offline show up after reconnecting", async () => {
+  const text = unique("bring lights");
+  const field = billie.getByRole("textbox", { name: "Message #thursday-run" });
+  await field.fill(text);
+  await field.press("Enter");
+  await expect(message(avery, text)).toBeVisible();
+  await avery.context().setOffline(true);
+  await expect(avery.getByText("You’re offline. New messages will wait.")).toBeVisible();
+
+  // On a phone, a tap on the message shows its actions.
+  await message(billie, text).click();
+  await message(billie, text).getByRole("button", { name: "Edit message" }).click();
+  await billie.getByRole("textbox", { name: "Edit message" }).fill(`${text}, please`);
+  await billie.getByRole("button", { name: "Save" }).click();
+  await expect(message(billie, `${text}, please`)).toContainText("(edited)");
+
+  await avery.context().setOffline(false);
+  await expect(message(avery, `${text}, please`)).toContainText("(edited)", { timeout: 15_000 });
+});
+
 test("is accessible, and never scrolls sideways", async () => {
   for (const page of [avery, billie]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

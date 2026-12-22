@@ -1,9 +1,10 @@
 "use client";
 
 import { Lock, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { MAX_BODY } from "@/lib/domain/chat";
 import {
+  decodeDraft,
   editDraft,
   EMPTY_DRAFT,
   encodeDraft,
@@ -15,17 +16,25 @@ import {
 } from "@/lib/domain/draft";
 import { Avatar } from "./avatar";
 
+/** Under a message: "Try again", "Save" and the like. */
+export const LINK_BUTTON = "focus-ring min-h-11 rounded-xs underline underline-offset-4 tablet:min-h-8";
 const COUNT_FROM = MAX_BODY - 200;
 
 type Props = {
   to: string;
   suggestFrom: SuggestFrom;
   onSend: (body: string) => void;
-  onTyped: () => void;
+  onTyped?: () => void;
+  /** Turns it into the form that changes a sent message. `onSave` says whether it worked. */
+  editing?: { body: string; onSave: (body: string) => Promise<boolean>; onCancel: () => void };
 };
 
-export function Composer({ to, suggestFrom, onSend, onTyped }: Props) {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
+  const [draft, setDraft] = useState(() =>
+    editing ? decodeDraft(editing.body, suggestFrom.people, suggestFrom.channels) : EMPTY_DRAFT,
+  );
+  const [saving, setSaving] = useState<"no" | "saving" | "failed">("no");
+  const id = useId();
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   /** Where the "@" is whose suggestions they closed. */
@@ -47,8 +56,22 @@ export function Composer({ to, suggestFrom, onSend, onTyped }: Props) {
     nextCaret.current = null;
   }, [draft]);
 
+  const isEditing = editing !== undefined;
+  useEffect(() => {
+    if (!isEditing) return;
+    field.current?.focus();
+    field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+  }, [isEditing]);
+
+  async function save({ body: before, onSave, onCancel }: NonNullable<Props["editing"]>) {
+    if (body === before) return onCancel();
+    setSaving("saving");
+    if (!(await onSave(body))) setSaving("failed");
+  }
+
   function send() {
-    if (body === "" || left < 0) return;
+    if (body === "" || left < 0 || saving === "saving") return;
+    if (editing) return void save(editing);
     onSend(body);
     setDraft(EMPTY_DRAFT);
     setCaret(0);
@@ -86,6 +109,11 @@ export function Composer({ to, suggestFrom, onSend, onTyped }: Props) {
         return;
       }
     }
+    if (event.key === "Escape" && editing) {
+      event.preventDefault();
+      editing.onCancel();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     send();
@@ -97,19 +125,19 @@ export function Composer({ to, suggestFrom, onSend, onTyped }: Props) {
         event.preventDefault();
         send();
       }}
-      className="relative px-4 pb-4 tablet:px-6 desktop:px-8"
+      className={editing ? "relative py-1" : "relative px-4 pb-4 tablet:px-6 desktop:px-8"}
     >
       {isOpen && (
         <ul
-          id="suggestions"
+          id={`${id}-list`}
           role="listbox"
           aria-label={search!.sign === "@" ? "People" : "Channels"}
-          className="absolute inset-x-4 bottom-full z-10 mb-1 rounded-lg bg-ground p-1.5 shadow-lg ring-1 ring-rule tablet:inset-x-6 tablet:max-w-96 desktop:inset-x-8"
+          className={`absolute bottom-full z-10 mb-1 rounded-lg bg-ground p-1.5 shadow-lg ring-1 ring-rule tablet:max-w-96 ${editing ? "inset-x-0" : "inset-x-4 tablet:inset-x-6 desktop:inset-x-8"}`}
         >
           {suggestions.map((suggestion, index) => (
             <li
               key={suggestion.id}
-              id={`suggestion-${index}`}
+              id={`${id}-${index}`}
               role="option"
               aria-selected={index === chosen}
               // Keeps the focus, and a phone's keyboard, where it is.
@@ -149,32 +177,49 @@ export function Composer({ to, suggestFrom, onSend, onTyped }: Props) {
             setCaret(target.selectionStart);
             setActive(0);
             if (findSearch(next, target.selectionStart)?.start !== closedAt) setClosedAt(null);
-            if (target.value.trim()) onTyped();
+            if (target.value.trim()) onTyped?.();
           }}
           onSelect={({ currentTarget }) => setCaret(currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onBlur={() => setClosedAt(search?.start ?? null)}
-          aria-label={`Message ${to}`}
+          aria-label={editing ? "Edit message" : `Message ${to}`}
           aria-invalid={left < 0}
-          aria-describedby={left <= 200 ? "composer-left" : undefined}
+          aria-describedby={left <= 200 ? `${id}-left` : undefined}
           aria-autocomplete="list"
-          aria-controls={isOpen ? "suggestions" : undefined}
-          aria-activedescendant={isOpen ? `suggestion-${chosen}` : undefined}
+          aria-controls={isOpen ? `${id}-list` : undefined}
+          aria-activedescendant={isOpen ? `${id}-${chosen}` : undefined}
           placeholder={`Message ${to}`}
           enterKeyHint="send"
           className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-1.5 text-base outline-none placeholder:text-ink-3"
         />
-        <button
-          type="submit"
-          aria-label="Send"
-          className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
-        >
-          <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />
-        </button>
+        {!editing && (
+          <button
+            type="submit"
+            aria-label="Send"
+            className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
+          >
+            <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />
+          </button>
+        )}
       </div>
+      {editing && (
+        <div className="flex flex-wrap items-center gap-x-4 pt-1 text-sm-strong">
+          <button type="submit" aria-disabled={saving === "saving"} className={LINK_BUTTON}>
+            {saving === "saving" ? "Saving…" : "Save"}
+          </button>
+          <button type="button" onClick={editing.onCancel} className={LINK_BUTTON}>
+            Cancel
+          </button>
+          {saving === "failed" && (
+            <p role="alert" className="text-danger">
+              Not saved. Try again.
+            </p>
+          )}
+        </div>
+      )}
       {body.length > COUNT_FROM && (
         <p
-          id="composer-left"
+          id={`${id}-left`}
           role={left < 0 ? "alert" : undefined}
           className={`pt-1.5 text-xs ${left < 0 ? "text-danger" : "text-ink-2"}`}
         >

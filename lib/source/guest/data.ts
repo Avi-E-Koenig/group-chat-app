@@ -63,7 +63,16 @@ export function guestData(): GuestData {
     const isReply = "parentId" in message && message.parentId;
     if (!channel || isReply || agents.has(message.authorId) || mentionsAgent(message.body)) continue;
     const { id, authorId, body, createdAt } = message;
-    channel.push({ id, seq: channel.length + 1, authorId, body, createdAt });
+    channel.push({
+      id,
+      seq: channel.length + 1,
+      authorId,
+      body,
+      createdAt,
+      edited: "editedAt" in message && Boolean(message.editedAt),
+      deleted: false,
+      rev: 0,
+    });
   }
 
   const read: Record<string, number> = {};

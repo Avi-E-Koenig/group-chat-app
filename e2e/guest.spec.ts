@@ -35,6 +35,34 @@ test("sends with Enter, adds a line with Shift+Enter, and saves nothing", async 
   expect(calls.filter((url) => new URL(url).origin === new URL(page.url()).origin)).toEqual([]);
 });
 
+test("edits and deletes your own message, with its mentions kept", async ({ page }) => {
+  await page.goto("/guest");
+  await expect(page.getByText("(edited)").first()).toBeAttached();
+  const field = page.getByRole("textbox", { name: "Message #thursday-run" });
+  await field.pressSequentially("@fran");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("are you in?");
+  await page.keyboard.press("Enter");
+  const mine = page.getByRole("article").filter({ hasText: "are you in?" });
+  await mine.click();
+  await mine.getByRole("button", { name: "Edit message" }).click();
+  const form = page.getByRole("textbox", { name: "Edit message" });
+  await expect(page.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 1 });
+  await expect(form).toHaveValue("@Fran Whitlock are you in?");
+  await form.press("End");
+  await page.keyboard.type(" Bring @nel");
+  // Escape closes the suggestions first, and keeps the form.
+  await page.keyboard.press("Escape");
+  await expect(form).toBeVisible();
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(mine).toContainText("@Fran Whitlock are you in? Bring @nel (edited)");
+  await expect(mine.getByText("@Fran Whitlock", { exact: true })).toBeVisible();
+  await mine.getByRole("button", { name: "Delete message" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(mine).toHaveCount(0);
+  await expect(page.getByRole("article").filter({ hasText: "Message deleted" })).toBeVisible();
+});
+
 test("suggests people and channels, by keyboard and by mouse", async ({ page }) => {
   await page.goto("/guest");
   const field = page.getByRole("textbox", { name: "Message #thursday-run" });

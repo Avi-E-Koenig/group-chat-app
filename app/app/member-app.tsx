@@ -5,7 +5,7 @@ import { ClubView } from "@/app/chat/club-view";
 import type { Club, Person } from "@/lib/domain/chat";
 import { createChatSource } from "@/lib/source/chat-source";
 import { createMemberBackend } from "@/lib/source/member/backend";
-import { send } from "./actions";
+import { edit, remove, send } from "./actions";
 import { SignOut } from "./sign-out";
 
 /** A full page load, so nothing from this account stays in memory. The server decides where they belong now. */
@@ -13,7 +13,7 @@ const leave = () => window.location.replace("/app");
 
 export function MemberApp({ viewer, club, people }: { viewer: Person; club: Club; people: Person[] }) {
   const [source] = useState(() =>
-    createChatSource(createMemberBackend({ viewerId: viewer.id, send, onSignedOut: leave })),
+    createChatSource(createMemberBackend({ viewerId: viewer.id, send, edit, remove, onSignedOut: leave })),
   );
   return (
     <ClubView

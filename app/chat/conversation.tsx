@@ -27,6 +27,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const online = view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id));
   const mentionable = useMemo(() => [...club.channels, ...club.unjoined], [club]);
+  const suggestFrom = { people, memberIds: channel.memberIds, viewerId: source.viewerId, channels: mentionable };
   const label = channel.isPrivate ? channel.name : `#${channel.name}`;
 
   return (
@@ -89,6 +90,9 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
             onLook={opened.looked}
             onRetry={opened.retry}
             onDiscard={opened.discard}
+            onEdit={opened.edit}
+            onDelete={opened.remove}
+            suggestFrom={suggestFrom}
           />
         ) : (
           <p className="flex flex-1 items-end px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
@@ -125,12 +129,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
         )}
       </p>
       {view.status !== "no-access" && (
-        <Composer
-          to={label}
-          suggestFrom={{ people, memberIds: channel.memberIds, viewerId: source.viewerId, channels: mentionable }}
-          onSend={opened.send}
-          onTyped={opened.typed}
-        />
+        <Composer to={label} suggestFrom={suggestFrom} onSend={opened.send} onTyped={opened.typed} />
       )}
     </section>
   );

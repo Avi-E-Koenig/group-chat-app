@@ -16,6 +16,7 @@ vi.mock("./script.ts", async (load) => {
   return { ...real, playScript };
 });
 
+const fresh = { edited: false, deleted: false, rev: 0 };
 const data = (script: GuestData["script"] = []): GuestData => ({
   now: "2026-11-05T18:15:00Z",
   viewerId: "guest",
@@ -26,8 +27,8 @@ const data = (script: GuestData["script"] = []): GuestData => ({
   clubs: [],
   messages: {
     open: [
-      { id: "1", seq: 1, authorId: "ann", body: "one", createdAt: "2026-11-05T18:00:00Z" },
-      { id: "2", seq: 2, authorId: "ben", body: "two", createdAt: "2026-11-05T18:10:00Z" },
+      { id: "1", seq: 1, authorId: "ann", body: "one", createdAt: "2026-11-05T18:00:00Z", ...fresh },
+      { id: "2", seq: 2, authorId: "ben", body: "two", createdAt: "2026-11-05T18:10:00Z", ...fresh },
     ],
     other: [],
   },

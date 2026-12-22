@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type ChannelEvent, type Sequenced, nextFetch, openChannel, reduceChannel } from "./channel";
 
-const row = (seq: number): Sequenced => ({ id: `m_${seq}`, seq });
+const row = (seq: number): Sequenced => ({ id: `m_${seq}`, seq, rev: 0 });
 const rows = (...seqs: number[]) => seqs.map(row);
 const run = (...events: ChannelEvent<Sequenced>[]) => events.reduce(reduceChannel, openChannel<Sequenced>());
 const seqs = (state: { messages: readonly Sequenced[] }) => state.messages.map(({ seq }) => seq);

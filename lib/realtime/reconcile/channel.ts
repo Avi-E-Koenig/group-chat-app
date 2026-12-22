@@ -7,7 +7,8 @@
  * Hints carry no content, so "buffering" them during a fetch only means remembering the highest
  * seq they mentioned. If that is still ahead of the cursor when the response lands, we fetch again.
  */
-export type Sequenced = { id: string; seq: number };
+/** `rev` goes up whenever a message is edited or deleted. */
+export type Sequenced = { id: string; seq: number; rev: number };
 
 export type ChannelState<Row extends Sequenced> = {
   /** In seq order, one per id. May hold rows past a gap, such as your own message just sent. */
@@ -22,10 +23,16 @@ export type ChannelState<Row extends Sequenced> = {
   stale: boolean;
   /** The fetch in progress, with the highest seq heard while it runs. */
   request: { heard: number } | null;
+  /** Loaded messages that may have changed since: these seqs, or all of them. */
+  outdated: readonly number[] | "all";
+  /** The refetch of changed messages in progress. */
+  refreshing: { from: number; to: number } | null;
 };
 
 export type ChannelEvent<Row extends Sequenced> =
   | { type: "hinted"; seq: number }
+  /** An earlier message was edited or deleted. */
+  | { type: "changed"; seq: number }
   /** Attached, reconnected or focused. */
   | { type: "resync" }
   /** Your own message, as the server stored it. */
@@ -35,10 +42,36 @@ export type ChannelEvent<Row extends Sequenced> =
   | { type: "received"; rows: readonly Row[]; latestSeq: number }
   /** The rows just before `before`, up to a page of them. None means the channel begins there. */
   | { type: "older"; before: number; rows: readonly Row[] }
-  | { type: "failed" };
+  | { type: "failed" }
+  | { type: "refreshing" }
+  /** Messages read again, or your own just after you changed it. */
+  | { type: "refreshed"; rows: readonly Row[]; ends: boolean }
+  | { type: "refreshFailed" };
 
 export function openChannel<Row extends Sequenced>(): ChannelState<Row> {
-  return { messages: [], start: null, cursor: null, known: 0, stale: true, request: null };
+  return {
+    messages: [],
+    start: null,
+    cursor: null,
+    known: 0,
+    stale: true,
+    request: null,
+    outdated: [],
+    refreshing: null,
+  };
+}
+
+/**
+ * The loaded messages to read again, if any. Waits for pages that are on their way (`busy` when an older one is),
+ * because those may have been read before the change and would bring the old text back into view.
+ */
+export function nextRefresh(state: ChannelState<Sequenced>, busy: boolean): { from: number; to: number } | null {
+  const { start, messages, outdated } = state;
+  if (busy || state.request || state.refreshing || start === null || messages.length === 0) return null;
+  if (outdated === "all") return { from: start, to: messages.at(-1)!.seq };
+  // Anything earlier isn't loaded, and will be up to date when it is.
+  const loaded = outdated.filter((seq) => seq >= start);
+  return loaded.length > 0 ? { from: Math.min(...loaded), to: Math.max(...loaded) } : null;
 }
 
 /**
@@ -63,7 +96,28 @@ export function reduceChannel<Row extends Sequenced>(
       return hear(state, event.seq);
 
     case "resync":
-      return { ...state, stale: true };
+      return { ...state, stale: true, outdated: "all" };
+
+    case "changed":
+      return state.outdated === "all" ? state : { ...state, outdated: [...state.outdated, event.seq] };
+
+    case "refreshing": {
+      const refreshing = nextRefresh(state, false);
+      return refreshing ? { ...state, outdated: [], refreshing } : state;
+    }
+
+    case "refreshed": {
+      const { start } = state;
+      if (start === null) return state;
+      const messages = merge(
+        state.messages,
+        event.rows.filter(({ seq }) => seq >= start),
+      );
+      return { ...state, messages, refreshing: event.ends ? null : state.refreshing };
+    }
+
+    case "refreshFailed":
+      return { ...state, outdated: "all", refreshing: null };
 
     case "sent": {
       // A slow confirmation can arrive after a page that starts later than your message.
@@ -118,7 +172,10 @@ function hear<Row extends Sequenced>(state: ChannelState<Row>, seq: number): Cha
 function merge<Row extends Sequenced>(current: readonly Row[], incoming: readonly Row[]): readonly Row[] {
   if (incoming.length === 0) return current;
   const byId = new Map(current.map((row) => [row.id, row]));
-  for (const row of incoming) byId.set(row.id, row);
+  for (const row of incoming) {
+    // Answers can overtake each other. The copy with more changes in it is the newer one.
+    if ((byId.get(row.id)?.rev ?? -1) <= row.rev) byId.set(row.id, row);
+  }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 

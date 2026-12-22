@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vitest";
-import { COUNT_LIMIT, MAX_NEW_LOADED, PAGE_SIZE } from "../domain/chat.ts";
+import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, PAGE_SIZE } from "../domain/chat.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
 export type ContractSetup = {
@@ -128,6 +128,33 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       setup.resync();
       await setup.otherPosts("three");
       await expect.poll(unread).toBe(1);
+    });
+
+    it("changes your own message in place, and only yours", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      channel.send("frist");
+      await expect.poll(() => channel.getView().messages.at(-1)?.state).toBe("sent");
+      const { key } = channel.getView().messages.at(-1)!;
+      await setup.otherPosts("after it");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("after it");
+
+      expect(await channel.edit(key, " first ")).toBe(true);
+      const message = () => channel.getView().messages.find((item) => item.key === key);
+      expect(message()).toMatchObject({ body: "first", edited: true, deleted: false });
+      expect(await channel.edit(key, "x".repeat(MAX_BODY + 1))).toBe(false);
+      expect(message()).toMatchObject({ body: "first" });
+
+      expect(await channel.remove(key)).toBe(true);
+      expect(message()).toMatchObject({ body: "", deleted: true });
+      expect(await channel.edit(key, "back again")).toBe(false);
+      setup.resync();
+      await setup.otherPosts("later");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("later");
+      expect(message()).toMatchObject({ body: "", deleted: true });
+
+      const theirs = channel.getView().messages.at(-1)!.key;
+      expect([await channel.edit(theirs, "mine now"), await channel.remove(theirs)]).toEqual([false, false]);
     });
 
     it("counts a mention of the viewer apart, and not one of someone else", async () => {
