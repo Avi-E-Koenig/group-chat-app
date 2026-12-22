@@ -56,3 +56,4 @@ playwright-report/
 test-results/
 *.fig
 design/
+next-env.d.ts
