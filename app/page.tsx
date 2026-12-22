@@ -28,13 +28,16 @@ export default function Home() {
           Sign in
         </Link>
       </div>
-      <p>
+      <p className="flex flex-wrap gap-x-6 gap-y-2">
         <a
           className="focus-ring rounded-xs text-base text-club-ink underline underline-offset-4"
           href="https://github.com/Avi-E-Koenig/group-chat-app"
         >
           Follow the build on GitHub
         </a>
+        <Link href="/privacy" className="focus-ring rounded-xs text-base text-club-ink underline underline-offset-4">
+          Privacy
+        </Link>
       </p>
     </main>
   );
