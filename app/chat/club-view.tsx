@@ -5,7 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { type ReactNode, useMemo } from "react";
 import { type Club, isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
-import { CountBadge } from "./count-badge";
+import type { Counts } from "@/lib/source/unread";
+import { CountBadge, countText } from "./count-badge";
 import { Conversation } from "./conversation";
 import { useUnread } from "./use-unread";
 
@@ -37,7 +38,13 @@ export function ClubView({ source, club, people, startChannelId, account }: Prop
     open.find(({ id }) => id === params.get("channel")) ?? open.find(({ id }) => id === startChannelId) ?? open[0];
 
   const unread = useUnread(source);
-  const elsewhere = open.reduce((sum, { id }) => (id === channel?.id ? sum : sum + (unread.get(id) ?? 0)), 0);
+  const elsewhere = open.reduce(
+    (sum, { id }) => {
+      const counts = id === channel?.id ? undefined : unread.get(id);
+      return counts ? { count: sum.count + counts.count, mentions: sum.mentions + counts.mentions } : sum;
+    },
+    { count: 0, mentions: 0 },
+  );
 
   const show = (search: string) => window.history.pushState(null, "", `${pathname}?${search}`);
 
@@ -66,7 +73,7 @@ export function ClubView({ source, club, people, startChannelId, account }: Prop
                     channel={item}
                     href={`${pathname}?channel=${item.id}`}
                     current={item.id === channel?.id}
-                    unread={unread.get(item.id) ?? 0}
+                    unread={unread.get(item.id)}
                     onOpen={() => show(`channel=${item.id}`)}
                   />
                 ) : (
@@ -114,7 +121,7 @@ function ChannelLink({ channel, href, current, unread, onOpen }: ChannelLinkProp
       className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2.5 tablet:min-h-8 ${
         current
           ? "bg-club-active text-sm-strong text-on-club"
-          : unread > 0
+          : unread
             ? "text-sm-strong text-on-club hover:bg-club-deep"
             : "text-sm hover:bg-club-deep"
       }`}
@@ -127,11 +134,13 @@ function ChannelLink({ channel, href, current, unread, onOpen }: ChannelLinkProp
         </span>
       )}
       <span className="truncate">{channel.name}</span>
-      {unread > 0 && (
+      {unread && (
         // From tablets up, the open channel is on screen next to this and says for itself what's new.
         <span className={`ml-auto ${current ? "tablet:hidden" : ""}`}>
-          <CountBadge count={unread} />
-          <span className="sr-only"> unread</span>
+          <span aria-hidden>
+            <CountBadge {...unread} />
+          </span>
+          <span className="sr-only">, {countText(unread)}</span>
         </span>
       )}
     </a>
@@ -142,6 +151,6 @@ type ChannelLinkProps = {
   channel: OpenChannel;
   href: string;
   current: boolean;
-  unread: number;
+  unread: Counts | undefined;
   onOpen: () => void;
 };

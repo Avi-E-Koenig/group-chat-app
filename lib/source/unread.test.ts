@@ -6,7 +6,7 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const at = (latestSeq: number, readSeq: number, count = latestSeq - readSeq) => [
-  { channelId: "a", latestSeq, readSeq, count },
+  { channelId: "a", latestSeq, readSeq, count, mentions: 0 },
 ];
 
 function start(first = at(5, 3)) {
@@ -23,7 +23,7 @@ function start(first = at(5, 3)) {
   const leave = unread.store.subscribe(() => {});
   return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
 }
-const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a") ?? 0;
+const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a")?.count ?? 0;
 
 it("asks once more, not once each, for a burst of messages", async () => {
   const t = start();

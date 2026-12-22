@@ -76,6 +76,9 @@ describeChatSource("member", async () => {
 it("loads the club with only the channels the member has joined", async () => {
   const home = await runAs(db.app, "cat", readClub);
   expect(home?.club).toMatchObject({ id: "run", channels: [{ id: "open", isPrivate: false, name: "open" }] });
+  expect(home?.club.channels[0]).toMatchObject({ memberIds: ["ann", "ben", "cat"] });
+  // A public channel can be mentioned without being in it. The private one isn't there at all.
+  expect(home?.club.unjoined.map(({ id }) => id)).toEqual(["unjoined"]);
   expect(home?.club.memberIds.toSorted()).toEqual(["ann", "ben", "cat"]);
   expect(home?.people.map(({ id }) => id).toSorted()).toEqual(["ann", "ben", "cat"]);
 });

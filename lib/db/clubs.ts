@@ -1,9 +1,9 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import type { Club, Person } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
-import { clubMembers, clubs, conversations, profiles } from "./schema.ts";
+import { clubMembers, clubs, conversationMembers, conversations, profiles } from "./schema.ts";
 
-/** The user's first club with the channels they have joined, or null. Moving between clubs comes in stage 3. */
+/** The user's first club, or null, with the channels they have joined and the public ones they haven't. Moving between clubs comes in stage 3. */
 export async function readClub(tx: Tx): Promise<{ club: Club; people: Person[] } | null> {
   // RLS leaves only clubs the user is in.
   const [club] = await tx.select().from(clubs).orderBy(asc(clubs.createdAt), asc(clubs.id)).limit(1);
@@ -21,16 +21,32 @@ export async function readClub(tx: Tx): Promise<{ club: Club; people: Person[] }
       kind: conversations.kind,
       name: sql<string>`${conversations.name}`,
       topic: conversations.topic,
+      joined: sql<boolean>`access.in_conversation(${conversations.id})`,
+      memberIds: sql<string[]>`array(
+        select ${conversationMembers.profileId} from ${conversationMembers}
+        where ${conversationMembers.conversationId} = ${conversations.id}
+        order by ${conversationMembers.joinedAt}, ${conversationMembers.profileId}
+      )`,
     })
     .from(conversations)
-    .where(
-      sql`${conversations.clubId} = ${club.id} and ${conversations.kind} <> 'dm' and access.in_conversation(${conversations.id})`,
-    )
+    // RLS leaves out private channels they aren't in.
+    .where(and(eq(conversations.clubId, club.id), ne(conversations.kind, "dm")))
     .orderBy(asc(conversations.createdAt), asc(conversations.id));
 
   const people = await tx
     .select({ id: profiles.id, name: profiles.displayName, avatarSeed: profiles.avatarSeed })
     .from(profiles);
+
+  const open = (joined: boolean) =>
+    channels
+      .filter((channel) => channel.joined === joined)
+      .map(({ id, kind, name, topic, memberIds }) => ({
+        id,
+        isPrivate: kind === "private",
+        name,
+        topic: topic ?? "",
+        memberIds,
+      }));
 
   return {
     club: {
@@ -39,12 +55,8 @@ export async function readClub(tx: Tx): Promise<{ club: Club; people: Person[] }
       crest: club.crest,
       colorPair: club.colorPair,
       memberIds: members.map(({ id }) => id),
-      channels: channels.map(({ id, kind, name, topic }) => ({
-        id,
-        isPrivate: kind === "private",
-        name,
-        topic: topic ?? "",
-      })),
+      channels: open(true),
+      unjoined: open(false),
     },
     people,
   };

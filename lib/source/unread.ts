@@ -3,14 +3,17 @@ import type { Backend } from "./chat-source.ts";
 
 type Watched = Pick<Backend, "fetchUnread" | "markRead" | "watch">;
 
+/** Mentions are part of the count, not on top of it. */
+export type Counts = Pick<Unread, "count" | "mentions">;
+
 export type UnreadStore = {
-  /** Unread messages per channel, without the channels that have none. The same map until something changes. */
-  getCounts: () => ReadonlyMap<string, number>;
+  /** Only channels with something unread. The same map until something changes. */
+  getCounts: () => ReadonlyMap<string, Counts>;
   /** Watches every channel they are in from the first listener until the last one leaves. */
   subscribe: (listener: () => void) => () => void;
 };
 
-const NONE: ReadonlyMap<string, number> = new Map();
+const NONE: ReadonlyMap<string, Counts> = new Map();
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 /** `onRead` hears how far they have read in a channel, here or on another device. */
@@ -41,15 +44,16 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
     readSeq < readUpTo(channelId) && readUpTo(channelId) < latestSeq;
 
   function changed() {
-    const next = new Map(
-      rows
-        .map(({ channelId, latestSeq, count }): [string, number] => [
-          channelId,
-          Math.min(count, latestSeq - readUpTo(channelId)),
-        ])
-        .filter(([, count]) => count > 0),
-    );
-    if (next.size === counts.size && [...next].every(([id, count]) => counts.get(id) === count)) return;
+    const next = new Map<string, Counts>();
+    for (const { channelId, latestSeq, count, mentions } of rows) {
+      const most = latestSeq - readUpTo(channelId);
+      if (count > 0 && most > 0) {
+        next.set(channelId, { count: Math.min(count, most), mentions: Math.min(mentions, most) });
+      }
+    }
+    const isSame = ([id, { count, mentions }]: [string, Counts]) =>
+      counts.get(id)?.count === count && counts.get(id)?.mentions === mentions;
+    if (next.size === counts.size && [...next].every(isSame)) return;
     counts = next;
     for (const listener of listeners) listener();
   }

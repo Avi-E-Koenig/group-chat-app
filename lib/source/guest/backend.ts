@@ -40,8 +40,9 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
   function unreadIn(channelId: string): Unread {
     const rows = rowsOf(channelId);
     const readSeq = read.get(channelId) ?? 0;
-    const count = rows.filter(({ seq, authorId }) => seq > readSeq && authorId !== data.viewerId).length;
-    return { channelId, latestSeq: rows.length, readSeq, count: Math.min(count, COUNT_LIMIT) };
+    const unread = rows.filter(({ seq, authorId }) => seq > readSeq && authorId !== data.viewerId);
+    const mentions = unread.filter(({ body }) => body.includes(`<@${data.viewerId}>`)).length;
+    return { channelId, latestSeq: rows.length, readSeq, count: Math.min(unread.length, COUNT_LIMIT), mentions };
   }
 
   /** Stores first and then only hints, exactly like the server, so scripted and real messages take one path. */

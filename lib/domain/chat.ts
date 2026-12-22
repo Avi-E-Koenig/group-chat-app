@@ -1,6 +1,13 @@
 export type Person = { id: string; name: string; avatarSeed: string };
 
-export type OpenChannel = { id: string; isPrivate: boolean; name: string; topic: string };
+export type OpenChannel = {
+  id: string;
+  isPrivate: boolean;
+  name: string;
+  topic: string;
+  /** People only, as in the club. */
+  memberIds: string[];
+};
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
@@ -12,6 +19,8 @@ export type Club = {
   /** People only: the guest and agents don't count. */
   memberIds: string[];
   channels: (OpenChannel | HiddenChannel)[];
+  /** Public channels they haven't joined: a message can mention those too. */
+  unjoined: OpenChannel[];
 };
 
 /** A message as it is stored. */
@@ -39,10 +48,17 @@ export const COUNT_LIMIT = 100;
 export const countLabel = (count: number): string => (count >= COUNT_LIMIT ? `${COUNT_LIMIT - 1}+` : String(count));
 
 /** Where someone stands in a channel. Their own messages and deleted ones don't count. */
-export type Unread = { channelId: string; latestSeq: number; readSeq: number; count: number };
+export type Unread = {
+  channelId: string;
+  latestSeq: number;
+  readSeq: number;
+  count: number;
+  /** How many of those mention them. */
+  mentions: number;
+};
 
 /** The seq the first page starts at: the newest page, or further back if that shows where the new messages begin. */
-export function firstPageStart({ latestSeq, readSeq, count }: Omit<Unread, "channelId">): number {
+export function firstPageStart({ latestSeq, readSeq, count }: Pick<Unread, "latestSeq" | "readSeq" | "count">): number {
   const newest = latestSeq - PAGE_SIZE + 1;
   const reachable = count > 0 && latestSeq - readSeq <= MAX_NEW_LOADED;
   return Math.max(1, reachable ? Math.min(newest, readSeq + 1 - NEW_CONTEXT) : newest);
@@ -54,4 +70,4 @@ export const MAX_PAGE = 500;
 export const isOpen = (channel: Club["channels"][number]): channel is OpenChannel => channel.name !== undefined;
 
 /** `unread` comes with the first page only, from the same moment as the rows. */
-export type Page = { rows: Row[]; latestSeq: number; unread?: Omit<Unread, "channelId"> };
+export type Page = { rows: Row[]; latestSeq: number; unread?: Pick<Unread, "readSeq" | "count"> };

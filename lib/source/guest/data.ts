@@ -46,8 +46,15 @@ export function guestData(): GuestData {
     channels: club.channels.map((channel) => {
       if (!channel.memberIds.includes(guest.id)) return { id: channel.id, isPrivate: true };
       readable.add(channel.id);
-      return { id: channel.id, isPrivate: channel.isPrivate, name: channel.name, topic: channel.topic };
+      return {
+        id: channel.id,
+        isPrivate: channel.isPrivate,
+        name: channel.name,
+        topic: channel.topic,
+        memberIds: channel.memberIds.filter((id) => id !== guest.id && !agents.has(id)),
+      };
     }),
+    unjoined: [],
   }));
 
   const messages: Record<string, Row[]> = Object.fromEntries([...readable].map((id) => [id, []]));
