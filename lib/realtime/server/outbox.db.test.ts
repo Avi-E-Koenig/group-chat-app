@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb, seedTestClubs, type TestDb } from "../../db/testing.ts";
+import { capabilityFor } from "../contracts/channels.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken, type Mint } from "./token.ts";
 
@@ -63,8 +64,8 @@ describe("issueToken", () => {
     await issue("ben");
     const [ann, ben] = mint.mock.calls.map(([{ ttl }]) => ttl);
     expect(ann).toBe(3_600_000);
-    expect(ben).toBeLessThanOrEqual(300_000);
-    expect(ben).toBeGreaterThan(290_000);
+    expect(ben).toBeLessThanOrEqual(290_000);
+    expect(ben).toBeGreaterThan(280_000);
   });
 
   it.each([
@@ -77,13 +78,21 @@ describe("issueToken", () => {
     await issueToken(db.app, { id: "s_ann", userId: "ann" }, async () => {
       removing = db.owner.query(removal).then(() => order.push("removed"));
       await expect
-        .poll(async () => (await db.owner.query("SELECT FROM pg_locks WHERE NOT granted")).rowCount)
-        .toBeGreaterThan(0);
+        .poll(async () => {
+          const blocked = "SELECT FROM pg_stat_activity WHERE query = $1 AND cardinality(pg_blocking_pids(pid)) > 0";
+          return (await db.owner.query(blocked, [removal])).rowCount;
+        })
+        .toBe(1);
       order.push("minted");
     });
     await removing;
     expect(order).toEqual(["minted", "removed"]);
   });
+});
+
+it("refuses to build a capability that would match every channel", () => {
+  expect(() => capabilityFor("ann", ["*"])).toThrow();
+  expect(() => capabilityFor("ann:*", [])).toThrow();
 });
 
 describe("runRevocations", () => {
@@ -104,12 +113,12 @@ describe("runRevocations", () => {
     await signOut("ann");
     expect(await runRevocations(db.app, () => Promise.reject(new Error("Ably is down")))).toEqual({
       done: 0,
-      failed: true,
+      failed: 1,
     });
     expect(await jobs()).toEqual([
       { profile_id: "ann", attempts: 1, last_error: "Error: Ably is down", done_at: null },
     ]);
-    expect(await runRevocations(db.app, async () => {})).toEqual({ done: 1, failed: false });
+    expect(await runRevocations(db.app, async () => {})).toEqual({ done: 1, failed: 0 });
     expect((await jobs())[0]).toMatchObject({ attempts: 2, last_error: null, done_at: expect.any(Date) });
   });
 
@@ -117,7 +126,7 @@ describe("runRevocations", () => {
     await signOut("ann");
     await signOut("ben");
     const revoke = (userId: string) => (userId === "ann" ? Promise.reject(new Error("no")) : Promise.resolve());
-    await runRevocations(db.app, revoke);
-    expect(await runRevocations(db.app, revoke)).toEqual({ done: 1, failed: true });
+    expect(await runRevocations(db.app, revoke)).toEqual({ done: 1, failed: 1 });
+    expect((await jobs()).find(({ profile_id }) => profile_id === "ben")?.done_at).not.toBeNull();
   });
 });

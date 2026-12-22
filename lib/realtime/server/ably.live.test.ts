@@ -82,7 +82,7 @@ it("cuts someone off when they sign out, while the others keep receiving", async
   await expect.poll(() => [a.hints, b.hints], { timeout: 5000 }).toEqual([[1], [1]]);
 
   await db.owner.query("DELETE FROM auth.session WHERE user_id = $1", [ann]);
-  expect(await runRevocations(db.app, ably.revoke)).toEqual({ done: 1, failed: false });
+  expect(await runRevocations(db.app, ably.revoke)).toEqual({ done: 1, failed: 0 });
   await expect.poll(() => a.client.connection.state, { timeout: 5000 }).not.toBe("connected");
   await publish(2);
   await expect.poll(() => b.hints, { timeout: 5000 }).toEqual([1, 2]);

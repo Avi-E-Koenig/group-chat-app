@@ -7,7 +7,7 @@ import type { Mint } from "./token.ts";
 export function createAbly(key: string) {
   // `queryTime` stamps tokens with Ably's clock. With ours running behind, a token issued just after a revocation
   // looks older than it and is revoked too, which cuts the user off for about 20 seconds (found in the spike).
-  const client = createHttpClient({ key, queryTime: true });
+  const client = createHttpClient({ key, queryTime: true, httpRequestTimeout: 4000, httpMaxRetryCount: 1 });
   return {
     mint: ((params) =>
       client.auth.requestToken({ ...params, capability: JSON.stringify(params.capability) })) satisfies Mint<unknown>,

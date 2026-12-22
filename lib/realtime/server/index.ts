@@ -18,7 +18,15 @@ function getAbly() {
 export const issueLiveToken = (session: { id: string; userId: string }) =>
   issueToken(dbWithoutUser(), session, getAbly().mint);
 
-export const revokeWaiting = () => runRevocations(dbWithoutUser(), getAbly().revoke);
+/** Never throws: the jobs stay in the outbox, and the next run tries again. */
+export async function revokeWaiting(): Promise<{ done: number; failed: number }> {
+  try {
+    return await runRevocations(dbWithoutUser(), getAbly().revoke);
+  } catch (error) {
+    console.error("Revocations not run", error);
+    return { done: 0, failed: 1 };
+  }
+}
 
 /** After the commit. A lost hint is only a delay (the next look finds the message), so it never fails a send. */
 export async function hint(hint: Hint): Promise<void> {

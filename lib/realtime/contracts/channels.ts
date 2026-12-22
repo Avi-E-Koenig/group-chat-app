@@ -9,6 +9,8 @@ type Operation = "subscribe" | "publish" | "presence";
 
 /** Everything a member's token allows, spelled out channel by channel: no wildcards. */
 export function capabilityFor(userId: string, conversationIds: readonly string[]): Record<string, Operation[]> {
+  // In a capability, "*" means every channel.
+  for (const id of [userId, ...conversationIds]) if (!/^[\w-]+$/.test(id)) throw new Error("Not a channel id");
   return Object.fromEntries<Operation[]>([
     [userChannel(userId), ["subscribe"]],
     ...conversationIds.flatMap((id): [string, Operation[]][] => [

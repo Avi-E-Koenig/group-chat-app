@@ -10,5 +10,5 @@ export async function GET(request: Request) {
     return new Response(null, { status: 401 });
   }
   const result = await revokeWaiting();
-  return Response.json(result, { status: result.failed ? 500 : 200 });
+  return Response.json(result, { status: result.failed > 0 ? 500 : 200 });
 }
