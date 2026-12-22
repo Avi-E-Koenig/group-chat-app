@@ -115,3 +115,7 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **GPT** reviewed it ([review](reviews/2026-12-22-channels-gpt.md)). Four findings fixed, among them messages that could come back on screen after access was lost, and a migration that could deadlock with someone joining a club. One goes into #46, and the rest are explained in the review.
 - **Claude** built roles, leaving, removing people and deleting a club (#46). A screenshot showed that the buttons for deleting things were black, because the button's own color won over the red. They have a look of their own now.
 - **GPT** reviewed it ([review](reviews/2026-12-22-roles-gpt.md)). No role can do more than it should. Six smaller findings fixed, among them an old mention that came back when its message was edited after the person had left and returned.
+- **Claude** checked stage 3a on the live site with three accounts and closed it (#42). The first run had two failures, both mistakes in the check itself.
+- **Avi** asked to split independent work over subagents. Three of them drafted the specs for stages 3b, 4 and 5 at the same time.
+- **GPT** reviewed the 3b spec. Main finding: with a password at sign-up, a stranger could register your address with theirs, and your click on "confirm" would switch it on. So you now choose the password through the emailed link.
+- **Avi** approved the stage 3b spec (#52) with its five recommendations, lets Claude merge its PRs, and lets it set up the sending address.
