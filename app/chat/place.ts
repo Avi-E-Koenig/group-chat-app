@@ -4,6 +4,8 @@ import { type Club, isOpen, type OpenChannel } from "@/lib/domain/chat";
 
 /** Where a club starts: `/app/new`. No club has this id. */
 export const NEW = "new";
+/** And their own name and avatar: `/app/settings`. */
+export const SETTINGS = "settings";
 
 export type Place = {
   club: Club;

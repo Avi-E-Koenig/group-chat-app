@@ -2,33 +2,30 @@
 
 import { useState } from "react";
 import { ClubsView } from "@/app/chat/clubs-view";
+import { useHome } from "@/app/chat/use-home";
 import type { Home, Person } from "@/lib/domain/chat";
 import { createChatSource } from "@/lib/source/chat-source";
 import { createMemberBackend } from "@/lib/source/member/backend";
+import { OwnRow } from "./own-row";
 import { PasteInvite } from "./paste-invite";
-import { SignOut } from "./sign-out";
+import { Settings } from "./settings";
 
 /** A full page load, so nothing from this account stays in memory. The server decides where they belong now. */
 const leave = () => window.location.replace("/app");
 
-export function MemberApp({ viewer, home }: { viewer: Person; home: Home }) {
+export function MemberApp({ viewer: opened, email, home }: { viewer: Person; email: string; home: Home }) {
   const [source] = useState(() =>
-    createChatSource(createMemberBackend({ viewerId: viewer.id, onSignedOut: leave }), home),
+    createChatSource(createMemberBackend({ viewerId: opened.id, onSignedOut: leave }), home),
   );
+  // As they are now: the name may have changed since the page was opened, here or on another device.
+  const viewer = useHome(source).people.find(({ id }) => id === opened.id) ?? opened;
   return (
     <ClubsView
       source={source}
       base="/app"
       join={<PasteInvite />}
-      account={
-        <div className="flex items-center justify-between gap-3 text-on-club">
-          <p className="min-w-0 truncate text-sm">
-            <span className="sr-only">Signed in as </span>
-            <span className="font-semibold">{viewer.name}</span>
-          </p>
-          <SignOut />
-        </div>
-      }
+      account={<OwnRow viewer={viewer} />}
+      settings={<Settings viewer={viewer} email={email} onSave={source.clubs.editProfile} />}
     />
   );
 }
