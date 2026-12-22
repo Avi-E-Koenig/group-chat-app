@@ -9,7 +9,7 @@ import { createLive } from "./live.ts";
 
 const run = randomUUID().slice(0, 8);
 // The channel is new in each run, the person is not: Ably counts them.
-const [ann, open] = [testUser("cat"), `open-${run}`];
+const [ann, open] = [testUser("ann"), `open-${run}`];
 
 let db: TestDb;
 let ably: ReturnType<typeof createAbly>;

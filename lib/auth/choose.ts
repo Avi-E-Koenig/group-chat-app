@@ -36,13 +36,14 @@ export function choosePassword(
     if (existing ? name !== null : name === null) return "bad-link";
     if (!existing && !signUpOpen) return "sign-up-closed";
 
-    const userId = existing?.id ?? generateId();
+    let userId = existing?.id;
     const now = new Date();
-    if (existing) {
+    if (userId) {
       await tx.delete(session).where(eq(session.userId, userId));
       await tx.update(user).set({ emailVerified: true, updatedAt: now }).where(eq(user.id, userId));
     } else {
-      await tx.insert(user).values({ id: userId, name: name!, email: address, emailVerified: true });
+      const values = { id: generateId(), name: name!, email: address, emailVerified: true };
+      [{ id: userId }] = (await tx.insert(user).values(values).returning({ id: user.id })) as [{ id: string }];
     }
     const credential = and(eq(account.userId, userId), eq(account.providerId, "credential"));
     const changed = await tx

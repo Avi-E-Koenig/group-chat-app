@@ -54,6 +54,7 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
   - `pnpm db:seed`: adds the sample club and two demo accounts, `avery@usuals.example` and `billie@usuals.example` (see `scripts/db/seed.ts`)
   - `pnpm db:preview`: prepares the database that previews are copied from, with made-up data (see `scripts/db/preview.ts`). CI runs it after a merge
   - `pnpm db:check`: checks isolation through the pooler at `APP_DATABASE_URL`
+  - Tests that connect to Ably reuse the ids from `lib/realtime/testing.ts`, never random ones: the plan covers 500 users a month. Without `ABLY_API_KEY` they skip.
   - `pnpm check:session`: rejects session-level Postgres settings (ADR 0008)
 - **Styles:** `app/globals.css` imports `starter/tailwind.css` and points its font tokens at `next/font`. The starter files stay as provided.
 - **CI:** a new job needs an answer in `scripts/ci/classify.mjs` and a place in `all-checks`' `needs`, or the gate fails.

@@ -11,12 +11,18 @@ const port = process.argv[2] ?? "3210";
 const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
-// Numbered accounts, the same in every run.
+// The same ids in every run (`testUser` says why): numbers, and by name for the new accounts that ask for a token.
 await owner.query(`
   CREATE SEQUENCE auth.test_user;
   GRANT USAGE ON SEQUENCE auth.test_user TO usuals_auth;
   CREATE FUNCTION auth.number_user() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN NEW.id := '${testUser("")}' || nextval('auth.test_user'); RETURN NEW; END $$;
+    BEGIN
+      NEW.id := '${testUser("")}' || lower(NEW.name);
+      IF NEW.name NOT IN ('Live', 'Cara', 'Dan') OR EXISTS (SELECT FROM auth."user" WHERE id = NEW.id) THEN
+        NEW.id := '${testUser("")}' || nextval('auth.test_user');
+      END IF;
+      RETURN NEW;
+    END $$;
   CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user()`);
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
 // A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.

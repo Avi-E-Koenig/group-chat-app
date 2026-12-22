@@ -1,14 +1,23 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { linkFrom, newEmail, PASSWORD, signUp } from "./mailbox";
 
 // A deployed site allows five new accounts an hour, and these would use them up.
 test.skip(Boolean(process.env.E2E_BASE_URL), "creates accounts");
 
-// Its own address for each test, or together they would hit the sign-up limit.
-test.beforeEach(async ({ context }) => {
+/** Ably counts every account that connects, so new ones don't, unless a test is about that. */
+const stayOffline = (context: BrowserContext) =>
+  context.route("**/api/ably/token", (route) => route.fulfill({ status: 503 }));
+
+const newAddress = () => {
   const part = () => Math.floor(Math.random() * 254) + 1;
-  await context.setExtraHTTPHeaders({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
+  return { "x-forwarded-for": `10.${part()}.${part()}.${part()}` };
+};
+
+// Its own address for each test and device, or together they would hit the limits.
+test.beforeEach(async ({ context }) => {
+  await context.setExtraHTTPHeaders(newAddress());
+  await stayOffline(context);
 });
 
 async function signIn(page: Page, email: string, password: string) {
@@ -69,7 +78,8 @@ test("signs up from an invite and lands on it", async ({ page, playwright, baseU
   await expect(page.getByText(`We’ve sent an email to ${email}`)).toBeVisible();
 
   // Opened on another device, where nothing but the link knows about the invite.
-  const other = await (await context.browser()!.newContext({ baseURL })).newPage();
+  const other = await (await context.browser()!.newContext({ baseURL, extraHTTPHeaders: newAddress() })).newPage();
+  await stayOffline(other.context());
   await other.goto(await linkFrom(email, /Finish/));
   await other.getByLabel("New password").fill(PASSWORD);
   await other.getByRole("button", { name: "Save password" }).click();
@@ -83,14 +93,18 @@ test("signs up from an invite and lands on it", async ({ page, playwright, baseU
 
 test("a new password signs out every device, and cuts off its open tab", async ({ page, context }) => {
   test.skip(!process.env.ABLY_API_KEY, "needs Ably");
-  const { email } = await signUp(context.request, "Ann Example");
+  test.skip(page.viewportSize()!.width < 760, "runs once, because it has one account to connect with");
+  await context.unroute("**/api/ably/token");
+  const { email } = await signUp(context.request, "Live");
   // In use elsewhere, for example by whoever took the old password.
   // The page looks at its clubs again once it is connected. Before that, it would notice by itself.
   const connected = page.waitForResponse("**/api/clubs");
   await page.goto("/app");
   await connected;
 
-  const own = await (await context.browser()!.newContext({ baseURL: new URL(page.url()).origin })).newPage();
+  const own = await (
+    await context.browser()!.newContext({ baseURL: new URL(page.url()).origin, extraHTTPHeaders: newAddress() })
+  ).newPage();
   await own.goto("/sign-in");
   await own.getByRole("link", { name: "Forgot your password?" }).click();
   await expect(own.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
@@ -105,7 +119,7 @@ test("a new password signs out every device, and cuts off its open tab", async (
   await signIn(page, email, PASSWORD);
   await expect(page.getByText("Invalid email or password")).toBeFocused();
   await signIn(page, email, "a new password");
-  await expect(page.getByText("Signed in as Ann Example")).toBeAttached();
+  await expect(page.getByText("Signed in as Live")).toBeAttached();
   await own.context().close();
 });
 
