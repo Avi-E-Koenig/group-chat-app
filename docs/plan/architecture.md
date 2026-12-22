@@ -1,6 +1,6 @@
 # Architecture and delivery plan
 
-> **Status:** v4. Stack, transport, database access and storage decided by Avi (see [ADRs](../adr/)); the three design challenges are decided per stage.
+> **Status:** v5. Stack, transport, database access, storage, the three design challenges and scope are decided by Avi (see [ADRs](../adr/)).
 > **Authors:** drafted by Claude Code, red-teamed by GPT (Codex CLI), decided by Avi.
 > This plan is expected to change. Each revision gets a line below and a PR, so the history shows how it moved.
 
@@ -11,6 +11,7 @@
 - **v2** (2026-12-20): read against the challenge's starter spec (`spec/technical-requirements.md`, `spec/milestones.md`). Added the guest data layer, the spec's revocation, preview and keep-alive rules, and delivery by FM's seven stages. Link previews are Core, so they're no longer optional. A second GPT round checked v2 against the spec ([review](../ai/reviews/2026-12-20-plan-v2-gpt.md)).
 - **v3** (2026-12-20): Avi's decisions recorded. Stack confirmed after GPT's independent pick ([review](../ai/reviews/2026-12-20-stack-gpt.md)). Durable events move from database Broadcast to **Postgres Changes**, so access is re-checked per event and topic versioning is dropped. Ordering and preview-image choices settled.
 - **v4** (2026-12-20): off Supabase, whose free plan had no project slot left. The new stack is Neon, Better Auth, Ably and Neon Object Storage, explored in the [options](backend-options.md), proven by the [spike](../spikes/2026-12-20-backend-proof.md) and accepted as [ADRs 0006–0009](../adr/). Diagrams added for the system, the send and catch-up paths, removal, uploads and CI.
+- **v5** (2026-12-22): the full grilling. The three design challenges, roles, UI stack, differentiator and submission point are decided ([ADRs 0010–0013](../adr/)). A GPT round checked the result ([review](../ai/reviews/2026-12-22-grilling-gpt.md)): thread replies share the channel's seq, stage 1 gains the outbox and the DM and private-channel policies, and stage 3 splits in two.
 
 ## Goal
 
@@ -131,7 +132,7 @@ sequenceDiagram
 - **Hints are content-free:** `{ type, channelId, id, seq }`, never bodies, names, photo links or mention details. They're published from the server only, after commit, on `ch:{channelId}`; clients can only subscribe there.
 - **Ephemeral state:**
   - Typing and presence go on `ch:{channelId}:live`, where members may publish.
-  - A typing payload is just the user ID. It's debounced and expires on its own, and clients ignore IDs that aren't members.
+  - A typing payload is the user ID, plus the parent message's ID inside a thread. It's debounced and expires on its own, and clients ignore IDs that aren't members.
   - Presence is scoped to the active club.
 - **Subscriptions:**
   - every channel the user belongs to (hints drive unread counts for background channels);
@@ -166,7 +167,8 @@ sequenceDiagram
 - **Edits, deletes, reactions, RSVPs and previews** are caught up by **invalidation** (Avi's choice): on reconnect, on focus and on a detected gap, every cached view that can change is refetched. That covers the open channel, other cached channels, threads, unread counts and meet-ups. Never on a timer: the spec forbids polling.
 - Trade-off: a lost _last_ hint, with no later event to reveal the gap, waits for the next focus or reconnect.
 - On reconnect and focus the client also refetches its memberships. It subscribes to new channels, and unsubscribes from and purges the cache of channels it lost.
-- **Unread:** a per-member `last_read_seq` that only moves forward (GREATEST), and only when the message was actually seen. Own messages don't count. Notifications are rows keyed by (recipient, event), separate from read position.
+- **Thread replies share the channel's seq** ([ADR 0010](../adr/0010-side-threads.md)). The client consumes every seq, then splits channel messages from replies, so replies never look like gaps.
+- **Unread:** a per-member `last_read_seq` that only moves forward (GREATEST), and only when the message was actually seen. The count is of eligible rows after it: own messages, thread replies and tombstones don't count. Threads have their own read position per participant. Notifications are rows keyed by (recipient, event), separate from read position.
 
 ### Losing access
 
@@ -250,11 +252,22 @@ sequenceDiagram
 - **Reads:** through an authorized attachment row. A 60-second signed GET after a membership check, with the stored content type forced, `nosniff` and `Cache-Control: private, no-store`. The client asks again when it expires.
 - **Sweeps:** a cron sweep deletes unconfirmed staging uploads.
 
+### Threads, navigation, notifications and roles
+
+- **Threads** ([ADR 0010](../adr/0010-side-threads.md)): side threads with a live summary on the parent. Only participants get unread marks.
+- **Channel list:** the club's main channel first (each club stores which one that is), then the others A–Z, then DMs by latest activity. An "Unread" filter covers big clubs. Rows don't move while messages arrive, except DMs.
+- **Club switcher:** crest, next meet-up, unread dot and mention count.
+- **Phones:** one screen at a time (clubs and channels, conversation, thread), each a real URL. Back shows what's unread elsewhere in the club.
+- **Ctrl/Cmd+K:** one dialog that jumps to clubs, channels and people, with message search results below.
+- **Notifications** ([ADR 0011](../adr/0011-notifications.md)): three levels per channel, club mute, quiet hours and an Activity list. Every read re-checks access to the source.
+- **Roles** ([ADR 0012](../adr/0012-roles-and-access.md)): owner, admin and member, limited to access and moderation.
+- **Sign-up abuse:** a per-IP sign-up limit, email verification from stage 3, per-user message and upload quotas, and an app-wide switch that closes sign-up. Guest mode keeps working when it's closed.
+
 ### Other features
 
 - **Meet-ups:** stored as a local wall time plus an IANA time zone, so "tonight" and the countdown are right for a member who is travelling.
 - **Search:** Postgres full-text search under RLS, so it can't return messages the user can't see.
-- **Mentions of a private channel** render per viewer: non-members see a locked "private channel". Its name never leaks through search, mentions or unread counts.
+- **Mentions of a private channel** render per viewer: non-members see a locked "private channel". Its name never leaks through search, Activity, mentions or unread counts, and losing access also purges cached copies that show it.
 
 ## Guest data layer (from the spec; shapes the whole client)
 
@@ -282,6 +295,7 @@ flowchart TD
 - Guests never touch the database, storage or Ably. They run on an **in-browser store** seeded from `data/sample-clubs.json`. Everything they do is lost on reload.
 - The UI talks to one **`ChatSource` interface** with two implementations: `MemberSource` (server actions + Ably) and `GuestSource` (local store). It's built in stage 1, because adding a second source later is the expensive way round.
 - Search, history, threads and unread counts run on the local store for guests, ordered by the sample data's timestamps ([ADR 0003](../adr/0003-message-ordering.md)). Photos use object URLs. Previews come from the sample data, and a link a guest posts stays plain.
+- Guests get mute, quiet hours and Activity from the local store too, and a reload resets them. Thread read positions come from the rebased timestamps.
 - The guest script (`data/guest-script.json`) plays through **the same store action** as real hints, so it renders, counts and announces exactly like them. It pauses in a hidden tab.
 - Channels the guest isn't in (Back Row's #committee) are stripped to nameless stubs **on the server**, by the route that serves the guest data. They never reach the browser.
 - No session, no data: the API **and the database** (RLS fails closed) return nothing and change nothing, except sign-up, sign-in, reset, the guest-data route, and cron routes (behind a secret).
@@ -291,11 +305,12 @@ flowchart TD
   - plays once per visit, timed by visible elapsed time;
   - keeps simultaneous and thread-scoped typing;
   - rebases times on arrival (`createdAt`, `editedAt`, `startsAt`, `lastReadAt`, `clearAt`).
-- **Filtered out** unless we build that differentiator: agent members, their messages, DMs and script events (incl. the 62 s and 74 s ones). Thread replies stay out of channels and counts until threads ship (stage 4).
+- **Filtered out**, since we aren't building agents: agent members, their messages, the questions people ask them, their DMs and script events (incl. the 62 s and 74 s ones). Thread replies stay out of channels and counts until threads ship (stage 4).
 - **The stub** is exactly `{ id, isPrivate: true }`. Tests check the route response, the JS bundle and the server-rendered data, and that `m_0173` renders a locked "private channel". Raw fixtures are never imported by client code.
 
 ## Structure
 
+- **UI:** Tailwind v4 on the starter tokens, with unstyled Radix primitives ([ADR 0013](../adr/0013-ui-stack.md)).
 - **Client state:** TanStack Query is the only server-state cache. Our own pure reconcile reducer and subscription lifecycle feed it.
 - **Folders:**
   - `lib/domain`: pure logic;
@@ -308,6 +323,8 @@ flowchart TD
 - Ably, Neon and storage adapters stay separate from the pure logic and from the React hooks.
 
 ## Testing
+
+Vitest for unit, contract and database tests; Playwright for end-to-end.
 
 - **Unit/property tests:** the reducer must settle on server order under shuffled, duplicated and dropped hints, including a dropped last hint (converging on the next focus or reconnect).
 - **DB tests** run as the `app` role against a Neon branch:
@@ -363,18 +380,48 @@ flowchart LR
 
 ## Delivery: FM's seven stages, each done on the live URL
 
-1. **Walking skeleton:**
-   - deploy, Better Auth sign-in, and the three database roles with `withUser`;
+One spec with GitHub issues per stage, written just before the stage starts. PRs are small, GPT reviews the risky ones (auth, RLS, realtime, storage), and Avi merges each one.
 
-- **members-only events from day one** (spec): the token endpoint with membership-scoped capabilities;
-- the spike's non-expiring storage credential replaced by one per environment; latency measured from Vercel's Frankfurt region;
-- one club with two channels seeded from the sample data (author profiles without logins, two test accounts, fresh invite codes);
-- live messages between two accounts over Ably, with basic presence and typing;
-- **both data sources**, and a guest URL playing the first three script events.
+### Stage 1: walking skeleton
 
-**The CI skeleton lands here too**, so every later ticket gets fast CI from day one. 2. Messaging that holds up: optimistic and failed sends, reconnect with catch-up, pagination, unread across devices. 3. Clubs, channels, DMs and privacy (the outbox and revocation on every way of losing access); profiles and password reset; design challenge: moving between clubs and channels. 4. Meet-ups and RSVP, reactions, full presence; design challenge: threads. 5. Photos, link previews, search; design challenge: notification controls. 6. Guest mode polish, landing page, performance pass: Lighthouse and the interaction targets gated on both deployed URLs (landing and guest). 7. A differentiator, if any, and the README; `before-you-submit.md` passes.
+- Scaffold (pnpm, Tailwind v4, Radix), deploy, Better Auth sign-in, and the three database roles with `withUser`.
+- **The CI skeleton**, so every later ticket gets fast CI from day one.
+- **Members-only events from day one** (spec): the token endpoint with membership-scoped capabilities.
+- **The `realtime_jobs` outbox with sign-out revocation.** Without it, a signed-out user's live token could last up to an hour.
+- **DM and private-channel tables, policies and tests, without UI.** ADR 0008 requires these tests, including removal, in stage 1.
+- The spike's non-expiring storage credential replaced by one per environment; latency measured from Vercel's Frankfurt region.
+- One club with two channels seeded from the sample data (author profiles without logins, two test accounts, fresh invite codes).
+- Live messages between two accounts over Ably, with basic presence and typing.
+- **Both data sources**, and a guest URL playing the first three script events.
 
-Every stage: works at 375 px, keyboard-checked against `guidance/accessibility.md`, and works as a guest.
+### Stage 2: messaging that holds up
+
+- Optimistic and failed sends, reconnect with catch-up, pagination, unread across devices.
+- Edit and delete, and mention notifications recorded.
+
+### Stage 3: clubs, channels and privacy
+
+- **3a:** clubs, channels, privacy, roles, and revocation on every way of losing access.
+- **3b:** DMs, profiles, password reset with email verification, the navigation design challenge, and the jump part of Ctrl/Cmd+K.
+
+### Stage 4: the club comes alive
+
+- Meet-ups and RSVP, reactions, full presence, and threads. Thread and meet-up notifications recorded.
+
+### Stage 5: photos, previews, search
+
+- Photos, link previews, message search in the Ctrl/Cmd+K dialog, the Activity list and the notification controls.
+
+### Stage 6: guest mode, landing page, submission
+
+- Guest mode polish, landing page, and a performance pass: Lighthouse and the interaction targets gated on both deployed URLs (landing and guest).
+- The README finished and `before-you-submit.md` passing, then **the submission to Frontend Mentor**.
+
+### Stage 7: the differentiator
+
+- Multi-user end-to-end tests (#4), completing what the earlier stages started. It lands as an update to the submission.
+
+Every stage works at 375 px, is keyboard-checked against `guidance/accessibility.md`, and works as a guest.
 
 ## Decisions
 
@@ -384,5 +431,9 @@ Every stage: works at 375 px, keyboard-checked against `guidance/accessibility.m
 - Database access: `withUser` with a transaction-local user, three roles, a CI check against the session form ([ADR 0008](../adr/0008-database-access-rls.md)).
 - Photos: staged upload, magic-byte check, server copy, 60 s signed reads ([ADR 0009](../adr/0009-photo-storage.md)).
 - Preview images: copied to our storage with the same address checks and a 1 MB cap ([ADR 0005](../adr/0005-preview-images-copied.md)).
-- Design challenges (threads, moving between clubs and channels, notification controls): decided when their stage comes (stages 3–5).
-- Later: whether to build a differentiator (#4 multi-user e2e fits the testing focus; #1 agents in the chat is the flashiest).
+- Threads: side threads, shared channel seq, participants-only unread ([ADR 0010](../adr/0010-side-threads.md)).
+- Notifications: three levels, club mute, quiet hours, Activity list ([ADR 0011](../adr/0011-notifications.md)).
+- Roles: the access part of #15 ([ADR 0012](../adr/0012-roles-and-access.md)). Edit and delete (#17) are the only other Stretch feature.
+- UI: Tailwind v4 + Radix ([ADR 0013](../adr/0013-ui-stack.md)).
+- Differentiator: #4, multi-user end-to-end tests. No agents.
+- Submission: after stage 6.
