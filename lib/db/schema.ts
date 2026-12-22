@@ -1,0 +1,149 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * Row access lives in the migrations (`drizzle/*_access.sql`): policies, grants and the functions behind them.
+ * A new table is unreachable for the app until it gets both.
+ */
+
+/** Milliseconds, because that's all JavaScript sees. */
+const moment = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
+const id = () =>
+  text("id")
+    .primaryKey()
+    .default(sql`uuidv7()::text`);
+const createdAt = () => moment("created_at").notNull().defaultNow();
+
+export const clubRole = pgEnum("club_role", ["owner", "admin", "member"]);
+export const conversationKind = pgEnum("conversation_kind", ["public", "private", "dm"]);
+
+/** Everyone who appears in the app. For a real account the id is the auth user's; sample authors have no account. */
+export const profiles = pgTable("profiles", {
+  id: text("id").primaryKey(),
+  displayName: text("display_name").notNull(),
+  avatarSeed: text("avatar_seed").notNull(),
+  createdAt: createdAt(),
+});
+
+export const clubs = pgTable("clubs", {
+  id: id(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  crest: text("crest").notNull(),
+  colorPair: text("color_pair").notNull(),
+  createdAt: createdAt(),
+});
+
+export const clubMembers = pgTable(
+  "club_members",
+  {
+    clubId: text("club_id")
+      .notNull()
+      .references(() => clubs.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    role: clubRole("role").notNull().default("member"),
+    joinedAt: moment("joined_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.clubId, table.profileId] }), index().on(table.profileId)],
+);
+
+/** A public channel, a private channel or a DM. */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: id(),
+    clubId: text("club_id")
+      .notNull()
+      .references(() => clubs.id, { onDelete: "cascade" }),
+    kind: conversationKind("kind").notNull(),
+    name: text("name"),
+    topic: text("topic"),
+    /** The newest message's seq. Locking this row is what makes seq gapless (ADR 0003). */
+    lastSeq: integer("last_seq").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index().on(table.clubId),
+    check("dms_have_no_name", sql`(${table.kind} = 'dm') = (${table.name} is null)`),
+  ],
+);
+
+export const conversationMembers = pgTable(
+  "conversation_members",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    joinedAt: moment("joined_at").notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.conversationId, table.profileId] }), index().on(table.profileId)],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => profiles.id),
+    /** Chosen by the sender's client, so a retry finds the first attempt. */
+    clientMsgId: uuid("client_msg_id").notNull(),
+    body: text("body").notNull(),
+    /**
+     * Read after the lock is taken. The default `now()` is fixed when the transaction starts, so a send that
+     * waited for the lock would get a later seq with an earlier time.
+     */
+    createdAt: moment("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    /** A deleted message keeps its seq as a tombstone. */
+    deletedAt: moment("deleted_at"),
+  },
+  (table) => [
+    check("body_length", sql`length(${table.body}) between 1 and 4000`),
+    unique().on(table.conversationId, table.seq),
+    unique().on(table.conversationId, table.authorId, table.clientMsgId),
+    index().on(table.conversationId, table.createdAt, table.id),
+  ],
+);
+
+/** Outbox for Ably work that must survive a crash after commit (ADR 0007). */
+export const realtimeJobs = pgTable(
+  "realtime_jobs",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    profileId: text("profile_id").notNull(),
+    payload: jsonb("payload").notNull().default({}),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    doneAt: moment("done_at"),
+  },
+  (table) => [
+    index()
+      .on(table.createdAt)
+      .where(sql`${table.doneAt} is null`),
+  ],
+);
