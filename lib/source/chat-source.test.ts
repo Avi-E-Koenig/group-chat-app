@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, type Mock, vi } from "vitest";
-import type { Row } from "../domain/chat.ts";
+import type { Home, Row } from "../domain/chat.ts";
 import { type Backend, type BackendEvent, createChatSource, NoAccess } from "./chat-source.ts";
 
 beforeEach(() => void vi.useFakeTimers());
@@ -18,11 +18,24 @@ const row = (seq: number, extra: Partial<Row> = {}): Row => ({
   ...extra,
 });
 
-function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock<Backend["fetchMessages"]> } = {}) {
+function open(
+  overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock<Backend["fetchMessages"]> } = {},
+  home: Home = NO_CLUBS,
+) {
   let listen: (event: BackendEvent) => void = () => {};
   const backend = {
     viewerId: "ann",
-    clubs: { fetchHome: async () => NO_CLUBS, create: vi.fn(), edit: vi.fn(), resetInvite: vi.fn() },
+    clubs: {
+      fetchHome: async () => NO_CLUBS,
+      create: vi.fn(),
+      edit: vi.fn(),
+      resetInvite: vi.fn(),
+      createChannel: vi.fn(),
+      editChannel: vi.fn(),
+      deleteChannel: vi.fn(),
+      addToChannel: vi.fn(),
+      removeFromChannel: vi.fn(),
+    },
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
     fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
@@ -38,9 +51,10 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
     }),
     ...overrides,
   };
-  const channel = createChatSource(backend, NO_CLUBS).channel("open");
+  const source = createChatSource(backend, home);
+  const channel = source.channel("open");
   const stop = channel.subscribe(() => {});
-  return { backend, channel, stop, hear: (event: BackendEvent) => listen(event) };
+  return { backend, source, channel, stop, hear: (event: BackendEvent) => listen(event) };
 }
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
@@ -307,4 +321,51 @@ it("forgets a send without an answer once the message turns up", async () => {
   channel.subscribe(() => {});
   await flush();
   expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1"]);
+});
+
+const HOME = {
+  people: [],
+  clubs: [
+    {
+      ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "towpath", role: "member" as const },
+      ...{ memberIds: ["ann", "ben"], ownerId: "ben", adminIds: [], unjoined: [] },
+      channels: [
+        {
+          ...{ id: "open", name: "open", topic: "", isPrivate: false, isMain: true, createdBy: null },
+          memberIds: ["ann", "ben"],
+        },
+      ],
+    },
+  ],
+};
+
+it("ignores a page that was on its way when they were taken out", async () => {
+  const t = open({}, HOME);
+  await flush();
+  expect(t.channel.getView().messages).toHaveLength(1);
+  let answer!: (page: Awaited<ReturnType<Backend["fetchMessages"]>>) => void;
+  t.backend.fetchMessages.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  t.hear({ type: "hint", seq: 2 });
+  // The clubs say so first.
+  t.backend.clubs.removeFromChannel.mockResolvedValue({ channelId: "open" });
+  await t.source.clubs.removeFromChannel("open", "ann");
+  expect(t.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+  answer({ rows: [row(2)], latestSeq: 2 });
+  t.hear({ type: "resync" });
+  await flush();
+  expect(t.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+});
+
+it.each(["send", "edit"] as const)("looks again when a refused %s is the first sign of lost access", async (what) => {
+  const rows = [row(1, { authorId: "ann", clientMsgId: "mine" })];
+  const fetchMessages = vi.fn<Backend["fetchMessages"]>(async () => ({ rows, latestSeq: 1 }));
+  const t = open({ fetchMessages, send: () => Promise.reject(new NoAccess()) });
+  t.backend.fetchOlder.mockResolvedValue({ rows });
+  t.backend.edit.mockRejectedValue(new NoAccess());
+  await flush();
+  fetchMessages.mockRejectedValue(new NoAccess());
+  if (what === "send") t.channel.send("hello?");
+  else await t.channel.edit(t.channel.getView().messages[0]!.key, "changed");
+  await flush();
+  expect(t.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
 });

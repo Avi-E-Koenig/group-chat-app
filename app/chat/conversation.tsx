@@ -6,6 +6,7 @@ import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { Counts } from "@/lib/source/unread";
 import { Announcer } from "./announcer";
+import { ChannelDetails } from "./channel-details";
 import { Composer } from "./composer";
 import { CountBadge, countText } from "./count-badge";
 import { MessageList } from "./message-list";
@@ -19,10 +20,12 @@ type Props = {
   /** In the club's other channels. */
   unreadElsewhere: Counts;
   onBack: () => void;
+  /** They left the channel, or it's deleted. */
+  onGone: () => void;
 };
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
-export function Conversation({ source, channel, club, people, unreadElsewhere, onBack }: Props) {
+export function Conversation({ source, channel, club, people, unreadElsewhere, onBack, onGone }: Props) {
   const [view, opened] = useChannel(source, channel.id);
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const online = view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id));
@@ -61,6 +64,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
           </h1>
           <p className="hidden truncate pt-0.5 text-sm text-ink-2 desktop:block">{channel.topic}</p>
         </div>
+        <ChannelDetails {...{ source, club, channel, people, online, onGone }} />
       </header>
 
       {online.length > 0 && (

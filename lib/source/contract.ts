@@ -247,5 +247,55 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
         )
         .toEqual(wanted);
     });
+
+    it("starts a club, and makes, changes, leaves and deletes channels in it", async () => {
+      const { source } = await setUp();
+      const { clubs } = source;
+      const details = { name: "Chess", description: "", crest: "dice", colorPair: "plum" };
+      const entry = await clubs.create(details);
+      if (!entry || !("clubId" in entry)) throw new Error("No club");
+      const club = () => clubs.getHome().clubs.find(({ id }) => id === entry.clubId)!;
+      const names = () => club().channels.map(({ name }) => name);
+      expect(club()).toMatchObject({ ...details, role: "owner", ownerId: source.viewerId });
+      expect(names()).toEqual(["general"]);
+
+      const make = async (name: string, isPrivate: boolean) => {
+        const made = await clubs.createChannel(entry.clubId, { name, topic: "", isPrivate });
+        return made && "channelId" in made ? made.channelId : made;
+      };
+      const [open, secret] = [
+        (await make("open-games", false)) as string,
+        (await make("secret-games", true)) as string,
+      ];
+      expect(await make("open-games", false)).toEqual({ refusal: "name-taken" });
+      expect(names()).toEqual(["general", "open-games", "secret-games"]);
+      expect(await clubs.editChannel(open, { name: "general", topic: "" })).toEqual({ refusal: "name-taken" });
+      await clubs.editChannel(open, { name: "blitz", topic: "Fast ones" });
+      expect(club().channels[1]).toMatchObject({ name: "blitz", topic: "Fast ones", isPrivate: false });
+
+      // A public channel can be joined again. A private one nobody is in any more is gone.
+      for (const id of [open, secret]) await clubs.removeFromChannel(id, source.viewerId);
+      expect(names()).toEqual(["general"]);
+      expect(club().unjoined).toMatchObject([{ id: open, name: "blitz", members: 0 }]);
+      expect(await clubs.addToChannel(secret, source.viewerId)).toBeNull();
+      expect(await clubs.addToChannel(open, source.viewerId)).toHaveProperty("channelId", open);
+      expect(names()).toEqual(["general", "blitz"]);
+
+      expect(await clubs.deleteChannel(club().channels[0]!.id)).toBeNull();
+      expect(await clubs.deleteChannel(open)).toHaveProperty("channelId", open);
+      expect(names()).toEqual(["general"]);
+      expect(club().unjoined).toEqual([]);
+    });
+
+    it("forgets a channel once they have left it", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      await setup.source.clubs.removeFromChannel(setup.channelId, setup.source.viewerId);
+      expect(channel.getView()).toMatchObject({ status: "no-access", messages: [], online: [] });
+      expect(setup.source.unread.getCounts().has(setup.channelId)).toBe(false);
+      await setup.source.clubs.addToChannel(setup.channelId, setup.source.viewerId);
+      const again = await open(setup);
+      expect(again.channel.getView().messages.length).toBeGreaterThan(0);
+    });
   });
 }

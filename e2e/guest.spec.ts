@@ -187,6 +187,33 @@ test("starts a club of your own as a guest", async ({ page }) => {
   await expect(page.getByRole("article").filter({ hasText: "Who has flour?" })).toBeVisible();
 });
 
+test("leaves a channel, joins it again and makes one as a guest", async ({ page }) => {
+  await page.goto("/guest/club_run/ch_run_race_day");
+  await page.getByRole("button", { name: /^Channel details/ }).click();
+  const dialog = page.getByRole("dialog");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await expect(dialog.getByRole("listitem").filter({ hasText: "Owner" })).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Leave" }).click();
+  await expect(dialog).toContainText("You can join again whenever you like.");
+  await dialog.getByRole("button", { name: "Leave" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const isPhone = page.viewportSize()!.width < 760;
+  await page.getByRole("button", { name: "Join race-day" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "race-day" })).toBeVisible();
+  if (isPhone) await page.getByRole("button", { name: /Back to channels/ }).click();
+
+  await page.getByRole("button", { name: "New channel" }).click();
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Race day");
+  await dialog.getByRole("button", { name: "Create channel" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("already has a public channel with that name");
+  await dialog.getByRole("textbox", { name: "Name" }).fill("Plan B");
+  await dialog.getByRole("radio", { name: "Private" }).check();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await dialog.getByRole("button", { name: "Create channel" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("plan-b");
+});
+
 test("every color pair is readable", async ({ page }) => {
   await page.goto("/guest/new");
   await expect(page.getByRole("radio", { name: "Green and yellow" })).toBeAttached();

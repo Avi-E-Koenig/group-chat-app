@@ -18,6 +18,11 @@ function start(home = homeOf("ann")) {
     create: vi.fn<ClubsBackend["create"]>(async () => ({ clubId: "new" })),
     edit: vi.fn<ClubsBackend["edit"]>(async () => {}),
     resetInvite: vi.fn<ClubsBackend["resetInvite"]>(async () => {}),
+    createChannel: vi.fn<ClubsBackend["createChannel"]>(async () => ({ channelId: "new" })),
+    editChannel: vi.fn<ClubsBackend["editChannel"]>(async () => ({ channelId: "open" })),
+    deleteChannel: vi.fn<ClubsBackend["deleteChannel"]>(async () => ({ channelId: "open" })),
+    addToChannel: vi.fn<ClubsBackend["addToChannel"]>(async () => ({ channelId: "open" })),
+    removeFromChannel: vi.fn<ClubsBackend["removeFromChannel"]>(async () => ({ channelId: "open" })),
   };
   const onChange = vi.fn();
   return { backend, onChange, ...createClubs("ann", backend, home, onChange) };
@@ -46,9 +51,29 @@ it("has the new club by the time creating it answers, even if an older answer wa
 
 it("looks again when someone who isn't in the club writes, but not twice for one message", async () => {
   const run: Club = {
-    ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "slate", role: "member", unjoined: [] },
+    ...{
+      id: "run",
+      name: "Run",
+      description: "",
+      crest: "run",
+      colorPair: "slate",
+      role: "member",
+      ownerId: "ann",
+      adminIds: [],
+      unjoined: [],
+    },
     memberIds: ["ann", "cat"],
-    channels: [{ id: "open", isPrivate: false, name: "open", topic: "", memberIds: ["ann", "cat"] }],
+    channels: [
+      {
+        id: "open",
+        isPrivate: false,
+        name: "open",
+        topic: "",
+        isMain: true,
+        createdBy: null,
+        memberIds: ["ann", "cat"],
+      },
+    ],
   };
   // Ben is known from somewhere else.
   const t = start({ clubs: [run], people: homeOf("ann", "ben", "cat").people });

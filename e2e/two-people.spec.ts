@@ -348,6 +348,91 @@ test("starts a club, and lets someone in with its link", async () => {
   }
 });
 
+test("keeps a private channel out of sight, and cuts off whoever leaves or is removed", async () => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "leaves channels behind");
+  const [open, secret] = [`open-${crypto.randomUUID().slice(0, 6)}`, `secret-${crypto.randomUUID().slice(0, 6)}`];
+  const dialog = (page: Page) => page.getByRole("dialog");
+  const list = (page: Page) => page.getByRole("navigation", { name: / channels$/ });
+  const create = async (name: string, kind: "Public" | "Private") => {
+    await avery.getByRole("button", { name: "New channel" }).press("Enter");
+    await dialog(avery).getByRole("textbox", { name: "Name" }).fill(name);
+    await dialog(avery).getByRole("radio", { name: kind }).check();
+    await dialog(avery).getByRole("button", { name: "Create channel" }).press("Enter");
+    await expect(avery.getByRole("heading", { level: 1 })).toContainText(name);
+  };
+  await avery
+    .getByRole("navigation", { name: "Clubs", exact: true })
+    .getByRole("link", { name: "Second Shift" })
+    .click();
+  await billie.getByRole("button", { name: "Back to channels" }).click();
+  await billie
+    .getByRole("navigation", { name: "Clubs", exact: true })
+    .getByRole("link", { name: "Second Shift" })
+    .click();
+
+  // Billie's open list learns of the public one by itself, and never of the private one.
+  await create(secret, "Private");
+  const secretPath = new URL(avery.url()).pathname;
+  await avery.getByRole("textbox", { name: `Message ${secret}` }).fill("only for me");
+  await avery.keyboard.press("Enter");
+  await create(open, "Public");
+  await billie.getByRole("button", { name: `Join ${open}` }).click();
+  await expect(billie.getByRole("heading", { level: 1 })).toContainText(open);
+
+  // A mention of it is a lock without a name, and once it is deleted, it says that.
+  await avery.getByRole("textbox", { name: `Message #${open}` }).fill(`see #${secret}`);
+  await avery.keyboard.press("Enter");
+  await avery.keyboard.press("Enter");
+  await expect(avery.getByRole("article").last()).toContainText(secret);
+  await expect(billie.getByRole("article").last()).toContainText("private channel");
+  expect(await billie.content()).not.toContain(secret);
+
+  // Added to it, Billie can open it at once.
+  await avery.goto(secretPath);
+  await avery.getByRole("button", { name: /^Channel details/ }).click();
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await dialog(avery).getByRole("button", { name: "Add people" }).click();
+  await dialog(avery).getByRole("button", { name: "Add Billie Demo" }).click();
+  await expect(dialog(avery).getByRole("status")).toHaveText("Billie Demo is in.");
+  await billie.getByRole("button", { name: /Back to channels/ }).click();
+  await list(billie).getByRole("link", { name: secret }).click();
+  await expect(message(billie, "only for me")).toBeVisible();
+  await avery.keyboard.press("Escape");
+  await dialog(avery).getByRole("button", { name: "Close" }).click();
+  const live = unique("live in here");
+  await avery.getByRole("textbox", { name: `Message ${secret}` }).fill(live);
+  await avery.keyboard.press("Enter");
+  await expect(message(billie, live)).toBeVisible();
+  await expect(avery.getByTestId("online")).toContainText("Billie");
+
+  // Taken out again while it is open.
+  await avery.getByRole("button", { name: /^Channel details/ }).click();
+  await dialog(avery).getByRole("button", { name: "Remove Billie Demo" }).click();
+  await dialog(avery).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(billie.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
+  expect(await billie.content()).not.toContain(live);
+  await expect(dialog(avery).getByRole("button", { name: "Remove Billie Demo" })).toHaveCount(0);
+
+  // The last one out deletes it, after a warning.
+  await dialog(avery).getByRole("button", { name: "Leave" }).click();
+  await expect(dialog(avery)).toContainText("You’re the last one in here");
+  await dialog(avery).getByRole("button", { name: "Leave and delete it" }).click();
+  await expect(list(avery).getByRole("link", { name: secret })).toHaveCount(0);
+  await expect(dialog(avery)).toHaveCount(0);
+  await list(avery).getByRole("link", { name: open }).click();
+  await expect(avery.getByRole("article").last()).toContainText("deleted channel");
+
+  // Deleting the public one takes it from both.
+  await avery.getByRole("button", { name: /^Channel details/ }).click();
+  await dialog(avery).getByRole("button", { name: "Delete" }).click();
+  await dialog(avery).getByRole("button", { name: "Delete the channel" }).click();
+  await expect(list(avery).getByRole("link", { name: open })).toHaveCount(0);
+  for (const page of [avery, billie]) {
+    await page.goto("/app");
+    await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  }
+});
+
 test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
   const id = await avery.evaluate(() =>
     document.querySelector("nav[aria-label$=channels] a")!.getAttribute("href")!.split("/").pop(),
@@ -400,6 +485,13 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
     expect(await write("POST", `/api/clubs/${target}/invite`, {})).toBe(404);
   }
   expect(await write("POST", "/api/clubs/join", { code: "0".repeat(32) })).toBe(404);
+  for (const target of [id, crypto.randomUUID()]) {
+    expect(await write("PATCH", `/api/channels/${target}`, { name: "mine", topic: "" })).toBe(404);
+    expect(await write("DELETE", `/api/channels/${target}`, {})).toBe(404);
+    expect(await write("POST", `/api/channels/${target}/members`, { personId: danId })).toBe(404);
+    expect(await write("DELETE", `/api/channels/${target}/members`, { personId: danId })).toBe(404);
+  }
+  expect(await write("POST", `/api/clubs/${club}/channels`, { name: "mine", topic: "", isPrivate: true })).toBe(404);
   expect(await write("POST", "/api/clubs", { ...details, crest: "skull" })).toBe(400);
   expect(await (await ask(dan, "/api/clubs", danId)).json()).toMatchObject({ clubs: [] });
   const token = await (await ask(dan, "/api/ably/token", danId)).json();

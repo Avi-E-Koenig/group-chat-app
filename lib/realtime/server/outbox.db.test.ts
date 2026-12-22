@@ -109,14 +109,27 @@ it("refuses to build a capability that would match every channel", () => {
   expect(() => capabilityFor("ann:*", [])).toThrow();
 });
 
+const everyone = async (userIds: string[]) => userIds.map(() => null);
+
 describe("runRevocations", () => {
+  it("cuts off a whole club in one go", async () => {
+    await db.owner.query("TRUNCATE realtime_jobs");
+    await db.owner.query(
+      "INSERT INTO realtime_jobs (kind, profile_id) SELECT 'revoke', 'p' || n FROM generate_series(1, 250) n",
+    );
+    const revoke = vi.fn(everyone);
+    expect(await runRevocations(db.app, revoke)).toEqual({ done: 250, failed: 0 });
+    expect(revoke.mock.calls.map(([ids]) => ids.length)).toEqual([100, 100, 50]);
+  });
+
   it("revokes everyone waiting, once, even with several workers", async () => {
     for (const user of ["ann", "ben", "cat"]) await signOut(user);
     const revoked: string[] = [];
-    const revoke = async (userId: string) => {
-      revoked.push(userId);
+    const revoke = async (userIds: string[]) => {
+      revoked.push(...userIds);
       // As slow as the real call, or the workers would never overlap.
       await new Promise((resolve) => setTimeout(resolve, 100));
+      return userIds.map(() => null);
     };
     await Promise.all([1, 2, 3].map(() => runRevocations(db.app, revoke)));
     await runRevocations(db.app, revoke);
@@ -132,14 +145,14 @@ describe("runRevocations", () => {
     expect(await jobs()).toEqual([
       { profile_id: "ann", attempts: 1, last_error: "Error: Ably is down", done_at: null },
     ]);
-    expect(await runRevocations(db.app, async () => {})).toEqual({ done: 1, failed: 0 });
+    expect(await runRevocations(db.app, everyone)).toEqual({ done: 1, failed: 0 });
     expect((await jobs())[0]).toMatchObject({ attempts: 2, last_error: null, done_at: expect.any(Date) });
   });
 
   it("doesn't let one job that keeps failing hold up the others", async () => {
     await signOut("ann");
     await signOut("ben");
-    const revoke = (userId: string) => (userId === "ann" ? Promise.reject(new Error("no")) : Promise.resolve());
+    const revoke = async (userIds: string[]) => userIds.map((id) => (id === "ann" ? "no" : null));
     expect(await runRevocations(db.app, revoke)).toEqual({ done: 1, failed: 1 });
     expect((await jobs()).find(({ profile_id }) => profile_id === "ben")?.done_at).not.toBeNull();
   });

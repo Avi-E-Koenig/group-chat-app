@@ -1,6 +1,6 @@
 import { type HiddenChannel, isOpen, type ListedChannel, type Person } from "./chat.ts";
 
-export type Mentionable = ListedChannel | HiddenChannel;
+export type Mentionable = Pick<ListedChannel, "id" | "name" | "isPrivate"> | HiddenChannel;
 
 export type BodyPart =
   | { type: "text"; text: string }
@@ -12,6 +12,8 @@ export function parseBody(
   body: string,
   people: ReadonlyMap<string, Person>,
   channels: readonly Mentionable[],
+  /** Private channels in it that the reader isn't in. */
+  hidden: readonly string[] = [],
 ): BodyPart[] {
   return body
     .split(/(<[@#][\w-]+>)/)
@@ -21,8 +23,10 @@ export function parseBody(
       if (!id) return { type: "text", text: part };
       if (kind === "@") return { type: "person", name: people.get(id)?.name ?? "former member" };
       const channel = channels.find((candidate) => candidate.id === id);
-      if (!channel) return { type: "channel", name: "deleted channel", isPrivate: false };
-      if (!isOpen(channel)) return { type: "channel", name: "private channel", isPrivate: true };
+      if (channel ? !isOpen(channel) : hidden.includes(id)) {
+        return { type: "channel", name: "private channel", isPrivate: true };
+      }
+      if (!channel || !isOpen(channel)) return { type: "channel", name: "deleted channel", isPrivate: false };
       return { type: "channel", name: channel.name, isPrivate: channel.isPrivate };
     });
 }

@@ -1,4 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  addToChannel,
+  type ChannelChange,
+  createChannel,
+  deleteChannel,
+  editChannel,
+  removeFromChannel,
+} from "../../db/channels.ts";
+import type { Tx } from "../../db/client.ts";
 import { createClub, editClub, readClubs, resetInvite } from "../../db/clubs.ts";
 import {
   deleteMessage,
@@ -48,6 +57,11 @@ describeChatSource("member", async () => {
   const send = (userId: string, conversationId: string, clientMsgId: string, body: string) =>
     runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body }));
 
+  const change = async (work: (tx: Tx) => Promise<ChannelChange | null>) => {
+    const done = await runAs(db.app, "cat", work);
+    if (!done) throw new NoAccess();
+    return done;
+  };
   const changed = (row: Row) => {
     tell({ type: "change", seq: row.seq });
     tellWatchers({ type: "changed" });
@@ -67,6 +81,12 @@ describeChatSource("member", async () => {
           async resetInvite(clubId) {
             if (!(await runAs(db.app, "cat", (tx) => resetInvite(tx, clubId)))) throw new NoAccess();
           },
+          createChannel: (clubId, { isPrivate, ...details }) =>
+            change((tx) => createChannel(tx, clubId, details, isPrivate)),
+          editChannel: (id, details) => change((tx) => editChannel(tx, id, details)),
+          deleteChannel: (id) => change((tx) => deleteChannel(tx, id)),
+          addToChannel: (id, personId) => change((tx) => addToChannel(tx, id, personId)),
+          removeFromChannel: (id, personId) => change((tx) => removeFromChannel(tx, id, personId)),
         },
         fetchMessages: (id, after) =>
           runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {

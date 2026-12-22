@@ -2,7 +2,7 @@ import { createClient } from "@ably/pubsub-device";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
-import { hintsChannel, liveChannel } from "../contracts/channels.ts";
+import { hintsChannel, liveChannel, userChannel } from "../contracts/channels.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken } from "./token.ts";
@@ -92,4 +92,31 @@ it("cuts someone off when they sign out, while the others keep receiving", async
   await publish(3);
   await expect.poll(() => b.hints, { timeout: 5000 }).toEqual([1, 2, 3]);
   expect(a.hints).toEqual([1]);
+});
+
+it("tells several people at once that their clubs changed, and cuts several off at once", async () => {
+  // Ann signed out in the test before.
+  await db.owner.query(
+    `
+    INSERT INTO auth.session (id, token, user_id, expires_at) VALUES ($1, $1, $1, now() + interval '1 day')
+      ON CONFLICT DO NOTHING`,
+    [ann],
+  );
+  const [a, b] = await Promise.all([connect(ann), connect(ben)]);
+  const told: string[] = [];
+  await Promise.all(
+    [
+      { client: a.client, id: ann },
+      { client: b.client, id: ben },
+    ].map(({ client, id }) => client.channels.get(userChannel(id)).subscribe("clubs", () => told.push(id))),
+  );
+  await ably.publishClubs([ann, ben]);
+  await expect.poll(() => told.toSorted(), { timeout: 5000 }).toEqual([ann, ben].toSorted());
+
+  // As leaving a channel does it: one job each, from the database's own trigger.
+  await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = $1", [open]);
+  expect(await runRevocations(db.app, ably.revoke)).toEqual({ done: 2, failed: 0 });
+  for (const { client } of [a, b]) {
+    await expect.poll(() => client.channels.get(hintsChannel(open)).state, { timeout: 10_000 }).toBe("failed");
+  }
 });

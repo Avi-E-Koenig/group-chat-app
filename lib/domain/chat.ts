@@ -5,11 +5,14 @@ export type OpenChannel = {
   isPrivate: boolean;
   name: string;
   topic: string;
+  /** The one the club started with, which stays. */
+  isMain: boolean;
+  createdBy: string | null;
   /** People only, as in the club. */
   memberIds: string[];
 };
-/** Enough to show a mention of it. */
-export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate">;
+/** What the club's list says about a public channel they haven't joined. */
+export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate" | "topic"> & { members: number };
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
@@ -27,6 +30,8 @@ export type Club = {
   inviteCode?: string;
   /** People only: the guest and agents don't count. */
   memberIds: string[];
+  ownerId: string | null;
+  adminIds: string[];
   channels: (OpenChannel | HiddenChannel)[];
   /** Public channels they haven't joined: a message can mention those too. */
   unjoined: ListedChannel[];
@@ -46,6 +51,8 @@ export type Row = {
   createdAt: string;
   edited: boolean;
   deleted: boolean;
+  /** Private channels it mentions that the viewer isn't in. */
+  hiddenChannels?: string[];
   /** Goes up with every change, so the newest copy of a message is known. */
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */
