@@ -55,3 +55,17 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
   - a checker that renders every diagram in both, which Claude then looks at.
 - **Plan v4 with diagrams** (Avi: "let's go over the design markdown and architecture and add some visuals"). `DESIGN.md` was left alone: it is FM's visual design spec (tokens and swatches), where a diagram would be decoration. The plan was still v3 (Supabase), and diagrams must match the accepted ADRs, so Claude rewrote it as v4 and added seven diagrams. Rendering caught three layout problems (crossing lines, dark-mode text hidden by a highlight, an ambiguous edge); each was fixed and re-checked.
 - **GPT** checked v4 against the ADRs and the spec ([review](reviews/2026-12-20-plan-v4-gpt.md)); Claude verified the spec claims and folded in all 21 gaps.
+
+## 2026-12-22: the full grilling, plan v5
+
+- **A fresh Claude session** took over through a written handoff. Claude recommended a short grilling limited to stage 1; **Avi chose the full grilling** instead.
+- **Avi decided**, in rounds of two questions, taking Claude's recommendation unless noted:
+  - Threads: side threads, participants-only unread, no spoiler feature ([ADR 0010](../adr/0010-side-threads.md)).
+  - Navigation: a stable channel order with an Unread filter, list then conversation on phones, one Ctrl/Cmd+K dialog for jumping and search.
+  - Notifications: badges plus an Activity list, three levels, club mute, quiet hours ([ADR 0011](../adr/0011-notifications.md)).
+  - Scope: the multi-user e2e differentiator, no agents. Claude recommended edit/delete as the only Stretch feature; **Avi added roles**, then limited them to access ([ADR 0012](../adr/0012-roles-and-access.md)).
+  - UI: Tailwind v4 + Radix ([ADR 0013](../adr/0013-ui-stack.md)).
+  - Sign-up limits, one spec per stage with small PRs, submission after stage 6.
+- **Avi** ran `/gpt-review` before confirming. **GPT** reversed no decision but found gaps ([review](reviews/2026-12-22-grilling-gpt.md)). Claude rejected two of its suggestions, with reasons.
+- **Avi** defined "mentions only" (bold name, no count) and confirmed the shared understanding, choosing the bigger stage 1 over amending ADR 0008.
+- **Claude** wrote plan v5 and ADRs 0010–0013. Next: the stage 1 spec.
