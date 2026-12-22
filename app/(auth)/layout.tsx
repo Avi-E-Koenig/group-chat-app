@@ -1,0 +1,15 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+
+export default function AuthLayout({ children }: { children: ReactNode }) {
+  return (
+    <main data-club="neutral" className="flex min-h-dvh flex-col items-center bg-ground px-4 py-12 text-ink">
+      <div className="flex w-full max-w-90 flex-col gap-8">
+        <Link href="/" className="focus-ring self-start rounded-xs font-display text-display-md">
+          usuals
+        </Link>
+        {children}
+      </div>
+    </main>
+  );
+}

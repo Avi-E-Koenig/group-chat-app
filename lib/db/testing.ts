@@ -14,6 +14,10 @@ export type TestDb = {
   owner: pg.Pool;
   /** The app role with no user set and no helper in the way. */
   raw: pg.Pool;
+  /** Connected as Better Auth. */
+  auth: Database;
+  /** For starting the whole app against this database. */
+  urls: { app: string; auth: string };
   drop: () => Promise<void>;
 };
 
@@ -38,18 +42,20 @@ export async function createTestDb(): Promise<TestDb> {
   }
 
   const owner = new pg.Pool({ connectionString: url.href });
-  const appUrl = new URL(url);
-  appUrl.username = "usuals_app";
-  appUrl.password = PASSWORD;
-  const raw = new pg.Pool({ connectionString: appUrl.href });
-  const { db: app, close } = connect(appUrl.href);
+  const as = (role: string) => Object.assign(new URL(url), { username: role, password: PASSWORD }).href;
+  const urls = { app: as("usuals_app"), auth: as("usuals_auth") };
+  const raw = new pg.Pool({ connectionString: urls.app });
+  const app = connect(urls.app);
+  const auth = connect(urls.auth);
 
   return {
-    app,
+    app: app.db,
+    auth: auth.db,
     owner,
     raw,
+    urls,
     async drop() {
-      await Promise.all([owner.end(), raw.end(), close()]);
+      await Promise.all([owner.end(), raw.end(), app.close(), auth.close()]);
       // `end()` resolves before Postgres has let go of every connection, so give it a moment.
       for (let tries = 0; ; tries++) {
         try {

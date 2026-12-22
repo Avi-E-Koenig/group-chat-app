@@ -77,3 +77,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi:** "you are authorise to proceed merge and act until goal is met", the goal being stage 1.
 - **Claude** built the database foundation (#11). **GPT**'s review led to a simpler and stricter design: messages are written by one database function ([review](reviews/2026-12-22-database-gpt.md)). The migrations are applied to Neon, and 300 mixed requests through its pooler each saw only their own user.
 - **Changed from the plan:** database tests run on a throwaway Postgres 18 instead of Neon branches. Auto mode blocked Claude from creating a Neon API key, and the container turned out faster and needs no secret.
+- **Claude** built sign-in (#12) with Better Auth under its own database role. **GPT** found that a failed sign-out was reported as a success ([review](reviews/2026-12-22-sign-in-gpt.md)); fixed and tested.
