@@ -1,9 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT ?? 3210);
-const baseURL = `http://127.0.0.1:${port}`;
+/** Set E2E_BASE_URL to test a deployed site instead of the local build. */
+const deployed = process.env.E2E_BASE_URL;
+const baseURL = deployed ?? `http://127.0.0.1:${port}`;
 
-/** Runs against a production build: `pnpm build` first. */
+/** Without E2E_BASE_URL this runs against a production build: `pnpm build` first. */
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -15,5 +17,5 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "phone", use: { ...devices["Desktop Chrome"], viewport: { width: 375, height: 740 }, hasTouch: true } },
   ],
-  webServer: { command: `pnpm start --port ${port}`, url: baseURL, reuseExistingServer: false },
+  webServer: deployed ? undefined : { command: `pnpm start --port ${port}`, url: baseURL, reuseExistingServer: false },
 });
