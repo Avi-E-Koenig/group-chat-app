@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import clubsFile from "@/data/sample-clubs.json";
 
 vi.mock("server-only", () => ({}));
-const { guestData } = await import("./data.ts");
+const { guestData, pickEvent } = await import("./data.ts");
 const { parseBody } = await import("../../domain/body.ts");
 
 const data = guestData();
@@ -65,6 +65,19 @@ it("never leaves a raw mention token, and hides the private channel's name", () 
     name: "private channel",
     isPrivate: true,
   });
+});
+
+it("drops scripted events from channels the guest can't read, and fields it doesn't know", () => {
+  const message = { id: "x", channelId: "ch_film_private", authorId: "u_ollie", body: "secret" };
+  const readable = new Set(["open"]);
+  expect(pickEvent({ at: 1, type: "message", message }, readable)).toEqual([]);
+  expect(pickEvent({ at: 1, type: "typing", channelId: "ch_film_private", userId: "u", seconds: 1 }, readable)).toEqual(
+    [],
+  );
+  const extra = { ...message, channelId: "open", note: "private" };
+  expect(pickEvent({ at: 1, type: "message", message: extra }, readable)).toEqual([
+    { at: 1, type: "message", message: { ...message, channelId: "open" } },
+  ]);
 });
 
 it("starts with an arrival, typing and a message", () => {

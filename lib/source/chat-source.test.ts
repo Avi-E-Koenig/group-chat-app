@@ -111,3 +111,62 @@ it("tells others you're typing at most every two seconds", async () => {
   }
   expect(backend.sendTyping).toHaveBeenCalledTimes(2);
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void, reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+}
+type Page = Awaited<ReturnType<Backend["fetchMessages"]>>;
+
+it("doesn't show old messages while it checks access again on reopening", async () => {
+  const { backend, channel, stop } = open();
+  await flush();
+  stop();
+  backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
+  const seen: number[] = [];
+  channel.subscribe(() => seen.push(channel.getView().messages.length));
+  expect(channel.getView()).toMatchObject({ status: "loading", messages: [] });
+  await flush();
+  expect(channel.getView().status).toBe("no-access");
+  expect(seen.every((count) => count === 0)).toBe(true);
+});
+
+it("stays empty when a send is confirmed after access was lost", async () => {
+  const sending = deferred<Row>();
+  const { backend, channel, hear } = open({ send: vi.fn(() => sending.promise) });
+  await flush();
+  channel.send("too late");
+  hear({ type: "typing", userId: "ben" });
+  hear({ type: "online", ids: ["ben"] });
+  backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
+  hear({ type: "resync" });
+  await flush();
+  sending.resolve(row(2));
+  await flush();
+  expect(channel.getView()).toEqual({ status: "no-access", messages: [], typing: [], online: [], connected: true });
+});
+
+it("ignores a refusal that is older than the news that access is back", async () => {
+  const old = deferred<Page>();
+  const { backend, channel, hear } = open({ fetchMessages: vi.fn(() => old.promise) });
+  backend.fetchMessages.mockResolvedValue({ rows: [row(1)], latestSeq: 1 });
+  hear({ type: "resync" });
+  old.reject(new NoAccess());
+  await flush();
+  expect(channel.getView().status).toBe("ready");
+});
+
+it("ignores answers and failures from an earlier visit", async () => {
+  const old = deferred<Page>();
+  const { backend, channel, stop } = open({ fetchMessages: vi.fn(() => old.promise) });
+  stop();
+  backend.fetchMessages.mockResolvedValue({ rows: [row(7)], latestSeq: 7 });
+  channel.subscribe(() => {});
+  old.reject(new NoAccess());
+  await flush();
+  expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 7"]);
+  const calls = backend.fetchMessages.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(backend.fetchMessages).toHaveBeenCalledTimes(calls);
+});

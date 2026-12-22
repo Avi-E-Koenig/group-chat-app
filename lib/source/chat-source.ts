@@ -84,6 +84,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
   let online: string[] = [];
   let pending: ViewMessage[] = [];
   let failures = 0;
+  /** Changes when the channel closes, so an answer from an earlier visit is ignored. */
+  let visit = 0;
   let lastTyped = -Infinity;
   let disconnect: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -127,22 +129,33 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
     const wanted = nextFetch(state);
     if (!wanted || !disconnect || noAccess || retryTimer !== undefined) return;
     state = reduceChannel(state, { type: "requested" });
+    const asked = visit;
     try {
       const page = await backend.fetchMessages(channelId, wanted.after);
+      if (asked !== visit) return;
       failures = 0;
       for (const { authorId } of page.rows) stopTyping(authorId);
       apply({ type: "received", ...page });
     } catch (error) {
-      if (error instanceof NoAccess) {
-        // Drop what was loaded too: it's no longer theirs to see.
-        noAccess = true;
-        state = openChannel();
-        return changed();
-      }
+      if (asked !== visit) return;
+      // `stale` means we were told to look again after asking, so a refusal may be out of date.
+      const refused = error instanceof NoAccess && !state.stale;
+      if (refused) return loseAccess();
       state = reduceChannel(state, { type: "failed" });
+      if (error instanceof NoAccess) return void fetchIfNeeded();
       retryTimer = setTimeout(retryNow, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
       changed();
     }
+  }
+
+  /** Everything goes, not only the stored messages: none of it is theirs to see any more. */
+  function loseAccess() {
+    noAccess = true;
+    state = openChannel();
+    pending = [];
+    online = [];
+    for (const userId of [...typing.keys()]) stopTyping(userId);
+    changed();
   }
 
   function retryNow() {
@@ -197,6 +210,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
     update("sending");
     try {
       const row = await backend.send({ channelId, clientMsgId: message.key, body: message.body });
+      // Gone from the list if access was lost meanwhile. Then the answer mustn't bring it back.
+      if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
       apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
     } catch {
@@ -212,7 +227,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
       if (!disconnect) {
         // Set before connecting: a backend may report straight away.
         disconnect = () => {};
-        disconnect = backend.connect(channelId, hear);
+        const opened = visit;
+        disconnect = backend.connect(channelId, (event) => opened === visit && hear(event));
         hear({ type: "resync" });
       }
       return () => {
@@ -223,6 +239,10 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         clearTimeout(retryTimer);
         retryTimer = undefined;
         for (const userId of [...typing.keys()]) stopTyping(userId);
+        // Start fresh next time: access may be gone by then, and old messages would show until we knew.
+        visit++;
+        state = openChannel();
+        online = [];
         view = buildView();
       };
     },

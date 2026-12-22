@@ -22,6 +22,7 @@ const NEAR_BOTTOM_PX = 80;
 
 export function MessageList({ messages, viewerId, people, channels, online, onRetry, onDiscard }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
   const [atLatest, setAtLatest] = useState(true);
   const [active, setActive] = useState<string | null>(null);
@@ -34,6 +35,9 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
   function toLatest() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }
+
+  // These buttons disappear when used, and focus would fall back to the top of the page.
+  const focusMessage = (key?: string) => list.current?.querySelector<HTMLElement>(`[data-message="${key}"]`)?.focus();
 
   // Stay at the bottom if that's where they were reading. Their own message always brings them back.
   useLayoutEffect(() => {
@@ -69,6 +73,7 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
     <div className="relative min-h-0 flex-1">
       <div ref={scroller} onScroll={onScroll} className="h-full overflow-y-auto overscroll-contain py-4">
         <ol
+          ref={list}
           onKeyDown={onKeyDown}
           aria-label="Messages"
           className="flex min-h-full max-w-log flex-col justify-end px-1 tablet:px-3 desktop:px-5"
@@ -84,7 +89,7 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
                   </p>
                 )}
                 <article
-                  data-message
+                  data-message={message.key}
                   tabIndex={message.key === stop ? 0 : -1}
                   onFocus={() => setActive(message.key)}
                   className={`group focus-ring flex scroll-my-4 gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
@@ -120,10 +125,24 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
                           <CircleAlert aria-hidden size={16} strokeWidth={1.75} />
                           Not sent.
                         </span>
-                        <button type="button" onClick={() => onRetry(message.key)} className={LINK_BUTTON}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            focusMessage(message.key);
+                            onRetry(message.key);
+                          }}
+                          className={LINK_BUTTON}
+                        >
                           Try again
                         </button>
-                        <button type="button" onClick={() => onDiscard(message.key)} className={LINK_BUTTON}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            focusMessage(messages[messages.indexOf(message) - 1]?.key);
+                            onDiscard(message.key);
+                          }}
+                          className={LINK_BUTTON}
+                        >
                           Delete
                         </button>
                       </p>
@@ -138,7 +157,10 @@ export function MessageList({ messages, viewerId, people, channels, online, onRe
       {!atLatest && (
         <button
           type="button"
-          onClick={toLatest}
+          onClick={() => {
+            toLatest();
+            focusMessage(last?.key);
+          }}
           className="focus-ring absolute bottom-3 left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full bg-club px-4 text-sm-strong text-on-club shadow-md hover:bg-club-active"
         >
           <ArrowDown aria-hidden size={16} strokeWidth={1.75} />

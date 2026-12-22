@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bodyText, parseBody } from "@/lib/domain/body";
 import type { Club, Person } from "@/lib/domain/chat";
-import type { ChannelView } from "@/lib/source/chat-source";
+import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 
 const GATHER_MS = 1000;
 
@@ -12,35 +12,50 @@ const GATHER_MS = 1000;
  * read out its whole history.
  */
 export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) {
-  const [text, setText] = useState("");
-  const known = useRef<Set<string> | null>(null);
+  const [spoken, setSpoken] = useState({ id: 0, text: "" });
+  const known = useRef<Map<string, ViewMessage["state"]> | null>(null);
   const waiting = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    if (view.status !== "ready") return;
+    if (view.status !== "ready") {
+      // Whatever was about to be read out may no longer be theirs to hear.
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      waiting.current = [];
+      known.current = null;
+      return;
+    }
     const seen = known.current;
-    known.current = new Set(view.messages.map(({ key }) => key));
+    known.current = new Map(view.messages.map(({ key, state }) => [key, state]));
     if (!seen) return;
     for (const message of view.messages) {
+      const text = bodyText(parseBody(message.body, people, channels));
+      if (message.state === "failed" && seen.get(message.key) !== "failed") waiting.current.push(`Not sent: ${text}`);
       if (seen.has(message.key) || message.authorId === viewerId) continue;
-      const name = people.get(message.authorId)?.name ?? "Former member";
-      waiting.current.push(`${name}: ${bodyText(parseBody(message.body, people, channels))}`);
+      waiting.current.push(`${people.get(message.authorId)?.name ?? "Former member"}: ${text}`);
     }
     if (waiting.current.length === 0) return;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
+    timer.current ??= setTimeout(() => {
       const [first, ...more] = waiting.current;
       waiting.current = [];
-      setText(more.length === 0 ? first! : `${more.length + 1} new messages`);
+      timer.current = undefined;
+      setSpoken(({ id }) => ({ id: id + 1, text: more.length === 0 ? first! : `${more.length + 1} new messages` }));
     }, GATHER_MS);
   }, [view, viewerId, people, channels]);
 
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    },
+    [],
+  );
 
   return (
     <div aria-live="polite" className="sr-only">
-      {text}
+      {/* A new element each time, or the same words twice in a row would be silent. */}
+      <p key={spoken.id}>{spoken.text}</p>
     </div>
   );
 }

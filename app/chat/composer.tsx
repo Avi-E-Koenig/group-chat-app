@@ -44,6 +44,7 @@ export function Composer({ to, onSend, onTyped }: { to: string; onSend: (body: s
           }}
           onKeyDown={onKeyDown}
           aria-label={`Message ${to}`}
+          aria-invalid={left < 0}
           aria-describedby={left <= 200 ? "composer-left" : undefined}
           placeholder={`Message ${to}`}
           enterKeyHint="send"
@@ -58,7 +59,11 @@ export function Composer({ to, onSend, onTyped }: { to: string; onSend: (body: s
         </button>
       </div>
       {body.length > COUNT_FROM && (
-        <p id="composer-left" className={`pt-1.5 text-xs ${left < 0 ? "text-danger" : "text-ink-2"}`}>
+        <p
+          id="composer-left"
+          role={left < 0 ? "alert" : undefined}
+          className={`pt-1.5 text-xs ${left < 0 ? "text-danger" : "text-ink-2"}`}
+        >
           {left < 0 ? `${-left} characters too long` : `${left} characters left`}
         </p>
       )}

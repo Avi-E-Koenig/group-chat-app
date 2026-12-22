@@ -66,6 +66,21 @@ export function guestData(): GuestData {
     online: people.filter(({ presence }) => presence === "online").map(({ id }) => id),
     clubs,
     messages,
-    script: scriptFile.events.slice(0, SCRIPT_EVENTS) as ScriptEvent[],
+    script: (scriptFile.events.slice(0, SCRIPT_EVENTS) as ScriptEvent[]).flatMap((event) => pickEvent(event, readable)),
   };
+}
+
+/** The script is private data too, until it's checked against the channels the guest is in. */
+export function pickEvent(event: ScriptEvent, readable: ReadonlySet<string>): ScriptEvent[] {
+  const { at, type } = event;
+  if (type === "presence") return [{ at, type, userId: event.userId, presence: event.presence }];
+  if (type === "typing") {
+    const { channelId, userId, seconds } = event;
+    return readable.has(channelId) ? [{ at, type, channelId, userId, seconds }] : [];
+  }
+  if (type === "message") {
+    const { id, channelId, authorId, body } = event.message;
+    return readable.has(channelId) ? [{ at, type, message: { id, channelId, authorId, body } }] : [];
+  }
+  return [];
 }

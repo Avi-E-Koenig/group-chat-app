@@ -19,6 +19,7 @@ export function playScript<Event extends { at: number }>(
       () => {
         queue.shift();
         play(next);
+        if (queue.length === 0) stopListening();
         schedule();
       },
       Math.max(0, next.at * 1000 - played),
