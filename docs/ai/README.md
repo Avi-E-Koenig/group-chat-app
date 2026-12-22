@@ -16,7 +16,8 @@ This project is built by one developer (Avi) working with two AI models. The rep
 2. **Claude drafts** (plan, spec, ticket or code).
 3. **GPT attacks the draft.** The brief, GPT's answer and what was accepted or rejected go in [`reviews/`](reviews/).
 4. **Claude verifies GPT's claims** against code, docs or a live test before accepting them, then revises.
-5. **Avi decides.** Lasting decisions become ADRs in [`docs/adr/`](../adr/), with who decided and why.
+5. **Claude may merge stage 1 PRs** (Avi, 2026-12-22) once CI is green, plus a GPT review for auth, RLS, realtime and storage. Avi checks the live demo at the end of the stage. For anything else, Avi merges.
+6. **Avi decides.** Lasting decisions become ADRs in [`docs/adr/`](../adr/), with who decided and why.
 
 ## Where to look
 
