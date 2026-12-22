@@ -94,12 +94,13 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
   let view = buildView();
 
   function buildView(): ChannelView {
-    const stored = new Set(state.messages.map((row) => row.clientMsgId));
+    const mine = (row: Row) => (row.authorId === backend.viewerId ? row.clientMsgId : undefined);
+    const stored = new Set(state.messages.map(mine));
     return {
       status: noAccess ? "no-access" : state.cursor === null ? "loading" : "ready",
       messages: [
         ...state.messages.map((row): ViewMessage => ({
-          key: row.clientMsgId ?? row.id,
+          key: mine(row) ?? row.id,
           authorId: row.authorId,
           body: row.body,
           createdAt: row.createdAt,
@@ -170,6 +171,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
   }
 
   function hear(event: BackendEvent) {
+    // Until we know access is back, nothing that happens in there is theirs to see.
+    if (noAccess && event.type !== "resync" && event.type !== "connection") return;
     switch (event.type) {
       case "hint":
         return apply({ type: "hinted", seq: event.seq });
@@ -208,11 +211,14 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
       changed();
     };
     update("sending");
+    const sentDuring = visit;
     try {
       const row = await backend.send({ channelId, clientMsgId: message.key, body: message.body });
       // Gone from the list if access was lost meanwhile. Then the answer mustn't bring it back.
       if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
+      // After closing, the next visit loads it with everything else, once access is confirmed.
+      if (sentDuring !== visit) return changed();
       apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
     } catch {
       update("failed");

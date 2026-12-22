@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
+import { MAX_BODY, type Row } from "../domain/chat.ts";
 import type { Tx } from "./client.ts";
 import { conversations, messages } from "./schema.ts";
 
 export const PAGE_SIZE = 50;
-export const MAX_BODY = 4000;
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
@@ -15,9 +15,13 @@ const columns = {
   authorId: messages.authorId,
   body: messages.body,
   createdAt: messages.createdAt,
+  clientMsgId: messages.clientMsgId,
 };
 
-export type MessageRow = { id: string; seq: number; authorId: string; body: string; createdAt: Date };
+const toRow = (stored: Omit<Row, "createdAt"> & { createdAt: Date }): Row => ({
+  ...stored,
+  createdAt: stored.createdAt.toISOString(),
+});
 
 export class NotAMember extends Error {}
 
@@ -25,7 +29,7 @@ export class NotAMember extends Error {}
 export async function sendMessage(
   tx: Tx,
   message: { conversationId: string; clientMsgId: string; body: string },
-): Promise<MessageRow> {
+): Promise<Row> {
   const body = message.body.trim();
   if (body.length === 0 || body.length > MAX_BODY) throw new RangeError(`A message has 1 to ${MAX_BODY} characters`);
   const [row] = await tx
@@ -35,10 +39,11 @@ export async function sendMessage(
       authorId: sql<string>`sent.author_id`,
       body: sql<string>`sent.body`,
       createdAt: sql`sent.created_at`.mapWith(messages.createdAt),
+      clientMsgId: sql<string>`sent.client_msg_id`,
     })
     .from(sql`access.send_message(${message.conversationId}, ${message.clientMsgId}, ${body}) as sent`);
   if (!row) throw new NotAMember();
-  return row;
+  return toRow(row);
 }
 
 /** The newest page, or the messages after a seq, oldest first either way. Run it with `SNAPSHOT`. */
@@ -46,7 +51,7 @@ export async function readPage(
   tx: Tx,
   conversationId: string,
   after: number | null,
-): Promise<{ rows: MessageRow[]; latestSeq: number }> {
+): Promise<{ rows: Row[]; latestSeq: number }> {
   const [conversation] = await tx
     .select({ lastSeq: conversations.lastSeq, joined: sql<boolean>`access.in_conversation(${conversations.id})` })
     .from(conversations)
@@ -59,5 +64,5 @@ export async function readPage(
     after === null
       ? (await query.where(inConversation).orderBy(desc(messages.seq))).reverse()
       : await query.where(and(inConversation, gt(messages.seq, after))).orderBy(asc(messages.seq));
-  return { rows, latestSeq: conversation.lastSeq };
+  return { rows: rows.map(toRow), latestSeq: conversation.lastSeq };
 }

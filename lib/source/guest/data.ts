@@ -1,7 +1,7 @@
 import "server-only";
-import clubsFile from "@/data/sample-clubs.json";
-import scriptFile from "@/data/guest-script.json";
-import type { Club, Person, Row } from "@/lib/domain/chat";
+import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
+import scriptFile from "../../../data/guest-script.json" with { type: "json" };
+import type { Club, Person, Row } from "../../domain/chat.ts";
 
 export type ScriptEvent =
   | { at: number; type: "presence"; userId: string; presence: string }

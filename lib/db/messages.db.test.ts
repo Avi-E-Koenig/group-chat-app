@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { MAX_BODY, NotAMember, PAGE_SIZE, SNAPSHOT, sendMessage, readPage } from "./messages.ts";
+import { MAX_BODY } from "../domain/chat.ts";
+import { NotAMember, PAGE_SIZE, SNAPSHOT, sendMessage, readPage } from "./messages.ts";
 import { type TestDb, createTestDb, newClientId, seedTestClubs } from "./testing.ts";
 import { runAs } from "./with-user.ts";
 

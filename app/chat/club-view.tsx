@@ -13,7 +13,8 @@ type Props = {
   source: ChatSource;
   club: Club;
   people: Person[];
-  startChannelId: string;
+  /** The first channel, unless this says otherwise. */
+  startChannelId?: string;
   /** Shown at the foot of the channel list. */
   account?: ReactNode;
 };
