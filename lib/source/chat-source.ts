@@ -139,6 +139,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
         channels.delete(id);
       }
     }
+    for (const id of had) if (!has.has(id)) unread.drop(id);
   });
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
@@ -153,7 +154,13 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       if (!channel)
         channels.set(
           channelId,
-          (channel = openChannelView(backend, channelId, unread, (rows) => clubs.meet(channelId, rows))),
+          (channel = openChannelView(
+            backend,
+            channelId,
+            unread,
+            (rows) => clubs.meet(channelId, rows),
+            () => void clubs.refresh(),
+          )),
         );
       return channel.opened;
     },
@@ -162,7 +169,13 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
 
 type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead" | "drop">;
 
-function openChannelView(backend: Backend, channelId: string, reads: Reads, meet: (rows: Row[]) => void) {
+function openChannelView(
+  backend: Backend,
+  channelId: string,
+  reads: Reads,
+  meet: (rows: Row[]) => void,
+  onRefused: () => void,
+) {
   let state: ChannelState<Row> = openChannel();
   let noAccess = false;
   let connection: Connection = "connected";
@@ -265,7 +278,11 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
       if (asked !== visit) return;
       // `stale` means we were told to look again after asking, so a refusal may be out of date.
       const refused = error instanceof NoAccess && !state.stale;
-      if (refused) return loseAccess();
+      if (refused) {
+        loseAccess();
+        // The club may be gone for them too, and its name and people with it.
+        return onRefused();
+      }
       state = reduceChannel(state, { type: "failed" });
       if (error instanceof NoAccess) return void fetchIfNeeded();
       retryTimer = setTimeout(retryNow, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
@@ -412,14 +429,13 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
     }
   }
 
-  async function change(key: string, request: (id: string) => Promise<Row>): Promise<boolean> {
-    const row = state.messages.find((item) => mine(item) === key);
+  async function change(row: Row | undefined, request: (id: string) => Promise<Row>): Promise<boolean> {
     if (!row) return false;
     const asked = visit;
     try {
       const changedRow = await request(row.id);
       if (asked === visit && !noAccess)
-        apply({ type: "refreshed", rows: [{ ...changedRow, clientMsgId: key }], ends: false });
+        apply({ type: "refreshed", rows: [{ ...changedRow, clientMsgId: row.clientMsgId }], ends: false });
       return true;
     } catch (error) {
       if (error instanceof NoAccess && asked === visit) lookAfterRefusal();
@@ -511,8 +527,15 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
       changed();
     },
 
-    edit: (key, text) => change(key, (id) => backend.edit({ channelId, id, body: text.trim() })),
-    remove: (key) => change(key, (id) => backend.remove({ channelId, id })),
+    edit(key, text) {
+      const own = state.messages.find((row) => mine(row) === key);
+      return change(own, (id) => backend.edit({ channelId, id, body: text.trim() }));
+    },
+    remove(key) {
+      // The owner and admins may delete anyone's.
+      const any = state.messages.find((row) => (mine(row) ?? row.id) === key);
+      return change(any, (id) => backend.remove({ channelId, id }));
+    },
 
     typed() {
       if (Date.now() - lastTyped < TYPING_EVERY_MS) return;

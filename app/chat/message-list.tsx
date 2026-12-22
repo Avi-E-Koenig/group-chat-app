@@ -27,6 +27,8 @@ type Props = {
   onDiscard: (key: string) => void;
   onEdit: (key: string, body: string) => Promise<boolean>;
   onDelete: (key: string) => Promise<boolean>;
+  /** The owner and admins can delete anyone's message. */
+  mayDeleteAny: boolean;
   suggestFrom: SuggestFrom;
 };
 
@@ -52,6 +54,7 @@ export function MessageList({
   onDiscard,
   onEdit,
   onDelete,
+  mayDeleteAny,
   suggestFrom,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -228,7 +231,8 @@ export function MessageList({
           {placed.map(({ message, startsDay, grouped: follows }) => {
             const isFirstNew = message.key === newFrom?.key;
             const grouped = follows && !isFirstNew;
-            const isMine = message.authorId === viewerId && message.state === "sent" && !message.deleted;
+            const isThere = message.state === "sent" && !message.deleted;
+            const isMine = isThere && message.authorId === viewerId;
             const isEdited = isMine && editing === message.key;
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
             const isOnline = online.includes(author.id);
@@ -325,19 +329,21 @@ export function MessageList({
                       </p>
                     )}
                   </div>
-                  {isMine && !isEdited && (
+                  {(isMine || (isThere && mayDeleteAny)) && !isEdited && (
                     // Shown on hover, and while the message has the focus: by keyboard, or after a tap. The bigger targets on
                     // a phone sit higher, so that they don't cover the message itself.
                     <div className="invisible absolute -top-9 right-3 flex rounded-md bg-ground p-0.5 text-ink-2 shadow-sm ring-1 ring-rule group-focus-within:visible group-hover:visible group-focus:visible tablet:-top-3">
-                      <button
-                        type="button"
-                        aria-label="Edit message"
-                        tabIndex={message.key === stop ? 0 : -1}
-                        onClick={() => setEditing(message.key)}
-                        className={ACTION}
-                      >
-                        <Pencil aria-hidden size={16} strokeWidth={1.75} />
-                      </button>
+                      {isMine && (
+                        <button
+                          type="button"
+                          aria-label="Edit message"
+                          tabIndex={message.key === stop ? 0 : -1}
+                          onClick={() => setEditing(message.key)}
+                          className={ACTION}
+                        >
+                          <Pencil aria-hidden size={16} strokeWidth={1.75} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-label="Delete message"

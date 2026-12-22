@@ -16,6 +16,8 @@ export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate" | "top
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
+/** What the owner can make someone. */
+export type GivenRole = Exclude<Role, "owner">;
 export type Role = "owner" | "admin" | "member";
 
 export type Club = {

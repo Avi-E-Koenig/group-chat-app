@@ -278,11 +278,12 @@ describe("editing and deleting", () => {
     expect(await notified(id)).toEqual(["cat"]);
   });
 
-  it("refuses anyone but the author, and the author once they have left", async () => {
+  it("refuses anyone else, and the author once they have left", async () => {
     const { id } = await send("ben", "secret", "mine");
     for (const user of ["ann", "cat", "dan"]) {
       await expect(edit(user, id, "theirs")).rejects.toBeInstanceOf(NotAMember);
-      await expect(remove(user, id)).rejects.toBeInstanceOf(NotAMember);
+      // Ann owns the club and may delete it, which the tests for roles cover.
+      if (user !== "ann") await expect(remove(user, id)).rejects.toBeInstanceOf(NotAMember);
     }
     await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'secret' AND profile_id = 'ben'");
     await expect(edit("ben", id, "still mine")).rejects.toBeInstanceOf(NotAMember);

@@ -1,5 +1,5 @@
 import { asc, eq, ne, type SQL, sql } from "drizzle-orm";
-import type { Home, Role } from "../domain/chat.ts";
+import type { GivenRole, Home, Role } from "../domain/chat.ts";
 import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
 import type { Tx } from "./client.ts";
 import { clubMembers, clubs, conversationMembers, conversations, profiles } from "./schema.ts";
@@ -132,4 +132,21 @@ async function allowed(tx: Tx, call: SQL): Promise<boolean> {
 export async function readMemberIds(tx: Tx, clubId: string): Promise<string[]> {
   const rows = await tx.select({ id: clubMembers.profileId }).from(clubMembers).where(eq(clubMembers.clubId, clubId));
   return rows.map(({ id }) => id);
+}
+
+/** `tell` is everyone whose clubs look different now, those who left included. */
+export type ClubChange = { clubId: string; tell: string[] };
+
+/** Leaving, or taking someone out. Null when they may not, or when there is no such club or person in it. */
+export const removeFromClub = (tx: Tx, clubId: string, personId: string, resetLink: boolean) =>
+  change(tx, sql`access.remove_from_club(${clubId}, ${personId}, ${resetLink})`);
+/** Null for anyone but the owner. */
+export const setRole = (tx: Tx, clubId: string, personId: string, role: GivenRole) =>
+  change(tx, sql`access.set_role(${clubId}, ${personId}, ${role})`);
+/** With everything in it. Null for anyone but the owner. */
+export const deleteClub = (tx: Tx, clubId: string) => change(tx, sql`access.delete_club(${clubId})`);
+
+async function change(tx: Tx, call: SQL): Promise<ClubChange | null> {
+  const { rows } = (await tx.execute(sql`select * from ${call}`)) as { rows: { club: string; tell: string[] }[] };
+  return rows[0] ? { clubId: rows[0].club, tell: rows[0].tell } : null;
 }

@@ -433,6 +433,98 @@ test("keeps a private channel out of sight, and cuts off whoever leaves or is re
   }
 });
 
+test("gives roles, removes someone while they watch, and deletes the club", async () => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "announces clubs to everyone in them");
+  const name = unique("Early Birds");
+  const dialog = (page: Page) => page.getByRole("dialog");
+  const clubs = (page: Page) => page.getByRole("navigation", { name: "Clubs", exact: true });
+  const invite = async () => {
+    await avery.getByRole("button", { name: "Invite" }).click();
+    const link = await dialog(avery).getByRole("textbox", { name: "Invite link" }).inputValue();
+    await avery.keyboard.press("Escape");
+    return new URL(link).pathname;
+  };
+  const join = async (path: string) => {
+    await billie.goto(path);
+    await billie.getByRole("button", { name: "Join the club" }).click();
+    await billie.getByRole("link", { name: "general" }).click();
+    await expect(billie.getByRole("heading", { level: 1, name: "general" })).toBeVisible();
+  };
+  await clubs(avery).getByRole("link", { name: "Start or join a club" }).click();
+  await avery.getByRole("textbox", { name: "Name" }).fill(name);
+  await avery.getByRole("button", { name: "Start the club" }).click();
+  await expect(avery.getByRole("heading", { level: 1, name: "general" })).toBeVisible();
+  const first = await invite();
+  await join(first);
+  const say = async (page: Page, text: string) => {
+    await page.getByRole("textbox", { name: "Message #general" }).fill(text);
+    await page.keyboard.press("Enter");
+  };
+
+  // Only once Billie is an admin can Billie delete Avery's message, without loading the page again.
+  const oops = unique("oops");
+  await say(avery, oops);
+  await message(billie, oops).focus();
+  await expect(message(billie, oops).getByRole("button", { name: "Delete message" })).toHaveCount(0);
+  await avery.getByRole("button", { name: "2 members", exact: true }).press("Enter");
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await dialog(avery).getByRole("button", { name: "Manage Billie Demo" }).press("Enter");
+  await dialog(avery).getByRole("button", { name: "Make admin" }).press("Enter");
+  await expect(dialog(avery).getByRole("status")).toHaveText("Billie Demo is an admin now.");
+  await message(billie, oops).getByRole("button", { name: "Delete message" }).click();
+  await dialog(billie).getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog(billie)).toHaveCount(0);
+  await expect(message(avery, oops)).toHaveCount(0);
+
+  // Removed with the channel open: gone within seconds, as if the club had never been there.
+  const clubPath = new URL(billie.url()).pathname;
+  const channelId = clubPath.split("/").at(-1)!;
+  await dialog(avery).getByRole("button", { name: "Remove from club" }).click();
+  await expect(dialog(avery).getByRole("checkbox", { name: /Reset the invite link/ })).toBeChecked();
+  expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
+  await dialog(avery).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(dialog(avery).getByRole("listitem")).toHaveCount(1);
+  await dialog(avery).getByRole("button", { name: "Close" }).click();
+  await expect(billie.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
+  expect(await billie.locator("body").innerText()).not.toContain(name);
+  const session = await (await billie.request.get("/api/auth/get-session")).json();
+  for (const id of [channelId, crypto.randomUUID()]) {
+    expect((await ask(billie.request, `/api/channels/${id}/messages`, session.user.id)).status()).toBe(404);
+  }
+  await billie.goto(clubPath);
+  await expect(billie.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
+  await billie.goto(first);
+  await expect(billie.getByRole("heading", { level: 1, name: "This invite doesn’t work" })).toBeVisible();
+
+  // Back with the new link, and out again by choice. What Billie wrote stays.
+  await join(await invite());
+  const bye = unique("bye all");
+  await say(billie, bye);
+  await expect(message(avery, bye)).toContainText("Billie Demo");
+  await billie.getByRole("button", { name: /Back to channels/ }).click();
+  await billie.getByRole("button", { name: "2 members", exact: true }).click();
+  expect((await new AxeBuilder({ page: billie }).analyze()).violations).toEqual([]);
+  await dialog(billie).getByRole("button", { name: "Leave club" }).click();
+  await dialog(billie).getByRole("button", { name: "Leave club" }).click();
+  await expect(clubs(billie).getByRole("link", { name })).toHaveCount(0);
+  await expect(dialog(billie)).toHaveCount(0);
+  await expect(message(avery, bye)).toContainText("Former member");
+
+  await avery.getByRole("button", { name: "1 member", exact: true }).click();
+  await dialog(avery).getByRole("button", { name: "Delete club" }).click();
+  await dialog(avery).getByRole("button", { name: "Delete the club" }).click();
+  await expect(dialog(avery).getByRole("alert")).toHaveText("Type the club’s name exactly as it is.");
+  await dialog(avery).getByRole("textbox").fill(name);
+  await dialog(avery).getByRole("button", { name: "Delete the club" }).press("Enter");
+  await expect(clubs(avery).getByRole("link", { name })).toHaveCount(0);
+  await expect(dialog(avery)).toHaveCount(0);
+
+  for (const page of [avery, billie]) {
+    await page.goto("/app");
+    await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  }
+});
+
 test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL, request }) => {
   const id = await avery.evaluate(() =>
     document.querySelector("nav[aria-label$=channels] a")!.getAttribute("href")!.split("/").pop(),
@@ -490,6 +582,11 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
     expect(await write("DELETE", `/api/channels/${target}`, {})).toBe(404);
     expect(await write("POST", `/api/channels/${target}/members`, { personId: danId })).toBe(404);
     expect(await write("DELETE", `/api/channels/${target}/members`, { personId: danId })).toBe(404);
+  }
+  for (const target of [club, crypto.randomUUID()]) {
+    expect(await write("DELETE", `/api/clubs/${target}`, {})).toBe(404);
+    expect(await write("DELETE", `/api/clubs/${target}/members`, { personId: danId, resetLink: true })).toBe(404);
+    expect(await write("PATCH", `/api/clubs/${target}/members`, { personId: danId, role: "admin" })).toBe(404);
   }
   expect(await write("POST", `/api/clubs/${club}/channels`, { name: "mine", topic: "", isPrivate: true })).toBe(404);
   expect(await write("POST", "/api/clubs", { ...details, crest: "skull" })).toBe(400);

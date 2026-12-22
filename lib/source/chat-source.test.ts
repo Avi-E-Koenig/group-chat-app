@@ -30,6 +30,9 @@ function open(
       create: vi.fn(),
       edit: vi.fn(),
       resetInvite: vi.fn(),
+      removeFromClub: vi.fn(),
+      setRole: vi.fn(),
+      deleteClub: vi.fn(),
       createChannel: vi.fn(),
       editChannel: vi.fn(),
       deleteChannel: vi.fn(),
@@ -368,4 +371,14 @@ it.each(["send", "edit"] as const)("looks again when a refused %s is the first s
   else await t.channel.edit(t.channel.getView().messages[0]!.key, "changed");
   await flush();
   expect(t.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+});
+
+it("looks at the clubs again when a channel turns them away, in case the notice got lost", async () => {
+  const t = open({}, HOME);
+  await flush();
+  t.backend.fetchMessages.mockRejectedValue(new NoAccess());
+  t.hear({ type: "resync" });
+  await flush();
+  // `fetchHome` has nothing left for them.
+  expect(t.source.clubs.getHome()).toEqual(NO_CLUBS);
 });

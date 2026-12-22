@@ -96,6 +96,7 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
             onDiscard={opened.discard}
             onEdit={opened.edit}
             onDelete={opened.remove}
+            mayDeleteAny={club.role !== "member"}
             suggestFrom={suggestFrom}
           />
         ) : (

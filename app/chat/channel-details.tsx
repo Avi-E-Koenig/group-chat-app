@@ -1,15 +1,16 @@
 "use client";
 
 import { Users } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/app/ui/button";
+import { ConfirmDialog } from "@/app/ui/confirm-dialog";
 import { Dialog } from "@/app/ui/dialog";
 import { Field } from "@/app/ui/field";
 import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
-import { REFUSALS } from "@/lib/domain/club";
+import { mayRemove, REFUSALS } from "@/lib/domain/club";
 import type { ChatSource } from "@/lib/source/chat-source";
-import { Avatar } from "./avatar";
 import { ChannelForm } from "./channel-form";
+import { PeopleList, PersonRow, ROW_BUTTON, sortPeople } from "./people-list";
 
 type Props = {
   source: ChatSource;
@@ -29,12 +30,14 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
   const { clubs, viewerId } = source;
   // The sample channels don't count the guest.
   const memberIds = channel.memberIds.includes(viewerId) ? channel.memberIds : [viewerId, ...channel.memberIds];
-  const members = memberIds.flatMap((id) => people.get(id) ?? []);
+  const members = sortPeople(
+    club,
+    viewerId,
+    memberIds.flatMap((id) => people.get(id) ?? []),
+  );
   const label = channel.isPrivate ? channel.name : `#${channel.name}`;
   const isStaff = club.role !== "member";
   const mayDelete = !channel.isMain && (isStaff || channel.createdBy === viewerId);
-  const mayRemove = (id: string) =>
-    id !== viewerId && (club.role === "owner" || (club.role === "admin" && roleOf(club, id) === null));
   const isLast = channel.isPrivate && channel.memberIds.every((id) => id === viewerId);
   const close = () => setView(null);
   const back = () => setView("details");
@@ -56,17 +59,17 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
           {(done) => (
             <div className="flex flex-col gap-4 pt-4">
               <h3 className="text-sm-strong">In this channel</h3>
-              <ul className="-mx-2 flex max-h-[40dvh] flex-col overflow-y-auto px-2" tabIndex={0} aria-label="Members">
+              <PeopleList label="Members">
                 {members.map((person) => (
                   <PersonRow key={person.id} person={person} club={club} viewerId={viewerId} online={online}>
-                    {mayRemove(person.id) && (
-                      <button type="button" onClick={() => setView({ remove: person })} className={SMALL}>
+                    {person.id !== viewerId && mayRemove(club, person.id) && (
+                      <button type="button" onClick={() => setView({ remove: person })} className={ROW_BUTTON}>
                         Remove<span className="sr-only"> {person.name}</span>
                       </button>
                     )}
                   </PersonRow>
                 ))}
-              </ul>
+              </PeopleList>
               <div className="flex flex-wrap gap-2 border-t border-rule pt-4">
                 <Button look="secondary" onClick={() => setView("add")}>
                   Add people
@@ -78,7 +81,7 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
                   Leave
                 </Button>
                 {mayDelete && (
-                  <Button look="secondary" onClick={() => setView("delete")} className="text-danger">
+                  <Button look="danger" onClick={() => setView("delete")}>
                     Delete
                   </Button>
                 )}
@@ -111,7 +114,7 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
       )}
 
       {view === "leave" && (
-        <Confirm
+        <ConfirmDialog
           key="leave"
           title={`Leave ${label}?`}
           text={
@@ -128,7 +131,7 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
         />
       )}
       {view === "delete" && (
-        <Confirm
+        <ConfirmDialog
           key="delete"
           title={`Delete ${label}?`}
           text="Every message in it is erased, for everyone. This can’t be undone."
@@ -139,7 +142,7 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
         />
       )}
       {view !== null && typeof view === "object" && (
-        <Confirm
+        <ConfirmDialog
           key="remove"
           title={`Remove ${view.remove.name}?`}
           text={
@@ -154,32 +157,6 @@ export function ChannelDetails({ source, club, channel, people, online, onGone }
         />
       )}
     </>
-  );
-}
-
-const SMALL =
-  "focus-ring min-h-11 shrink-0 rounded-sm border border-rule-strong bg-ground px-3 text-sm-strong hover:bg-card aria-disabled:opacity-60 tablet:min-h-8";
-
-function roleOf(club: Club, id: string): "Owner" | "Admin" | null {
-  return id === club.ownerId ? "Owner" : club.adminIds.includes(id) ? "Admin" : null;
-}
-
-type PersonRowProps = { person: Person; club: Club; viewerId: string; online: string[]; children?: ReactNode };
-
-function PersonRow({ person, club, viewerId, online, children }: PersonRowProps) {
-  const notes = [roleOf(club, person.id), online.includes(person.id) && "Online"].filter(Boolean);
-  return (
-    <li className="flex min-h-14 items-center gap-3 py-1">
-      <Avatar person={person} online={online.includes(person.id)} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm-strong">
-          {person.name}
-          {person.id === viewerId && " (you)"}
-        </span>
-        {notes.length > 0 && <span className="block text-xs text-ink-2">{notes.join(" · ")}</span>}
-      </span>
-      {children}
-    </li>
   );
 }
 
@@ -220,25 +197,21 @@ function AddPeople({ source, club, channel, people, viewerId, online, label, onC
             onChange={(event) => setSearch(event.target.value)}
           />
           {found.length > 0 ? (
-            <ul
-              className="-mx-2 flex max-h-[40dvh] flex-col overflow-y-auto px-2"
-              tabIndex={0}
-              aria-label="Not in here yet"
-            >
+            <PeopleList label="Not in here yet">
               {found.map((person) => (
                 <PersonRow key={person.id} person={person} club={club} viewerId={viewerId} online={online}>
                   <button
                     type="button"
                     aria-disabled={adding === person.id}
                     onClick={() => add(person)}
-                    className={SMALL}
+                    className={ROW_BUTTON}
                   >
                     {adding === person.id ? "Adding…" : "Add"}
                     <span className="sr-only"> {person.name}</span>
                   </button>
                 </PersonRow>
               ))}
-            </ul>
+            </PeopleList>
           ) : (
             <p className="text-base text-ink-2">
               {others.length === 0 ? "Everyone in the club is already in here." : "Nobody by that name."}
@@ -251,50 +224,6 @@ function AddPeople({ source, club, channel, people, viewerId, online, label, onC
             <Button onClick={done}>Done</Button>
           </div>
         </div>
-      )}
-    </Dialog>
-  );
-}
-
-type ConfirmProps = {
-  title: string;
-  text: string;
-  action: string;
-  /** Null when it didn't work. */
-  onConfirm: () => Promise<object | null>;
-  onDone: () => void;
-  onClose: () => void;
-};
-
-function Confirm({ title, text, action, onConfirm, onDone, onClose }: ConfirmProps) {
-  const [state, setState] = useState<"asking" | "busy" | "failed">("asking");
-  const busy = state === "busy";
-
-  async function confirm() {
-    if (busy) return;
-    setState("busy");
-    if (await onConfirm()) onDone();
-    else setState("failed");
-  }
-
-  return (
-    <Dialog title={title} text={text} locked={busy} onClose={onClose}>
-      {(close) => (
-        <>
-          {state === "failed" && (
-            <p role="alert" className="pt-3 text-sm text-danger">
-              We couldn’t confirm that. Try again.
-            </p>
-          )}
-          <div className="flex justify-end gap-2 pt-5">
-            <Button look="secondary" aria-disabled={busy} onClick={() => !busy && close()}>
-              Cancel
-            </Button>
-            <Button look="secondary" aria-disabled={busy} onClick={confirm} className="border-danger text-danger">
-              {busy ? "One moment…" : action}
-            </Button>
-          </div>
-        </>
       )}
     </Dialog>
   );

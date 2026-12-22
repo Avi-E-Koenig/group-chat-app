@@ -214,6 +214,22 @@ test("leaves a channel, joins it again and makes one as a guest", async ({ page 
   await expect(page.getByRole("heading", { level: 1 })).toContainText("plan-b");
 });
 
+test("leaves a club as a guest", async ({ page }) => {
+  // On a phone this is the club's list of channels.
+  await page.goto("/guest/club_film");
+  await page.getByRole("button", { name: "9 members", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await expect(dialog.getByRole("button", { name: /^Manage/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Leave club" }).click();
+  await dialog.getByRole("button", { name: "Leave club" }).click();
+  const clubs = page.getByRole("navigation", { name: "Clubs", exact: true });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(clubs.getByRole("link", { name: "Back Row" })).toHaveCount(0);
+  await expect(clubs.getByRole("link", { name: "Lockside Runners" })).toHaveAttribute("aria-current", "true");
+});
+
 test("every color pair is readable", async ({ page }) => {
   await page.goto("/guest/new");
   await expect(page.getByRole("radio", { name: "Green and yellow" })).toBeAttached();
