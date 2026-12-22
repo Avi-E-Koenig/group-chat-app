@@ -69,3 +69,5 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi** ran `/gpt-review` before confirming. **GPT** reversed no decision but found gaps ([review](reviews/2026-12-22-grilling-gpt.md)). Claude rejected two of its suggestions, with reasons.
 - **Avi** defined "mentions only" (bold name, no count) and confirmed the shared understanding, choosing the bigger stage 1 over amending ADR 0008.
 - **Claude** wrote plan v5 and ADRs 0010–0013. Next: the stage 1 spec.
+- **Avi** merged plan v5 ("proceed") and gave Claude permission to work through this task autonomously. Claude keeps merges, paid services and anything irreversible for Avi.
+- **Claude** wrote the stage 1 spec ([#8](https://github.com/Avi-E-Koenig/group-chat-app/issues/8)) and split it into eight tickets, then built the first one: the scaffold and CI skeleton.
