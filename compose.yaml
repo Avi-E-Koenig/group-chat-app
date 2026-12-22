@@ -1,0 +1,13 @@
+# Postgres for development and the database tests. Throwaway: nothing here is worth keeping.
+name: usuals
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports: ["127.0.0.1:54329:5432"]
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: pg_isready -U postgres
+      interval: 1s
+      retries: 30
