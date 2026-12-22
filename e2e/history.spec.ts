@@ -12,6 +12,9 @@ const link = (page: Page) => page.getByRole("link", { name: "lap-log" });
 const messages = (page: Page) => page.getByRole("list", { name: "Messages" });
 
 async function signIn(page: Page, email: string) {
+  // An address of its own, or retries of other tests could use up the sign-in limit.
+  const part = () => Math.floor(Math.random() * 254) + 1;
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": `10.${part()}.${part()}.${part()}` });
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("only-for-tests");
