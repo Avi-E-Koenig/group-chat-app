@@ -128,7 +128,7 @@ sequenceDiagram
 - **Ordering** ([ADR 0003](../adr/0003-message-ordering.md)): each channel has a gapless seq from a locked counter row, and deletes leave tombstones.
   - **Differs from the spec**, which suggests a (timestamp, id) cursor with a catch-up from a little before it, because a message can commit after a later-timestamped one. A seq allocated at commit under the lock has no such window.
   - Timestamps are `timestamptz(3)`, JavaScript's precision.
-  - History pages use a (createdAt, id) cursor; seq is for catch-up.
+  - History pages back by seq as well, so there is only one order.
 - **Hints are content-free:** `{ type, channelId, id, seq }`, never bodies, names, photo links or mention details. They're published from the server only, after commit, on `ch:{channelId}`; clients can only subscribe there.
 - **Ephemeral state:**
   - Typing and presence go on `ch:{channelId}:live`, where members may publish.
@@ -425,7 +425,7 @@ Every stage works at 375 px, is keyboard-checked against `guidance/accessibility
 ## Decisions
 
 - Stack: Next.js on Vercel + Neon + Better Auth + Ably + Neon Object Storage ([ADR 0006](../adr/0006-stack-neon-ably.md), supersedes [0002](../adr/0002-stack.md)).
-- Ordering: per-channel seq for catch-up, (createdAt, id) for history ([ADR 0003](../adr/0003-message-ordering.md)).
+- Ordering: a per-channel seq, for catch-up and history ([ADR 0003](../adr/0003-message-ordering.md)).
 - Live events: content-free Ably hints, scoped tokens minted under a row lock, revocation through an outbox, catch-up by invalidation ([ADR 0007](../adr/0007-live-events-ably.md), supersedes [0004](../adr/0004-live-events-postgres-changes.md)).
 - Database access: `withUser` with a transaction-local user, three roles, a CI check against the session form ([ADR 0008](../adr/0008-database-access-rls.md)).
 - Photos: staged upload, magic-byte check, server copy, 60 s signed reads ([ADR 0009](../adr/0009-photo-storage.md)).
