@@ -119,3 +119,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi** asked to split independent work over subagents. Three of them drafted the specs for stages 3b, 4 and 5 at the same time.
 - **GPT** reviewed the 3b spec. Main finding: with a password at sign-up, a stranger could register your address with theirs, and your click on "confirm" would switch it on. So you now choose the password through the emailed link.
 - **Avi** approved the stage 3b spec (#52) with its five recommendations, lets Claude merge its PRs, and lets it set up the sending address.
+- **Claude**, in a subagent, built profiles (#54): your name and avatar, on a settings page inside the running app, so the live connection stays up. The database function takes no ID, so it can only change your own row. The avatars offered follow from your ID and are the same on every visit.
