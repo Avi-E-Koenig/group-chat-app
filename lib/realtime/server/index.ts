@@ -46,10 +46,10 @@ export async function announceRead(userId: string, notice: ReadNotice): Promise<
   }
 }
 
-/** Tells their open tabs to look at their clubs again, and to ask for a token that covers them. */
-export async function announceClubs(userId: string): Promise<void> {
+/** Tells everyone's open tabs to look at their clubs again. */
+export async function announceClubs(userIds: string[]): Promise<void> {
   try {
-    await getAbly().publishClubs(userId);
+    await getAbly().publishClubs(userIds);
   } catch (error) {
     console.error("Clubs notice not published", error);
   }

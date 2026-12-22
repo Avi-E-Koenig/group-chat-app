@@ -29,6 +29,8 @@ export const COLOR_PAIRS = {
 };
 
 export const MAX_CLUBS = 10;
+export const MAX_CHANNEL_NAME = 40;
+export const MAX_TOPIC = 200;
 export const MAX_CLUB_NAME = 60;
 export const MAX_CLUB_DESCRIPTION = 200;
 
@@ -51,11 +53,31 @@ export const REFUSALS = {
   "too-many-clubs": `You’re in ${MAX_CLUBS} clubs, which is the most anyone can be in.`,
   "too-many-channels": "You’d be in more than 150 channels, which is the most anyone can be in. Leave a few first.",
   "club-full": "This club is full. It already has 200 members.",
+  "too-many-created": "You’ve made 20 channels in this club, which is the most anyone can make.",
+  "name-taken": "This club already has a public channel with that name.",
+  "person-has-too-many": "They’re in 150 channels, which is the most anyone can be in.",
 };
 export type Refusal = keyof typeof REFUSALS;
 
 /** What starting or joining a club comes to. */
 export type Entry = { clubId: string } | { refusal: Refusal };
+
+export type ChannelDetails = { name: string; topic: string };
+/** Whether something about a channel worked, and which channel it was. */
+export type ChannelEntry = { channelId: string } | { refusal: Refusal };
+
+/** "#Kit swap" becomes "kit-swap". */
+export const channelName = (text: string): string =>
+  text.trim().replace(/^#+/, "").trim().replace(/\s+/g, "-").toLowerCase();
+
+/** Null for anything the form wouldn't send. */
+export function parseChannelDetails(input: Record<string, unknown>): ChannelDetails | null {
+  const name = typeof input.name === "string" ? channelName(input.name) : "";
+  const topic = typeof input.topic === "string" ? input.topic.trim() : "";
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*$/u.test(name) || name.length > MAX_CHANNEL_NAME || topic.length > MAX_TOPIC)
+    return null;
+  return { name, topic };
+}
 
 /** Finds the code in a pasted link, or in the code by itself. */
 export const inviteCodeIn = (text: string): string | null =>

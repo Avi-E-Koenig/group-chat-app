@@ -1,7 +1,7 @@
 import "server-only";
 import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
 import scriptFile from "../../../data/guest-script.json" with { type: "json" };
-import type { Club, Person, Row } from "../../domain/chat.ts";
+import type { Club, HiddenChannel, OpenChannel, Person, Row } from "../../domain/chat.ts";
 
 export type ScriptEvent =
   | { at: number; type: "presence"; userId: string; presence: string }
@@ -45,7 +45,9 @@ export function guestData(): GuestData {
     colorPair: club.colors.pair,
     role: "member",
     memberIds: club.members.filter(({ role }) => role !== "guest" && role !== "agent").map(({ userId }) => userId),
-    channels: club.channels.map((channel) => {
+    ownerId: club.ownerId,
+    adminIds: club.members.filter(({ role }) => role === "admin").map(({ userId }) => userId),
+    channels: club.channels.map((channel): OpenChannel | HiddenChannel => {
       if (!channel.memberIds.includes(guest.id)) return { id: channel.id, isPrivate: true };
       readable.add(channel.id);
       return {
@@ -53,6 +55,8 @@ export function guestData(): GuestData {
         isPrivate: channel.isPrivate,
         name: channel.name,
         topic: channel.topic,
+        isMain: channel === club.channels[0],
+        createdBy: null,
         memberIds: channel.memberIds.filter((id) => id !== guest.id && !agents.has(id)),
       };
     }),

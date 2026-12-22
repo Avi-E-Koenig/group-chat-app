@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
+import { markHidden } from "./channels.ts";
 import type { Tx } from "./client.ts";
 import { conversations, messages } from "./schema.ts";
 
@@ -70,7 +71,8 @@ async function written(tx: Tx, call: SQL): Promise<Written> {
     .from(sql`${call} as done`);
   if (!row) throw new NotAMember();
   const { channelId, ...stored } = row;
-  return { ...toRow(stored), channelId };
+  const [marked] = await markHidden(tx, channelId, [toRow(stored)]);
+  return { ...marked!, channelId };
 }
 
 /**
@@ -87,7 +89,7 @@ export async function readPage(tx: Tx, conversationId: string, after: number | n
     .where(and(eq(messages.conversationId, conversationId), gte(messages.seq, from)))
     .orderBy(asc(messages.seq))
     .limit(unread ? MAX_PAGE : PAGE_SIZE);
-  return { rows: rows.map(toRow), latestSeq, ...(unread && { unread }) };
+  return { rows: await markHidden(tx, conversationId, rows.map(toRow)), latestSeq, ...(unread && { unread }) };
 }
 
 /** The page of messages just before a seq, oldest first. With `from`, everything back to there, up to `MAX_PAGE`. */
@@ -104,7 +106,7 @@ export async function readOlder(
     .where(and(eq(messages.conversationId, conversationId), lt(messages.seq, before), gte(messages.seq, from ?? 1)))
     .orderBy(desc(messages.seq))
     .limit(from === null ? PAGE_SIZE : MAX_PAGE);
-  return { rows: rows.reverse().map(toRow) };
+  return { rows: await markHidden(tx, conversationId, rows.reverse().map(toRow)) };
 }
 
 /** Throws for a non-member, so an empty answer always means there is nothing there. */

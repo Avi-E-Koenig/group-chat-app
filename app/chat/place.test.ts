@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Club } from "@/lib/domain/chat";
 import { findPlace } from "./place";
 
-const channel = (id: string) => ({ id, isPrivate: false, name: id, topic: "", memberIds: [] });
+const channel = (id: string) => ({
+  id,
+  isPrivate: false,
+  name: id,
+  topic: "",
+  isMain: false,
+  createdBy: null,
+  memberIds: [],
+});
 const club = (id: string, channels: Club["channels"]): Club => ({
   id,
   name: id,
@@ -11,8 +19,10 @@ const club = (id: string, channels: Club["channels"]): Club => ({
   crest: "run",
   colorPair: "towpath",
   memberIds: [],
+  ownerId: null,
+  adminIds: [],
   channels,
-  unjoined: [{ id: `${id}-unjoined`, name: "unjoined", isPrivate: false }],
+  unjoined: [{ id: `${id}-unjoined`, name: "unjoined", topic: "", isPrivate: false, members: 1 }],
 });
 const clubs = [
   club("run", [channel("thursday"), channel("race")]),

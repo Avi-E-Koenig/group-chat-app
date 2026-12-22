@@ -1,8 +1,13 @@
-import { asc, ne, type SQL, sql } from "drizzle-orm";
+import { asc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { Home, Role } from "../domain/chat.ts";
 import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
 import type { Tx } from "./client.ts";
 import { clubMembers, clubs, conversationMembers, conversations, profiles } from "./schema.ts";
+
+const staff = (role: Role) => sql`
+  select ${clubMembers.profileId} from ${clubMembers}
+  where ${clubMembers.clubId} = ${clubs.id} and ${clubMembers.role} = ${role}
+  order by ${clubMembers.profileId}`;
 
 /** Every club the user is in, each with the channels they have joined and the public ones they haven't. */
 export async function readClubs(tx: Tx): Promise<Home> {
@@ -24,6 +29,8 @@ export async function readClubs(tx: Tx): Promise<Home> {
         where ${clubMembers.clubId} = ${clubs.id}
         order by ${clubMembers.joinedAt}, ${clubMembers.profileId}
       )`,
+      ownerId: sql<string | null>`(${staff("owner")})`,
+      adminIds: sql<string[]>`array(${staff("admin")})`,
     })
     .from(clubs)
     .orderBy(asc(clubs.createdAt), asc(clubs.id));
@@ -35,6 +42,8 @@ export async function readClubs(tx: Tx): Promise<Home> {
       kind: conversations.kind,
       name: sql<string>`${conversations.name}`,
       topic: conversations.topic,
+      isMain: conversations.isMain,
+      createdBy: conversations.createdBy,
       joined: sql<boolean>`access.in_conversation(${conversations.id})`,
       memberIds: sql<string[]>`array(
         select ${conversationMembers.profileId} from ${conversationMembers}
@@ -58,14 +67,24 @@ export async function readClubs(tx: Tx): Promise<Home> {
         ...club,
         channels: own
           .filter(({ joined }) => joined)
-          .map(({ id, kind, name, topic, memberIds }) => ({
+          .map(({ id, kind, name, topic, isMain, createdBy, memberIds }) => ({
             id,
+            isMain,
+            createdBy,
             isPrivate: kind === "private",
             name,
             topic: topic ?? "",
             memberIds,
           })),
-        unjoined: own.filter(({ joined }) => !joined).map(({ id, name }) => ({ id, name, isPrivate: false })),
+        unjoined: own
+          .filter(({ joined }) => !joined)
+          .map(({ id, name, topic, memberIds }) => ({
+            id,
+            name,
+            topic: topic ?? "",
+            isPrivate: false,
+            members: memberIds.length,
+          })),
       };
     }),
     people,
@@ -107,4 +126,10 @@ const run = async <T>(tx: Tx, query: SQL) => ((await tx.execute(query)) as { row
 async function allowed(tx: Tx, call: SQL): Promise<boolean> {
   const rows = await run<{ done: boolean }>(tx, sql`select ${call} as done`);
   return rows[0]!.done;
+}
+
+/** Everyone in a club the user is in, to tell them that it changed. */
+export async function readMemberIds(tx: Tx, clubId: string): Promise<string[]> {
+  const rows = await tx.select({ id: clubMembers.profileId }).from(clubMembers).where(eq(clubMembers.clubId, clubId));
+  return rows.map(({ id }) => id);
 }

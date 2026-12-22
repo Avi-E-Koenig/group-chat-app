@@ -10,6 +10,8 @@ import { ClubSwitcher, sumCounts } from "./club-switcher";
 import { Conversation } from "./conversation";
 import { CountBadge, countText } from "./count-badge";
 import { Crest } from "./crest";
+import { NewChannel } from "./new-channel";
+import { OtherChannels } from "./other-channels";
 import { findPlace, linkTo, NEW, type Place, type Start, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
@@ -36,13 +38,17 @@ export function ClubsView({ source, base, start, join, account }: Props) {
   const place = isStart ? null : findPlace(clubs, segments, start);
   const unread = useUnread(source);
   const frame = useRef<HTMLDivElement>(null);
-  /** The form that had the focus is gone once the club is there. */
-  const justStarted = useRef<string | null>(null);
+  /** Set when whatever had the focus is about to go, so that the club can take it. */
+  const focusNext = useRef<string | null>(null);
   useEffect(() => {
-    if (!place || place.club.id !== justStarted.current) return;
-    justStarted.current = null;
+    if (!place || place.club.id !== focusNext.current) return;
+    focusNext.current = null;
     frame.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
   }, [place]);
+  function openClub(clubId: string) {
+    focusNext.current = clubId;
+    window.history.pushState(null, "", `${base}/${clubId}`);
+  }
 
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col tablet:flex-row">
@@ -54,19 +60,11 @@ export function ClubsView({ source, base, start, join, account }: Props) {
         className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
       />
       {place ? (
-        <ClubView source={source} place={place} people={people} base={base} account={account} unread={unread} />
+        <ClubView {...{ source, place, people, base, account, unread }} onOpenClub={openClub} />
       ) : (
         <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
           {isStart ? (
-            <StartClub
-              clubs={source.clubs}
-              isFirst={clubs.length === 0}
-              onCreated={(clubId) => {
-                justStarted.current = clubId;
-                window.history.pushState(null, "", `${base}/${clubId}`);
-              }}
-              join={join}
-            />
+            <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
           ) : (
             <NothingHere base={base} />
           )}
@@ -93,11 +91,12 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
   people: Person[];
   unread: ReadonlyMap<string, Counts>;
+  onOpenClub: (clubId: string) => void;
 };
 
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
-function ClubView({ source, place, people, base, account, unread }: ClubViewProps) {
+function ClubView({ source, place, people, base, account, unread, onOpenClub }: ClubViewProps) {
   const { club, channel, isListOnPhone } = place;
   // Someone who left this club is a former member here, even if they are in another one of the viewer's clubs.
   const byId = useMemo(() => {
@@ -105,6 +104,7 @@ function ClubView({ source, place, people, base, account, unread }: ClubViewProp
     return new Map(people.filter(({ id }) => here.has(id)).map((person) => [person.id, person]));
   }, [people, club, source]);
   const clubHref = `${base}/${club.id}`;
+  const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
   return (
     <main className="flex min-h-0 flex-1">
@@ -131,27 +131,24 @@ function ClubView({ source, place, people, base, account, unread }: ClubViewProp
           </div>
           <ClubActions key={club.id} club={club} clubs={source.clubs} />
           <div>
-            <h2 className="px-2.5 pb-2 font-display text-display-2xs uppercase">Channels</h2>
+            <div className="flex items-center justify-between pb-2 pl-2.5">
+              <h2 className="font-display text-display-2xs uppercase">Channels</h2>
+              <NewChannel key={club.id} clubId={club.id} clubs={source.clubs} onCreated={openChannel} />
+            </div>
             <ul className="flex flex-col gap-1 tablet:gap-0.5">
-              {club.channels.map((item) => (
+              {club.channels.filter(isOpen).map((item) => (
                 <li key={item.id}>
-                  {isOpen(item) ? (
-                    <ChannelLink
-                      channel={item}
-                      href={`${clubHref}/${item.id}`}
-                      current={item.id === channel?.id}
-                      unread={unread.get(item.id)}
-                    />
-                  ) : (
-                    <span className="flex min-h-8 items-center gap-2 px-2.5 text-sm">
-                      <Lock aria-hidden size={16} strokeWidth={1.75} />
-                      private channel
-                    </span>
-                  )}
+                  <ChannelLink
+                    channel={item}
+                    href={`${clubHref}/${item.id}`}
+                    current={item.id === channel?.id}
+                    unread={unread.get(item.id)}
+                  />
                 </li>
               ))}
             </ul>
           </div>
+          <OtherChannels key={`${club.id}-others`} source={source} channels={club.unjoined} onJoined={openChannel} />
           {account && <div className="mt-auto">{account}</div>}
         </nav>
       </div>
@@ -168,6 +165,7 @@ function ClubView({ source, place, people, base, account, unread }: ClubViewProp
             people={byId}
             unreadElsewhere={sumCounts(club, unread, channel.id)}
             onBack={() => window.history.pushState(null, "", clubHref)}
+            onGone={() => onOpenClub(club.id)}
           />
         ) : (
           <p className="p-8 text-base text-ink-2">You’re not in any of this club’s channels yet.</p>

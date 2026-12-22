@@ -1,4 +1,4 @@
-import { type Home, NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
+import { type Home, isOpen, NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
 import {
   type ChannelEvent,
   type ChannelState,
@@ -72,6 +72,7 @@ export type ViewMessage = {
   edited: boolean;
   /** Only the place it had is left, without its text. */
   deleted: boolean;
+  hiddenChannels?: string[];
 };
 
 export type ChannelView = {
@@ -120,10 +121,25 @@ const TYPING_SECONDS = 4;
 const TYPING_EVERY_MS = 2000;
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
+const openIds = ({ clubs }: Home) =>
+  new Set(clubs.flatMap(({ channels }) => channels.filter(isOpen).map(({ id }) => id)));
+
 /** `home` is what the page was opened with. */
 export function createChatSource(backend: Backend, home: Home): ChatSource {
   const channels = new Map<string, ReturnType<typeof openChannelView>>();
-  const clubs = createClubs(backend.viewerId, backend.clubs, home, () => unread.look());
+  const clubs = createClubs(backend.viewerId, backend.clubs, home, (before) => {
+    const [had, has] = [openIds(before), openIds(clubs.store.getHome())];
+    if (had.size === has.size && [...had].every((id) => has.has(id))) return;
+    unread.look();
+    for (const [id, channel] of channels) {
+      if (has.has(id)) channel.lookAgain();
+      else if (had.has(id)) {
+        // They left, were taken out, or it's gone. Nothing of it stays in memory, not even what they were sending.
+        channel.lose();
+        channels.delete(id);
+      }
+    }
+  });
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
@@ -196,6 +212,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
           state: "sent",
           edited: row.edited,
           deleted: row.deleted,
+          hiddenChannels: row.hiddenChannels,
         })),
         ...pending,
       ],
@@ -389,8 +406,9 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
       // After closing, the next visit loads it with everything else, once access is confirmed.
       if (sentDuring !== visit) return changed();
       apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
-    } catch {
+    } catch (error) {
       update("failed");
+      if (error instanceof NoAccess && sentDuring === visit) lookAfterRefusal();
     }
   }
 
@@ -403,9 +421,15 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
       if (asked === visit && !noAccess)
         apply({ type: "refreshed", rows: [{ ...changedRow, clientMsgId: key }], ends: false });
       return true;
-    } catch {
+    } catch (error) {
+      if (error instanceof NoAccess && asked === visit) lookAfterRefusal();
       return false;
     }
+  }
+
+  /** Perhaps they are no longer in here and the notice got lost. The ordinary fetch decides. */
+  function lookAfterRefusal() {
+    if (disconnect && !noAccess) hear({ type: "resync" });
   }
 
   const opened: OpenedChannel = {
@@ -499,6 +523,13 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads, meet
 
   return {
     opened,
+    /** For good: whatever is still on its way is ignored, and coming back starts with a new view. */
+    lose() {
+      visit++;
+      loseAccess();
+    },
+    /** A mention may be of a channel that they can see now, or can't any more. */
+    lookAgain: () => disconnect && hear({ type: "resync" }),
     /** They read up to here on another device. */
     readElsewhere(seq: number) {
       if (readSeq === null || seq <= readSeq) return;

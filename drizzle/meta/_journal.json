@@ -64,6 +64,13 @@
       "when": 1797966846507,
       "tag": "0008_clubs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797967624924,
+      "tag": "0009_channels",
+      "breakpoints": true
     }
   ]
 }

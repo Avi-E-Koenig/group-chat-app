@@ -44,6 +44,11 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       create: (details) => write("POST", "/api/clubs", details),
       edit: (clubId, details) => write("PATCH", `/api/clubs/${encodeURIComponent(clubId)}`, details),
       resetInvite: (clubId) => write("POST", `/api/clubs/${encodeURIComponent(clubId)}/invite`),
+      createChannel: (clubId, details) => write("POST", `/api/clubs/${encodeURIComponent(clubId)}/channels`, details),
+      editChannel: (channelId, details) => write("PATCH", pathOf(channelId), details),
+      deleteChannel: (channelId) => write("DELETE", pathOf(channelId)),
+      addToChannel: (channelId, personId) => write("POST", `${pathOf(channelId)}/members`, { personId }),
+      removeFromChannel: (channelId, personId) => write("DELETE", `${pathOf(channelId)}/members`, { personId }),
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>

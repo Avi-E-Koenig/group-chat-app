@@ -36,7 +36,7 @@ export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) 
     );
     for (const message of view.messages.slice(from)) {
       if (message.deleted) continue;
-      const text = bodyText(parseBody(message.body, people, channels));
+      const text = bodyText(parseBody(message.body, people, channels, message.hiddenChannels));
       if (message.state === "failed" && seen.get(message.key) !== "failed") waiting.current.push(`Not sent: ${text}`);
       if (seen.has(message.key) || message.authorId === viewerId) continue;
       waiting.current.push(`${people.get(message.authorId)?.name ?? "Former member"}: ${text}`);

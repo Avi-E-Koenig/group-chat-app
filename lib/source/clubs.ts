@@ -1,12 +1,19 @@
 import type { Home, Row } from "../domain/chat.ts";
-import type { ClubDetails, Entry } from "../domain/club.ts";
+import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
 
 export type ClubsBackend = {
   fetchHome: () => Promise<Home>;
   create: (details: ClubDetails) => Promise<Entry>;
-  /** Both throw when they may not. */
+  /** From here on, everything throws when they may not. */
   edit: (clubId: string, details: ClubDetails) => Promise<unknown>;
   resetInvite: (clubId: string) => Promise<unknown>;
+  createChannel: (clubId: string, details: ChannelDetails & { isPrivate: boolean }) => Promise<ChannelEntry>;
+  editChannel: (channelId: string, details: ChannelDetails) => Promise<ChannelEntry>;
+  deleteChannel: (channelId: string) => Promise<ChannelEntry>;
+  /** Themselves into a public channel, or someone from the club into one they are in. */
+  addToChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
+  /** Themselves to leave, or someone they may take out. */
+  removeFromChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
 };
 
 export type ClubsStore = {
@@ -17,12 +24,17 @@ export type ClubsStore = {
   create: (details: ClubDetails) => Promise<Entry | null>;
   edit: (clubId: string, details: ClubDetails) => Promise<boolean>;
   resetInvite: (clubId: string) => Promise<boolean>;
+  createChannel: (...args: Parameters<ClubsBackend["createChannel"]>) => Promise<ChannelEntry | null>;
+  editChannel: (...args: Parameters<ClubsBackend["editChannel"]>) => Promise<ChannelEntry | null>;
+  deleteChannel: (...args: Parameters<ClubsBackend["deleteChannel"]>) => Promise<ChannelEntry | null>;
+  addToChannel: (...args: Parameters<ClubsBackend["addToChannel"]>) => Promise<ChannelEntry | null>;
+  removeFromChannel: (...args: Parameters<ClubsBackend["removeFromChannel"]>) => Promise<ChannelEntry | null>;
 };
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
-/** `onChange` runs after the clubs, channels or people in them have changed. */
-export function createClubs(viewerId: string, backend: ClubsBackend, home: Home, onChange: () => void) {
+/** `onChange` runs after the clubs, channels or people in them have changed, with how they were before. */
+export function createClubs(viewerId: string, backend: ClubsBackend, home: Home, onChange: (before: Home) => void) {
   const listeners = new Set<() => void>();
   /** The newest message, by channel and author, that made us look for someone who isn't in the club. */
   const looked = new Map<string, number>();
@@ -37,9 +49,10 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
       const latest = await backend.fetchHome();
       failures = 0;
       if (JSON.stringify(latest) === JSON.stringify(home)) return true;
+      const before = home;
       home = latest;
       for (const listener of listeners) listener();
-      onChange();
+      onChange(before);
       return true;
     } catch {
       retryTimer = setTimeout(refresh, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
@@ -74,6 +87,11 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     create: (details) => change<Entry | null>(() => backend.create(details), null),
     edit: (clubId, details) => change(() => backend.edit(clubId, details).then(() => true), false),
     resetInvite: (clubId) => change(() => backend.resetInvite(clubId).then(() => true), false),
+    createChannel: (...args) => change<ChannelEntry | null>(() => backend.createChannel(...args), null),
+    editChannel: (...args) => change<ChannelEntry | null>(() => backend.editChannel(...args), null),
+    deleteChannel: (...args) => change<ChannelEntry | null>(() => backend.deleteChannel(...args), null),
+    addToChannel: (...args) => change<ChannelEntry | null>(() => backend.addToChannel(...args), null),
+    removeFromChannel: (...args) => change<ChannelEntry | null>(() => backend.removeFromChannel(...args), null),
   };
 
   return {

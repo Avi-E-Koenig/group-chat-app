@@ -22,9 +22,27 @@ const data = (script: GuestData["script"] = []): GuestData => ({
   viewerId: "guest",
   startClubId: "run",
   startChannelId: "open",
-  people: [],
+  people: ["ann", "ben", "guest"].map((id) => ({ id, name: id, avatarSeed: id })),
   online: ["ann"],
-  clubs: [],
+  clubs: [
+    {
+      ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "towpath", role: "member" },
+      ...{ memberIds: ["ann", "ben"], ownerId: "ann", adminIds: [], unjoined: [] },
+      channels: [
+        {
+          ...{ id: "open", name: "open", topic: "", isPrivate: false, isMain: true },
+          createdBy: null,
+          memberIds: ["ann"],
+        },
+        {
+          ...{ id: "other", name: "other", topic: "", isPrivate: false, isMain: false },
+          createdBy: null,
+          memberIds: [],
+        },
+        { id: "hidden", isPrivate: true },
+      ],
+    },
+  ],
   messages: {
     open: [
       { id: "1", seq: 1, authorId: "ann", body: "one", createdAt: "2026-11-05T18:00:00Z", ...fresh },

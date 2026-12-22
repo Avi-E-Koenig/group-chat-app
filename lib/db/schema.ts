@@ -107,6 +107,12 @@ export const conversations = pgTable(
     uniqueIndex("one_main_channel_per_club")
       .on(table.clubId)
       .where(sql`${table.isMain}`),
+    // Only among public channels. A clash with a private one can't be reported, because that would reveal it.
+    uniqueIndex("one_public_channel_per_name")
+      .on(table.clubId, sql`lower(${table.name})`)
+      .where(sql`${table.kind} = 'public'`),
+    check("channel_name_length", sql`${table.name} is null or length(${table.name}) between 1 and 40`),
+    check("topic_length", sql`length(${table.topic}) <= 200`),
     check("main_channel_is_public", sql`not ${table.isMain} or ${table.kind} = 'public'`),
     check("dms_have_no_name", sql`(${table.kind} = 'dm') = (${table.name} is null)`),
   ],

@@ -8,7 +8,7 @@ import {
   type Unread,
 } from "../../domain/chat.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
-import { MAX_CLUBS } from "../../domain/club.ts";
+import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
 
@@ -25,7 +25,6 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
   // Newest first, so someone who just arrived is seen.
   let online = [data.viewerId, ...data.online.filter((id) => id !== data.viewerId)];
   let started = false;
-  let clubs = data.clubs;
   const read = new Map(Object.entries(data.read));
   const watchers = new Set<(event: WatchEvent) => void>();
 
@@ -33,14 +32,22 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
     for (const [listen, openId] of connections) if (!channelId || channelId === openId) listen(event);
   }
 
+  const guestClubs = createGuestClubs(data, {
+    onNew: (channelId) => messages.set(channelId, []),
+    onGone: (channelId) => messages.delete(channelId),
+    onJoin: (channelId) => read.set(channelId, messages.get(channelId)?.length ?? 0),
+  });
+
   function rowsOf(channelId: string): Row[] {
-    const rows = messages.get(channelId);
+    const rows = guestClubs.isIn(channelId) ? messages.get(channelId) : undefined;
     if (!rows) throw new NoAccess();
     return rows;
   }
 
   function store(channelId: string, message: Pick<Row, "id" | "authorId" | "body" | "clientMsgId">): Row {
-    const rows = rowsOf(channelId);
+    // Not `rowsOf`: people go on talking in a public channel the guest has left.
+    const rows = messages.get(channelId);
+    if (!rows) throw new NoAccess();
     const row = {
       ...message,
       seq: rows.length + 1,
@@ -87,6 +94,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
         return tell({ type: "typing", userId: event.userId, seconds: event.seconds }, event.channelId);
       case "message": {
         const { channelId, ...message } = event.message;
+        if (!messages.has(channelId)) return;
         return tell({ type: "hint", seq: store(channelId, message).seq }, channelId);
       }
     }
@@ -95,33 +103,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
   return {
     viewerId: data.viewerId,
 
-    clubs: {
-      fetchHome: async () => ({ clubs, people: data.people }),
-      async create(details) {
-        if (clubs.length >= MAX_CLUBS) return { refusal: "too-many-clubs" };
-        const [clubId, channelId] = [crypto.randomUUID(), crypto.randomUUID()];
-        const memberIds = [data.viewerId];
-        messages.set(channelId, []);
-        clubs = [
-          ...clubs,
-          {
-            id: clubId,
-            ...details,
-            role: "owner",
-            memberIds,
-            channels: [{ id: channelId, isPrivate: false, name: "general", topic: "", memberIds }],
-            unjoined: [],
-          },
-        ];
-        return { clubId };
-      },
-      async edit(clubId, details) {
-        if (clubs.find(({ id }) => id === clubId)?.role !== "owner") throw new NoAccess();
-        clubs = clubs.map((club) => (club.id === clubId ? { ...club, ...details } : club));
-      },
-      /** Nobody else can come into a guest's own copy. */
-      resetInvite: () => Promise.reject(new NoAccess()),
-    },
+    clubs: guestClubs,
 
     async fetchMessages(channelId, after) {
       const rows = rowsOf(channelId);
@@ -136,7 +118,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
       return { rows: rowsOf(channelId).slice(Math.max(0, start), end) };
     },
 
-    fetchUnread: async () => [...messages.keys()].map(unreadIn),
+    fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),
 
     async markRead(channelId, seq) {
       const { readSeq, latestSeq } = unreadIn(channelId);

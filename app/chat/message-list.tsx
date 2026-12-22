@@ -291,7 +291,7 @@ export function MessageList({
                       <p
                         className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
                       >
-                        <Body parts={parseBody(message.body, people, channels)} />
+                        <Body parts={parseBody(message.body, people, channels, message.hiddenChannels)} />
                         {message.edited && <span className="text-xs text-ink-2"> (edited)</span>}
                         {message.state === "sending" && <span className="text-xs"> Sending…</span>}
                       </p>
