@@ -118,8 +118,8 @@ sequenceDiagram
 
 - Writes go through server actions running in `withUser`. The user's identity comes from the Better Auth session, never from the client.
 - **No duplicate sends:**
-  1. The send takes the channel lock first.
-  2. It checks unique `(sender_id, client_msg_id)`.
+  1. The send, one database function, takes the channel lock first.
+  2. It checks unique `(channel, sender, client_msg_id)`.
   3. Only then does it allocate the seq.
 
   Concurrent retries are serialized, and a retry returns the original row, so seq stays gapless.
@@ -327,7 +327,7 @@ flowchart TD
 Vitest for unit, contract and database tests; Playwright for end-to-end.
 
 - **Unit/property tests:** the reducer must settle on server order under shuffled, duplicated and dropped hints, including a dropped last hint (converging on the next focus or reconnect).
-- **DB tests** run as the `app` role against a Neon branch:
+- **DB tests** run as the `app` role against a throwaway Postgres 18, with `pnpm db:check` for what only Neon's pooler can show:
   - reads and writes (`WITH CHECK`) on every table, and membership policies that reference each other;
   - "no user set → zero rows";
   - DMs, private channels, unauthorized joins, concurrent duplicate sends, membership removal;
@@ -351,7 +351,7 @@ flowchart LR
 
   pr(["Pull request"]):::client --> classify["changes classifier<br>10 s"]:::server
   classify -- "any code" --> static["static: lint, types, unit<br>60 to 90 s"]:::server
-  classify -- "db, auth, contracts" --> db["db: migrations, RLS<br>Neon branch from seed, 2 to 3 min"]:::server
+  classify -- "db, auth, contracts" --> db["db: migrations, RLS<br>throwaway Postgres 18, 1 min"]:::server
   classify -- "app code" --> e2e["Chromium critical flows<br>3 to 5 min"]:::server
   static --> gate{{"required: all-checks<br>fails on any unexpected skip"}}:::danger
   db --> gate
@@ -364,7 +364,7 @@ flowchart LR
 
 - **The classifier routes each PR to path-filtered parallel jobs:**
   - static (lint, types, unit): 60–90 s, on any code change (a docs-only PR runs only the aggregate check);
-  - db (migrations, RLS policy tests): 2–3 min, only on db, auth or contract changes. It runs on a Neon branch created from the **seed branch** (synthetic data, never production) and deleted after;
+  - db (migrations, RLS policy tests): 2–3 min, only on db, auth or contract changes. It runs on a throwaway Postgres 18 container, so it needs no secret;
   - Chromium critical flows: 3–5 min, with realtime kept on.
 - **One required aggregate check** (an `always()` job). It fails on any unexpected skip, failure or cancel, so path filters can't skip required checks. The CI check against the session-form `set_config` lives in the static job.
 - A docs-only PR takes under 30 s. All three engines and the full e2e suite run nightly or on demand, not on every PR.
@@ -376,7 +376,6 @@ flowchart LR
 - **Preview deployments** also get a Neon branch created from the seed branch, never from production. Copy-on-write would hand them production's private rows and photos.
 - **Secrets:** each environment has its own Neon storage credential and Ably key, and Vercel's Neon integration doesn't sync the storage variables. Both are set by hand per environment.
 - **Schema changes are expand/contract:** expand before the code that depends on it, contract in a later release. Stale commits are blocked from deploying.
-- **Measure before sharding e2e:** creating a Neon branch per job adds a few seconds; one branch per run is the default.
 
 ## Delivery: FM's seven stages, each done on the live URL
 

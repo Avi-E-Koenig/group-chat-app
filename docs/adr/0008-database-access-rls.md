@@ -27,6 +27,12 @@ The spec requires that private content reach only a channel's members, and that 
 
 The spike's negative control: one session-level setting, mixed into ordinary traffic, leaked another user's rows into 192 of 200 unscoped queries, and into 11 of 100 queries on a _different_ driver. When one slip exposes everyone, a convention isn't enough; hence the helper and the CI check.
 
+## Amended while building (2026-12-22)
+
+- **Policy tests run on a throwaway Postgres 18**, locally and in CI, not on a Neon branch. Same major version, no secret, and a run takes about a second. What only Neon can show, isolation through its real pooler and driver, is checked with `pnpm db:check`. Claude changed this because auto mode blocked creating a Neon API key; Avi can reverse it.
+- **Messages are written only by the database function `access.send_message`.** The app has no right to insert a message or move a counter, so it can't forge an author, a time or a seq.
+- **Limit:** this guards against a forgotten filter, not SQL injection, which could set another user. Values only ever reach a query as parameters.
+
 ## Consequences
 
 - The spike proved the mechanism, not our policies. It tested reads on one table, with membership rows left unrestricted. Stage 1's integration tests, run as `app` against a Neon branch, must cover:
