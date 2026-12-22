@@ -3,11 +3,19 @@ import { spawn } from "node:child_process";
 import { createAuth } from "../../lib/auth/create.ts";
 import { seedDemo } from "../../lib/db/demo.ts";
 import { createTestDb } from "../../lib/db/testing.ts";
+import { testUser } from "../../lib/realtime/testing.ts";
 
 const port = process.argv[2] ?? "3210";
 const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
+// Numbered accounts, the same in every run.
+await owner.query(`
+  CREATE SEQUENCE auth.test_user;
+  GRANT USAGE ON SEQUENCE auth.test_user TO usuals_auth;
+  CREATE FUNCTION auth.number_user() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN NEW.id := '${testUser("")}' || nextval('auth.test_user'); RETURN NEW; END $$;
+  CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user()`);
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
 // A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.
 await owner.query(`
