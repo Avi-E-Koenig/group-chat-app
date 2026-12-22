@@ -170,7 +170,6 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   }
 
   function buildView(): ChannelView {
-    const stored = new Set(state.messages.map(mine));
     return {
       status: noAccess ? "no-access" : state.cursor === null ? "loading" : "ready",
       messages: [
@@ -183,8 +182,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
           edited: row.edited,
           deleted: row.deleted,
         })),
-        // The hint can bring your message back before the send itself has answered.
-        ...pending.filter(({ key }) => !stored.has(key)),
+        ...pending,
       ],
       older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
       unread: readSeq === null ? 0 : newAfter(readSeq).length,
@@ -202,6 +200,9 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
 
   function apply(event: ChannelEvent<Row>) {
     state = reduceChannel(state, event);
+    // The hint can bring your message back before the send has answered, or without it ever answering.
+    const stored = new Set(state.messages.map(mine));
+    pending = pending.filter(({ key }) => !stored.has(key));
     lookAgain();
     changed();
   }

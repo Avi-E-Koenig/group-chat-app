@@ -26,7 +26,7 @@ type Props = {
   onSend: (body: string) => void;
   onTyped?: () => void;
   /** Turns it into the form that changes a sent message. `onSave` says whether it worked. */
-  editing?: { body: string; onSave: (body: string) => Promise<boolean>; onCancel: () => void };
+  editing?: { body: string; onSave: (body: string) => Promise<boolean>; onClose: () => void };
 };
 
 export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
@@ -63,10 +63,14 @@ export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
     field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
   }, [isEditing]);
 
-  async function save({ body: before, onSave, onCancel }: NonNullable<Props["editing"]>) {
-    if (body === before) return onCancel();
+  async function save({ body: before, onSave, onClose }: NonNullable<Props["editing"]>) {
+    if (body === before) return onClose();
     setSaving("saving");
-    if (!(await onSave(body))) setSaving("failed");
+    const saved = await onSave(body);
+    // They may have gone on to another message meanwhile.
+    if (!field.current) return;
+    if (saved) onClose();
+    else setSaving("failed");
   }
 
   function send() {
@@ -111,7 +115,7 @@ export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
     }
     if (event.key === "Escape" && editing) {
       event.preventDefault();
-      editing.onCancel();
+      editing.onClose();
       return;
     }
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -207,7 +211,7 @@ export function Composer({ to, suggestFrom, onSend, onTyped, editing }: Props) {
           <button type="submit" aria-disabled={saving === "saving"} className={LINK_BUTTON}>
             {saving === "saving" ? "Saving…" : "Save"}
           </button>
-          <button type="button" onClick={editing.onCancel} className={LINK_BUTTON}>
+          <button type="button" onClick={editing.onClose} className={LINK_BUTTON}>
             Cancel
           </button>
           {saving === "failed" && (

@@ -288,3 +288,21 @@ it("reads a message again when someone changed it, and everything loaded after a
     { body: "message 3" },
   ]);
 });
+
+it("forgets a send without an answer once the message turns up", async () => {
+  const { backend, channel, stop, hear } = open({ send: () => Promise.reject(new Error("no answer")) });
+  await flush();
+  channel.send("sent after all");
+  await flush();
+  const { key } = channel.getView().messages.at(-1)!;
+  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(2, { authorId: "ann", clientMsgId: key })], latestSeq: 2 });
+  hear({ type: "hint", seq: 2 });
+  await flush();
+  expect(channel.getView().messages).toMatchObject([{ body: "message 1" }, { key, state: "sent" }]);
+  // Closing the channel lets go of what was loaded. The failed copy must not come back in its place.
+  stop();
+  backend.fetchMessages.mockResolvedValueOnce({ rows: [row(1)], latestSeq: 1 });
+  channel.subscribe(() => {});
+  await flush();
+  expect(channel.getView().messages.map(({ body }) => body)).toEqual(["message 1"]);
+});

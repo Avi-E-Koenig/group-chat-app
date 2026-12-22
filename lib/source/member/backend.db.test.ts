@@ -25,8 +25,17 @@ beforeAll(async () => {
   db = await createTestDb();
 });
 afterAll(() => db.drop());
+/** The previous test may still be saving a read position, and Postgres then stops one of the two. */
+async function truncate() {
+  const query = () => db.owner.query("TRUNCATE profiles, clubs, realtime_jobs CASCADE");
+  await query().catch((error: { code?: string }) => {
+    if (error.code !== "40P01") throw error;
+    return query();
+  });
+}
+
 beforeEach(async () => {
-  await db.owner.query("TRUNCATE profiles, clubs, realtime_jobs CASCADE");
+  await truncate();
   await seedTestClubs(db.owner);
 });
 

@@ -243,6 +243,18 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
   expect((await read(1)).status()).toBe(204);
   expect((await read("1")).status()).toBe(400);
   expect((await read(1, "someone-else")).status()).toBe(401);
+  // Writing, to a channel or a message he can't see, and in someone else's name.
+  const mine = await avery.getByRole("article").last().getAttribute("data-message");
+  const write = async (method: string, path: string, data: object, viewer = danId) =>
+    (await dan.fetch(path, { method, headers: { "x-viewer": viewer }, data })).status();
+  const text = { clientMsgId: crypto.randomUUID(), body: "let me in" };
+  expect(await write("POST", messages, text)).toBe(404);
+  expect(await write("POST", messages, { body: "no id" })).toBe(400);
+  for (const target of [mine, crypto.randomUUID()]) {
+    expect(await write("PATCH", `/api/messages/${target}`, { body: "changed" })).toBe(404);
+    expect(await write("DELETE", `/api/messages/${target}`, {})).toBe(404);
+    expect(await write("DELETE", `/api/messages/${target}`, {}, "someone-else")).toBe(401);
+  }
   const token = await (await ask(dan, "/api/ably/token", danId)).json();
   expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
   // A page opened by someone else, whose browser Dan has since signed in with.

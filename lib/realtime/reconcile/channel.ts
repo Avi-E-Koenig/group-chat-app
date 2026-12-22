@@ -99,7 +99,11 @@ export function reduceChannel<Row extends Sequenced>(
       return { ...state, stale: true, outdated: "all" };
 
     case "changed":
-      return state.outdated === "all" ? state : { ...state, outdated: [...state.outdated, event.seq] };
+      // It may also be the first we hear of the message at all.
+      return {
+        ...hear(state, event.seq),
+        outdated: state.outdated === "all" ? "all" : [...state.outdated, event.seq],
+      };
 
     case "refreshing": {
       const refreshing = nextRefresh(state, false);
@@ -173,8 +177,10 @@ function merge<Row extends Sequenced>(current: readonly Row[], incoming: readonl
   if (incoming.length === 0) return current;
   const byId = new Map(current.map((row) => [row.id, row]));
   for (const row of incoming) {
-    // Answers can overtake each other. The copy with more changes in it is the newer one.
-    if ((byId.get(row.id)?.rev ?? -1) <= row.rev) byId.set(row.id, row);
+    const held = byId.get(row.id);
+    // Answers can overtake each other. The copy with more changes in it is the newer one. Written so that a row
+    // without `rev`, from a server that was rolled back, still counts.
+    if (!held || !(held.rev > row.rev)) byId.set(row.id, row);
   }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }

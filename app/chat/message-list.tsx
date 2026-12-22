@@ -281,12 +281,8 @@ export function MessageList({
                         onSend={() => {}}
                         editing={{
                           body: message.body,
-                          onCancel: () => finish(message.key),
-                          async onSave(body) {
-                            const saved = await onEdit(message.key, body);
-                            if (saved) finish(message.key);
-                            return saved;
-                          },
+                          onSave: (body) => onEdit(message.key, body),
+                          onClose: () => finish(message.key),
                         }}
                       />
                     ) : message.deleted ? (

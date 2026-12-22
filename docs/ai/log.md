@@ -97,3 +97,7 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **GPT** reviewed unread counts ([review](reviews/2026-12-22-unread-gpt.md)): an old answer could bring a count back, and a failed read was not retried. Both fixed. The first fix could loop forever, which the tests caught.
 - **Claude** built mentions (#34). The database reads them from the text while it stores the message, so the app can't notify anyone by itself. A mention's badge is filled and says "@", and the ordinary count became an outline, to keep the two apart without relying on color.
 - **GPT** found the notification access sound ([review](reviews/2026-12-22-mentions-gpt.md)), and one way a count could return after losing access. Fixed.
+- **Claude** built editing and deleting (#35). Every message counts its changes, so an older copy that arrives late never replaces a newer one.
+- **Claude** found that the random tests behind "no lost or doubled messages" were much weaker than reported since stage 1: about five steps long on average, because fast-check keeps lists short by default. At up to 80 steps, 10,000 times, they found no bug in the app, and they do catch bugs put back on purpose.
+- **Claude** moved sending, editing and deleting from server actions to ordinary requests with a time limit, which differs from the plan. On a dead connection, one stuck send would have held up all the others.
+- **GPT** reviewed it ([review](reviews/2026-12-22-edit-delete-gpt.md)). Five findings fixed, four left as they are with reasons.

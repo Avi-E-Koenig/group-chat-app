@@ -20,8 +20,14 @@ export function DeleteDialog({ onDelete, onClose }: Props) {
     return () => element.close();
   }, []);
 
-  /** Closed first: until then nothing outside it can take the focus. */
   function leave() {
+    // Too late to keep it.
+    if (state === "deleting") return;
+    close();
+  }
+
+  /** The dialog first: until then nothing outside it can take the focus. */
+  function close() {
     dialog.current?.close();
     onClose();
   }
@@ -29,7 +35,7 @@ export function DeleteDialog({ onDelete, onClose }: Props) {
   async function confirm() {
     if (state === "deleting") return;
     setState("deleting");
-    if (await onDelete()) leave();
+    if (await onDelete()) close();
     else setState("failed");
   }
 
@@ -56,7 +62,12 @@ export function DeleteDialog({ onDelete, onClose }: Props) {
         </p>
       )}
       <div className="flex justify-end gap-2 pt-5">
-        <button type="button" onClick={leave} className={`${BUTTON} border-rule-control`}>
+        <button
+          type="button"
+          aria-disabled={state === "deleting"}
+          onClick={leave}
+          className={`${BUTTON} border-rule-control`}
+        >
           Keep it
         </button>
         <button

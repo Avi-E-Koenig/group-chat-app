@@ -20,8 +20,8 @@ class World {
   wire: number[] = [];
   /** The same for edits and deletions. */
   changes: number[] = [];
-  /** Changed since the client last heard about them. */
-  unheard = new Set<number>();
+  /** The latest news of each message, if the client has heard nothing since. */
+  unheard = new Map<number, "hinted" | "changed">();
   /** Own messages committed but not confirmed to the client yet, as they were then. */
   unconfirmed: Sequenced[] = [];
   state: ChannelState<Sequenced> = openChannel();
@@ -63,6 +63,7 @@ class World {
     const seq = this.log.length + 1;
     this.log.push({ id: `m_${seq}`, seq, rev: 0 });
     this.wire.push(seq);
+    this.unheard.set(seq, "hinted");
     return this.log.at(-1)!;
   }
 
@@ -72,7 +73,7 @@ class World {
     if (!row) return;
     this.log[row.seq - 1] = { ...row, rev: row.rev + 1 };
     this.changes.push(row.seq);
-    this.unheard.add(row.seq);
+    this.unheard.set(row.seq, "changed");
   }
 
   /** Delivers, repeats or loses one waiting hint, in any order. */
@@ -83,7 +84,7 @@ class World {
     if (seq === undefined) return;
     if (fate !== "repeat") wire.splice(index, 1);
     if (fate === "drop") return;
-    if (type === "changed") this.unheard.delete(seq);
+    if (type === "changed" || this.unheard.get(seq) === "hinted") this.unheard.delete(seq);
     this.apply({ type, seq });
   }
 
@@ -242,8 +243,9 @@ describe("channel reconcile, whatever the network does", () => {
     await fc.assert(
       fc.property(steps, (list) => {
         const world = play(list);
-        if (world.log.length > 0) world.apply({ type: "hinted", seq: world.log.length });
-        for (const seq of world.unheard) world.apply({ type: "changed", seq });
+        for (const [seq, type] of world.unheard) {
+          if (type === "changed" || seq === world.log.length) world.apply({ type, seq });
+        }
         world.settle();
         world.expectInStep();
       }),

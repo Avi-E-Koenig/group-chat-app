@@ -17,6 +17,16 @@ describe("channel reconcile", () => {
     expect(nextFetch(run(...loaded))).toBeNull();
   });
 
+  it("finds a message whose first news is an edit", () => {
+    const state = run(requested, received(0), { type: "changed", seq: 1 });
+    expect(nextFetch(state)).toEqual({ after: 0 });
+  });
+
+  it("accepts rows from a server that doesn't count changes", () => {
+    const old = { id: "m_1", seq: 1 } as Sequenced;
+    expect(seqs(run(requested, { type: "received", rows: [old], latestSeq: 1 }))).toEqual([1]);
+  });
+
   it("rests on an empty channel, and picks up its first message", () => {
     const empty = [requested, received(0)];
     expect(nextFetch(run(...empty))).toBeNull();
