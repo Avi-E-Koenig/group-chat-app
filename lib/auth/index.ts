@@ -4,24 +4,15 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { connect } from "../db/client.ts";
 import { type Auth, createAuth } from "./create.ts";
+import { readAuthSettings } from "./settings.ts";
 
 let auth: Auth | undefined;
 
 /** Built on first use, so `next build` needs no secrets. */
 export function getAuth(): Auth {
   if (!auth) {
-    const { AUTH_DATABASE_URL, BETTER_AUTH_SECRET, VERCEL_URL, VERCEL_BRANCH_URL } = process.env;
-    // Previews have no fixed address, so they use the ones Vercel gives the deployment and its branch.
-    const baseURL = process.env.BETTER_AUTH_URL ?? (VERCEL_URL && `https://${VERCEL_URL}`);
-    if (!AUTH_DATABASE_URL || !BETTER_AUTH_SECRET || !baseURL) {
-      throw new Error("Set AUTH_DATABASE_URL, BETTER_AUTH_SECRET and BETTER_AUTH_URL");
-    }
-    auth = createAuth(connect(AUTH_DATABASE_URL).db, {
-      baseURL,
-      trustedOrigins: VERCEL_BRANCH_URL ? [`https://${VERCEL_BRANCH_URL}`] : [],
-      secret: BETTER_AUTH_SECRET,
-      signUpOpen: process.env.SIGN_UP_OPEN === "true",
-    });
+    const { databaseUrl, ...settings } = readAuthSettings(process.env);
+    auth = createAuth(connect(databaseUrl).db, settings);
   }
   return auth;
 }

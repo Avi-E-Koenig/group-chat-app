@@ -37,6 +37,7 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     BETTER_AUTH_SECRET: secret,
     BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
     SIGN_UP_OPEN: "true",
+    CRON_SECRET: secret,
   },
 });
 
