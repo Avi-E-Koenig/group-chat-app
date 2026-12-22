@@ -56,8 +56,24 @@ export function createLive(
   /**
    * Ably refuses a channel that they joined after their token was made. A new token has it, unless they really aren't
    * in it, so this tries once, and once more whenever they come back. `onBack` runs when it worked.
+   *
+   * `subscribe` runs once. While the channel is refused, which another listener may have found out first, Ably would
+   * drop the subscription without keeping it, so then it waits until the channel is attaching again.
    */
-  function keepTrying(ably: ReturnType<typeof createClient>, channel: RealtimeChannel, onBack = () => {}) {
+  function join(
+    ably: ReturnType<typeof createClient>,
+    channel: RealtimeChannel,
+    subscribe: () => void,
+    onBack = () => {},
+  ) {
+    let subscribed = false;
+    const onState = () => {
+      if (subscribed || channel.state === "failed") return;
+      subscribed = true;
+      subscribe();
+    };
+    channel.on(onState);
+    onState();
     let tried = false;
     let stopped = false;
     async function retry() {
@@ -70,6 +86,7 @@ export function createLive(
     }
     const onFailed = () => void retry().catch(ignore);
     channel.on("failed", onFailed);
+    if (!subscribed) onFailed();
     const stopWaking = onWake(() => {
       tried = false;
       if (channel.state === "failed") onFailed();
@@ -78,6 +95,7 @@ export function createLive(
       stopped = true;
       stopWaking();
       channel.off(onFailed);
+      channel.off(onState);
     };
   }
 
@@ -100,7 +118,6 @@ export function createLive(
   function onHints(channelId: string, { onHint, onGap }: { onHint: (hint: Hint) => void; onGap: () => void }) {
     const ably = getClient();
     const hints = ably.channels.get(hintsChannel(channelId));
-    const stopTrying = keepTrying(ably, hints);
     hintUsers.set(channelId, (hintUsers.get(channelId) ?? 0) + 1);
     // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
     // and "update" that Ably couldn't replay what we missed.
@@ -109,7 +126,7 @@ export function createLive(
       const hint = parseHint(data);
       if (hint?.channelId === channelId) onHint(hint);
     };
-    hints.subscribe(onMessage).catch(ignore);
+    const stopTrying = join(ably, hints, () => void hints.subscribe(onMessage).catch(ignore));
     return () => {
       stopTrying();
       hints.off(onGap);
@@ -164,15 +181,17 @@ export function createLive(
       const onTyping = ({ clientId }: { clientId?: string }) => {
         if (clientId) listen({ type: "typing", userId: clientId });
       };
-      live.subscribe("typing", onTyping).catch(ignore);
       const onPresence = async () => {
         const present = await live.presence.get().catch((): PresenceMessage[] => []);
         const newestFirst = present.toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
         listen({ type: "online", ids: [...new Set(newestFirst.map(({ clientId }) => clientId))] });
       };
-      live.presence.subscribe(onPresence).catch(ignore);
       const enter = () => void live.presence.enter().catch(ignore);
-      const stopTrying = keepTrying(ably, live, enter);
+      const listenLive = () => {
+        live.subscribe("typing", onTyping).catch(ignore);
+        live.presence.subscribe(onPresence).catch(ignore);
+      };
+      const stopTrying = join(ably, live, listenLive, enter);
       enter();
 
       const stopWaking = onWake(() => {
