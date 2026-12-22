@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHint } from "./hint";
+import { parseHint, parseReadNotice } from "./hint";
 
 const hint = { type: "message", channelId: "ch_1", id: "m_1", seq: 1 };
 
@@ -22,4 +22,19 @@ describe("parseHint", () => {
   ])("refuses %s", (_name, payload) => {
     expect(parseHint(payload)).toBeNull();
   });
+});
+
+describe("parseReadNotice", () => {
+  const notice = { type: "read", channelId: "ch_1", seq: 3 };
+
+  it("accepts a notice and drops anything extra", () => {
+    expect(parseReadNotice({ ...notice, name: "secret" })).toEqual(notice);
+  });
+
+  it.each([null, "read", hint, { ...notice, channelId: "" }, { ...notice, seq: 0 }, { ...notice, seq: "3" }])(
+    "refuses %j",
+    (payload) => {
+      expect(parseReadNotice(payload)).toBeNull();
+    },
+  );
 });

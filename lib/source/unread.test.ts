@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Backend, WatchEvent } from "./chat-source.ts";
+import { createUnread } from "./unread.ts";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+const flush = () => vi.advanceTimersByTimeAsync(0);
+const at = (latestSeq: number, readSeq: number, count = latestSeq - readSeq) => [
+  { channelId: "a", latestSeq, readSeq, count },
+];
+
+function start(first = at(5, 3)) {
+  let tell: (event: WatchEvent) => void = () => {};
+  const follow = vi.fn();
+  const stop = vi.fn();
+  const backend = {
+    fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => first),
+    markRead: vi.fn<Backend["markRead"]>(async () => {}),
+    watch: vi.fn<Backend["watch"]>((listen) => ((tell = listen), { follow, stop })),
+  };
+  const onRead = vi.fn();
+  const unread = createUnread(backend, onRead);
+  const leave = unread.store.subscribe(() => {});
+  return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
+}
+const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a") ?? 0;
+
+it("asks once more, not once each, for a burst of messages", async () => {
+  const t = start();
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  for (let i = 0; i < 20; i++) t.tell({ type: "changed" });
+  await flush();
+  expect(t.backend.fetchUnread).toHaveBeenCalledTimes(2);
+  expect(t.follow).toHaveBeenLastCalledWith(["a"]);
+});
+
+it("doesn't bring a count back when an older answer arrives after reading", async () => {
+  const t = start();
+  await flush();
+  expect(countOf(t)).toBe(2);
+  let answer!: (rows: ReturnType<typeof at>) => void;
+  t.backend.fetchUnread.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  t.tell({ type: "changed" });
+  t.unread.markRead("a", 5);
+  expect(countOf(t)).toBe(0);
+  answer(at(5, 3));
+  await flush();
+  expect(countOf(t)).toBe(0);
+});
+
+it("saves the furthest position, one request at a time, and again after a failure", async () => {
+  const t = start(at(9, 3));
+  await flush();
+  t.backend.markRead.mockRejectedValueOnce(new Error("offline"));
+  t.unread.markRead("a", 4);
+  t.unread.markRead("a", 6);
+  t.unread.markRead("a", 5);
+  await flush();
+  expect(t.backend.markRead).toHaveBeenCalledTimes(1);
+  t.tell({ type: "changed" });
+  await flush();
+  expect(t.backend.markRead.mock.calls).toEqual([
+    ["a", 4],
+    ["a", 6],
+  ]);
+  t.unread.markRead("a", 6);
+  await flush();
+  expect(t.backend.markRead).toHaveBeenCalledTimes(2);
+});
+
+it("takes a read on another device from the notice alone, when it covers everything", async () => {
+  const t = start();
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  t.tell({ type: "read", channelId: "a", seq: 5 });
+  expect(countOf(t)).toBe(0);
+  expect(t.onRead).toHaveBeenLastCalledWith("a", 5);
+  await flush();
+  expect(t.backend.fetchUnread).not.toHaveBeenCalled();
+});
+
+it("tries again when the server is down, and stops when nobody watches", async () => {
+  const t = start();
+  await flush();
+  t.backend.fetchUnread.mockRejectedValue(new Error("down"));
+  t.tell({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(1000);
+  const calls = t.backend.fetchUnread.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(t.backend.fetchUnread.mock.calls.length).toBe(calls + 1);
+  t.leave();
+  expect(t.stop).toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(t.backend.fetchUnread.mock.calls.length).toBe(calls + 1);
+});

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readClub } from "../../db/clubs.ts";
-import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "../../db/messages.ts";
+import { markRead, NotAMember, readOlder, readPage, readUnread, sendMessage, SNAPSHOT } from "../../db/messages.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
-import { type BackendEvent, createChatSource, NoAccess } from "../chat-source.ts";
+import { type BackendEvent, createChatSource, NoAccess, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
 
 vi.mock("server-only", () => ({}));
@@ -22,6 +22,8 @@ beforeEach(async () => {
 /** The real queries under RLS. Only the network in between is missing, which the browser tests cover. */
 describeChatSource("member", async () => {
   const listeners = new Set<(event: BackendEvent) => void>();
+  const watchers = new Set<(event: WatchEvent) => void>();
+  const tellWatchers = (event: WatchEvent) => watchers.forEach((listen) => listen(event));
   const tell = (event: BackendEvent) => listeners.forEach((listen) => listen(event));
   const send = (userId: string, conversationId: string, clientMsgId: string, body: string) =>
     runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body }));
@@ -33,8 +35,8 @@ describeChatSource("member", async () => {
         runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {
           throw error instanceof NotAMember ? new NoAccess() : error;
         }),
-      fetchOlder: (id, before) =>
-        runAs(db.app, "cat", (tx) => readOlder(tx, id, before), SNAPSHOT).catch((error: unknown) => {
+      fetchOlder: (id, before, from) =>
+        runAs(db.app, "cat", (tx) => readOlder(tx, id, before, from), SNAPSHOT).catch((error: unknown) => {
           throw error instanceof NotAMember ? new NoAccess() : error;
         }),
       send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
@@ -43,14 +45,31 @@ describeChatSource("member", async () => {
         return () => listeners.delete(listen);
       },
       sendTyping() {},
+      fetchUnread: () => runAs(db.app, "cat", (tx) => readUnread(tx)),
+      async markRead(id, seq) {
+        await runAs(db.app, "cat", (tx) => markRead(tx, id, seq));
+      },
+      watch(listen) {
+        watchers.add(listen);
+        return { follow() {}, stop: () => watchers.delete(listen) };
+      },
     }),
     channelId: "open",
     forbiddenId: "secret",
     async otherPosts(body, { silently = false } = {}) {
       const row = await send("ann", "open", newClientId(), body);
-      if (!silently) tell({ type: "hint", seq: row.seq });
+      if (silently) return;
+      tell({ type: "hint", seq: row.seq });
+      tellWatchers({ type: "changed" });
     },
-    resync: () => tell({ type: "resync" }),
+    async readElsewhere() {
+      const seq = await runAs(db.app, "cat", (tx) => markRead(tx, "open", 1e6));
+      if (seq !== null) tellWatchers({ type: "read", channelId: "open", seq });
+    },
+    resync() {
+      tell({ type: "resync" });
+      tellWatchers({ type: "changed" });
+    },
   };
 });
 

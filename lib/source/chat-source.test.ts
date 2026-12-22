@@ -21,6 +21,9 @@ function open(overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
     send: vi.fn<Backend["send"]>(async (m) => row(2, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId })),
     fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
+    fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
+    markRead: vi.fn<Backend["markRead"]>(async () => {}),
+    watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),
     sendTyping: vi.fn<Backend["sendTyping"]>(),
     connect: vi.fn<Backend["connect"]>((_id, next) => {
       listen = next;
@@ -149,6 +152,8 @@ it("stays empty when a send is confirmed after access was lost", async () => {
     status: "no-access",
     messages: [],
     older: "none",
+    unread: 0,
+    newFrom: null,
     typing: [],
     online: [],
     connection: "connected",

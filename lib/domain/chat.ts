@@ -29,5 +29,29 @@ export type Row = {
 export const MAX_BODY = 4000;
 /** How many messages load at a time. */
 export const PAGE_SIZE = 50;
+/** Up to this many new messages load at once when a channel opens, so it can start at the first of them. */
+export const MAX_NEW_LOADED = 200;
+/** What was already read, shown above the first new message. */
+export const NEW_CONTEXT = 10;
+/** Counting stops here. */
+export const COUNT_LIMIT = 100;
+
+export const countLabel = (count: number): string => (count >= COUNT_LIMIT ? `${COUNT_LIMIT - 1}+` : String(count));
+
+/** Where someone stands in a channel. Their own messages and deleted ones don't count. */
+export type Unread = { channelId: string; latestSeq: number; readSeq: number; count: number };
+
+/** The seq the first page starts at: the newest page, or further back if that shows where the new messages begin. */
+export function firstPageStart({ latestSeq, readSeq, count }: Omit<Unread, "channelId">): number {
+  const newest = latestSeq - PAGE_SIZE + 1;
+  const reachable = count > 0 && latestSeq - readSeq <= MAX_NEW_LOADED;
+  return Math.max(1, reachable ? Math.min(newest, readSeq + 1 - NEW_CONTEXT) : newest);
+}
+
+/** The most messages one request returns. */
+export const MAX_PAGE = 500;
 
 export const isOpen = (channel: Club["channels"][number]): channel is OpenChannel => channel.name !== undefined;
+
+/** `unread` comes with the first page only, from the same moment as the rows. */
+export type Page = { rows: Row[]; latestSeq: number; unread?: Omit<Unread, "channelId"> };

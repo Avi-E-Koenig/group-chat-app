@@ -1,6 +1,6 @@
 import { createHttpClient } from "@ably/pubsub-server";
-import { hintsChannel } from "../contracts/channels.ts";
-import type { Hint } from "../contracts/hint.ts";
+import { hintsChannel, userChannel } from "../contracts/channels.ts";
+import type { Hint, ReadNotice } from "../contracts/hint.ts";
 import type { Mint } from "./token.ts";
 
 /** The server's side of Ably. The key can do everything, so it never leaves here. */
@@ -18,5 +18,8 @@ export function createAbly(key: string) {
     },
 
     publishHint: (hint: Hint) => client.channels.get(hintsChannel(hint.channelId)).publish("hint", hint),
+
+    publishRead: (userId: string, notice: ReadNotice) =>
+      client.channels.get(userChannel(userId)).publish("read", notice),
   };
 }

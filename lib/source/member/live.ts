@@ -1,21 +1,21 @@
 import { createClient, type PresenceMessage } from "@ably/pubsub-device";
-import { hintsChannel, liveChannel } from "../../realtime/contracts/channels.ts";
-import { parseHint } from "../../realtime/contracts/hint.ts";
-import type { Backend, BackendEvent, Connection } from "../chat-source.ts";
+import { hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
+import { parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
+import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
 
 type Options = Exclude<Parameters<typeof createClient>[0], string>;
 type Token = Parameters<Parameters<NonNullable<Options["authCallback"]>>[1]>[1];
 
-/** How long the connection outlives the last open channel, so switching channels doesn't reconnect. */
+/** How long the connection outlives its last user, so moving around in the app doesn't reconnect. */
 const LINGER_MS = 5000;
 
 /** The browser's side of Ably. It turns whatever happens there into the few events the chat store knows. */
 export function createLive(
   viewerId: string,
   { getToken }: { getToken: () => Promise<Token> },
-): Pick<Backend, "connect" | "sendTyping"> {
+): Pick<Backend, "connect" | "sendTyping" | "watch"> {
   let client: ReturnType<typeof createClient> | undefined;
-  let openChannels = 0;
+  let users = 0;
   let closing: ReturnType<typeof setTimeout> | undefined;
 
   function getClient() {
@@ -42,13 +42,56 @@ export function createLive(
     return client;
   }
 
+  /** Connects, until `release`. */
+  function hold() {
+    const ably = getClient();
+    users++;
+    clearTimeout(closing);
+    ably.connection.connect();
+    return {
+      ably,
+      release() {
+        if (--users === 0) closing = setTimeout(() => ably.close(), LINGER_MS);
+      },
+    };
+  }
+
+  /** The open channel and the unread counts listen to the same hints, so the last one to stop detaches. */
+  const hintUsers = new Map<string, number>();
+  function onHints(channelId: string, { onHint, onGap }: { onHint: (seq: number) => void; onGap: () => void }) {
+    const hints = getClient().channels.get(hintsChannel(channelId));
+    hintUsers.set(channelId, (hintUsers.get(channelId) ?? 0) + 1);
+    // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
+    // and "update" that Ably couldn't replay what we missed.
+    hints.on(["attached", "update", "failed"], onGap);
+    const onMessage = ({ data }: { data?: unknown }) => {
+      const hint = parseHint(data);
+      if (hint?.channelId === channelId) onHint(hint.seq);
+    };
+    hints.subscribe(onMessage).catch(ignore);
+    return () => {
+      hints.off(onGap);
+      hints.unsubscribe(onMessage);
+      const left = hintUsers.get(channelId)! - 1;
+      hintUsers.set(channelId, left);
+      if (left === 0) hints.detach().catch(ignore);
+    };
+  }
+
+  /** Back on this tab, or back online: a good moment to look again. */
+  function onWake(wake: () => void) {
+    const onVisible = () => document.visibilityState === "visible" && wake();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", wake);
+    };
+  }
+
   return {
     connect(channelId, listen: (event: BackendEvent) => void) {
-      const ably = getClient();
-      openChannels++;
-      clearTimeout(closing);
-      ably.connection.connect();
-      const hints = ably.channels.get(hintsChannel(channelId));
+      const { ably, release } = hold();
       const live = ably.channels.get(liveChannel(channelId));
 
       let shown: Connection = "connected";
@@ -65,15 +108,8 @@ export function createLive(
       onConnection();
       ably.connection.on(onConnection);
 
-      // Every attach, not only the first: hints may have been missed in between. "failed" means access was lost,
-      // and "update" that Ably couldn't replay what we missed.
       const resync = () => listen({ type: "resync" });
-      hints.on(["attached", "update", "failed"], resync);
-      const onHint = ({ data }: { data?: unknown }) => {
-        const hint = parseHint(data);
-        if (hint?.channelId === channelId) listen({ type: "hint", seq: hint.seq });
-      };
-      hints.subscribe(onHint).catch(ignore);
+      const stopHints = onHints(channelId, { onHint: (seq) => listen({ type: "hint", seq }), onGap: resync });
 
       // The name on a message or presence comes from Ably, which checked it against the token.
       const onTyping = ({ clientId }: { clientId?: string }) => {
@@ -88,29 +124,61 @@ export function createLive(
       live.presence.subscribe(onPresence).catch(ignore);
       live.presence.enter().catch(ignore);
 
-      const wake = () => {
+      const stopWaking = onWake(() => {
         onConnection();
         ably.connection.connect();
         resync();
-      };
-      const onVisible = () => document.visibilityState === "visible" && wake();
-      document.addEventListener("visibilitychange", onVisible);
-      window.addEventListener("online", wake);
+      });
       window.addEventListener("offline", onConnection);
 
       return () => {
-        document.removeEventListener("visibilitychange", onVisible);
-        window.removeEventListener("online", wake);
+        stopWaking();
         window.removeEventListener("offline", onConnection);
         ably.connection.off(onConnection);
-        hints.off(resync);
-        hints.unsubscribe(onHint);
+        stopHints();
         live.unsubscribe("typing", onTyping);
         live.presence.unsubscribe(onPresence);
         // Detaching also takes them out of the presence list.
-        hints.detach().catch(ignore);
         live.detach().catch(ignore);
-        if (--openChannels === 0) closing = setTimeout(() => ably.close(), LINGER_MS);
+        release();
+      };
+    },
+
+    watch(listen: (event: WatchEvent) => void) {
+      const { ably, release } = hold();
+      const followed = new Map<string, () => void>();
+      const changed = () => listen({ type: "changed" });
+
+      const own = ably.channels.get(userChannel(viewerId));
+      own.on(["attached", "update"], changed);
+      const onRead = ({ data }: { data?: unknown }) => {
+        const notice = parseReadNotice(data);
+        if (notice) listen(notice);
+      };
+      own.subscribe("read", onRead).catch(ignore);
+      const stopWaking = onWake(changed);
+
+      function follow(channelIds: string[]) {
+        for (const [id, stop] of followed) {
+          if (channelIds.includes(id)) continue;
+          stop();
+          followed.delete(id);
+        }
+        for (const id of channelIds) {
+          if (!followed.has(id)) followed.set(id, onHints(id, { onHint: changed, onGap: changed }));
+        }
+      }
+
+      return {
+        follow,
+        stop() {
+          follow([]);
+          stopWaking();
+          own.off(changed);
+          own.unsubscribe("read", onRead);
+          own.detach().catch(ignore);
+          release();
+        },
       };
     },
 

@@ -98,6 +98,20 @@ describe("reading", () => {
   });
 });
 
+describe("how far someone has read", () => {
+  it.each(["SELECT last_read_seq FROM conversation_members", "SELECT * FROM conversation_members"])(
+    "can't be selected, not even your own: %s",
+    async (query) => {
+      await expect(attempt("ann", query)).rejects.toMatchObject(refused);
+    },
+  );
+
+  it("can't be set directly", async () => {
+    const query = "UPDATE conversation_members SET last_read_seq = 0 WHERE profile_id = 'ben'";
+    await expect(attempt("ann", query)).rejects.toMatchObject(refused);
+  });
+});
+
 describe("losing access", () => {
   it("hides a private channel from someone removed from it", async () => {
     await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'secret' AND profile_id = 'ben'");

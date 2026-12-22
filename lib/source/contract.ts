@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vitest";
-import { PAGE_SIZE } from "../domain/chat.ts";
+import { COUNT_LIMIT, MAX_NEW_LOADED, PAGE_SIZE } from "../domain/chat.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
 export type ContractSetup = {
@@ -10,6 +10,8 @@ export type ContractSetup = {
   forbiddenId: string;
   /** Someone else posts. `silently` loses the live hint. */
   otherPosts: (body: string, options?: { silently?: boolean }) => Promise<void>;
+  /** The viewer reads everything in the channel on another device. */
+  readElsewhere: () => Promise<void>;
   /** The connection comes back, or the tab is looked at again. */
   resync: () => void;
 };
@@ -75,6 +77,7 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
     it("loads older messages a page at a time, back to the first", async () => {
       const setup = await setUp();
       for (let i = 1; i <= PAGE_SIZE * 2; i++) await setup.otherPosts(`message ${i}`, { silently: true });
+      await setup.readElsewhere();
       const { channel } = await open(setup);
       expect(bodies(channel.getView())[0]).toBe(`message ${PAGE_SIZE + 1}`);
       expect(channel.getView().messages).toHaveLength(PAGE_SIZE);
@@ -91,6 +94,96 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       const all = bodies(channel.getView());
       expect(all.length).toBeGreaterThan(PAGE_SIZE * 2);
       expect(new Set(channel.getView().messages.map(({ key }) => key)).size).toBe(all.length);
+    });
+
+    /** Watches the counts, with nothing unread to begin with. */
+    async function count(setup: ContractSetup) {
+      const { unread } = setup.source;
+      onTestFinished(unread.subscribe(() => {}));
+      await setup.readElsewhere();
+      await expect.poll(() => unread.getCounts().get(setup.channelId)).toBeUndefined();
+      return () => unread.getCounts().get(setup.channelId) ?? 0;
+    }
+
+    it("counts what others post in a channel that isn't open, until it has been seen", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      await setup.otherPosts("one");
+      await expect.poll(unread).toBe(1);
+      await setup.otherPosts("two");
+      await expect.poll(unread).toBe(2);
+      expect(setup.source.unread.getCounts().has(setup.forbiddenId)).toBe(false);
+
+      const { channel } = await open(setup);
+      channel.looked(false);
+      expect(unread()).toBe(2);
+      expect(channel.getView().unread).toBe(2);
+      const line = channel.getView().newFrom;
+      expect(channel.getView().messages.find(({ key }) => key === line?.key)?.body).toBe("one");
+
+      channel.looked(true);
+      expect(unread()).toBe(0);
+      // The line stays where it was, so they can still see what was new.
+      expect(channel.getView()).toMatchObject({ unread: 0, newFrom: line });
+      setup.resync();
+      await setup.otherPosts("three");
+      await expect.poll(unread).toBe(1);
+    });
+
+    it("never counts your own messages", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      const { channel } = await open(setup);
+      channel.send("mine");
+      await expect.poll(() => channel.getView().messages.at(-1)?.state).toBe("sent");
+      channel.looked(false);
+      await setup.otherPosts("theirs");
+      await expect.poll(unread).toBe(1);
+      expect(channel.getView().unread).toBe(1);
+    });
+
+    it("clears what was read on another device, also in the open channel", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      const { channel } = await open(setup);
+      await setup.otherPosts("seen on my phone");
+      await expect.poll(unread).toBe(1);
+      await expect.poll(() => channel.getView().unread).toBe(1);
+      await setup.readElsewhere();
+      await expect.poll(unread).toBe(0);
+      expect(channel.getView().unread).toBe(0);
+    });
+
+    it("moves the new line to what came in while they were away", async () => {
+      const setup = await setUp();
+      await count(setup);
+      const { channel } = await open(setup);
+      channel.looked(true);
+      expect(channel.getView().newFrom).toBeNull();
+      for (const body of ["first batch", "second batch"]) {
+        await setup.otherPosts(body);
+        await expect.poll(() => bodies(channel.getView()).at(-1)).toBe(body);
+        channel.looked(false);
+        const { newFrom, messages } = channel.getView();
+        expect(messages.find(({ key }) => key === newFrom?.key)?.body).toBe(body);
+        channel.looked(true);
+      }
+    });
+
+    it("starts at the newest messages when a lot is new, and can go back to the first of them", async () => {
+      const setup = await setUp();
+      await setup.readElsewhere();
+      for (let i = 1; i <= MAX_NEW_LOADED + 1; i++) await setup.otherPosts(`message ${i}`, { silently: true });
+      const { channel } = await open(setup);
+      expect(channel.getView().messages).toHaveLength(PAGE_SIZE);
+      expect(channel.getView().newFrom).toEqual({ key: null, count: COUNT_LIMIT });
+      channel.looked(true);
+
+      channel.loadNew();
+      await expect.poll(() => channel.getView().newFrom?.key).toBeTruthy();
+      const { newFrom, messages } = channel.getView();
+      expect(messages.find(({ key }) => key === newFrom!.key)?.body).toBe("message 1");
+      expect(new Set(messages.map(({ key }) => key)).size).toBe(messages.length);
     });
 
     it("keeps every message once when both sides post at the same time", async () => {

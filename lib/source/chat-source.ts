@@ -1,4 +1,4 @@
-import type { Row } from "../domain/chat.ts";
+import { NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
 import {
   type ChannelEvent,
   type ChannelState,
@@ -7,6 +7,7 @@ import {
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
+import { createUnread, type UnreadStore } from "./unread.ts";
 
 /** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
 export type Connection = "connected" | "reconnecting" | "offline";
@@ -20,17 +21,33 @@ export type BackendEvent =
   | { type: "online"; ids: string[] }
   | { type: "typing"; userId: string; seconds?: number };
 
+/** What happens in any of their channels, open or not. */
+export type WatchEvent =
+  /** Something may be new: a message, a fresh connection, or the tab came back. */
+  | { type: "changed" }
+  /** They read this on another device. */
+  | { type: "read"; channelId: string; seq: number };
+
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = {
   viewerId: string;
-  /** `after: null` is the newest page. Throws `NoAccess` when the viewer isn't in the channel. */
-  fetchMessages: (channelId: string, after: number | null) => Promise<{ rows: Row[]; latestSeq: number }>;
-  /** The page just before a seq. Throws `NoAccess` too. */
-  fetchOlder: (channelId: string, before: number) => Promise<{ rows: Row[] }>;
+  /**
+   * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far.
+   * Throws `NoAccess` when the viewer isn't in the channel.
+   */
+  fetchMessages: (channelId: string, after: number | null) => Promise<Page>;
+  /** The page just before a seq, or everything back to `from`. Throws `NoAccess` too. */
+  fetchOlder: (channelId: string, before: number, from: number | null) => Promise<{ rows: Row[] }>;
   /** Must store a `clientMsgId` once, however often it is sent. */
   send: (message: { channelId: string; clientMsgId: string; body: string }) => Promise<Row>;
   connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
   sendTyping: (channelId: string) => void;
+  /** Every channel they are in. */
+  fetchUnread: () => Promise<Unread[]>;
+  /** Moves the read position forward, never back. */
+  markRead: (channelId: string, seq: number) => Promise<void>;
+  /** `follow` says which channels to listen to, and replaces the earlier list. */
+  watch: (listen: (event: WatchEvent) => void) => { follow: (channelIds: string[]) => void; stop: () => void };
 };
 
 export class NoAccess extends Error {}
@@ -50,6 +67,10 @@ export type ChannelView = {
   messages: ViewMessage[];
   /** Whether the channel goes back further than `messages`. */
   older: "none" | "more" | "loading" | "failed";
+  /** Other people's loaded messages that haven't been on screen yet. */
+  unread: number;
+  /** Where the "New" line goes. It stays after they have read on. A null key means it's further back than what's loaded. */
+  newFrom: { key: string | null; count: number } | null;
   connection: Connection;
   online: string[];
   typing: string[];
@@ -60,6 +81,10 @@ export type OpenedChannel = {
   /** Connects with the first listener and disconnects after the last. */
   subscribe: (listener: () => void) => () => void;
   loadOlder: () => void;
+  /** Loads back to the "New" line. */
+  loadNew: () => void;
+  /** Call when the list changes or moves, with whether the newest message is on screen in a visible tab. */
+  looked: (newestOnScreen: boolean) => void;
   send: (body: string) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
@@ -68,29 +93,43 @@ export type OpenedChannel = {
 };
 
 /** The one interface the screens talk to, for members and guests alike. */
-export type ChatSource = { viewerId: string; channel: (channelId: string) => OpenedChannel };
+export type ChatSource = {
+  viewerId: string;
+  channel: (channelId: string) => OpenedChannel;
+  unread: UnreadStore;
+};
 
 const TYPING_SECONDS = 4;
 const TYPING_EVERY_MS = 2000;
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 export function createChatSource(backend: Backend): ChatSource {
-  const channels = new Map<string, OpenedChannel>();
+  const channels = new Map<string, ReturnType<typeof openChannelView>>();
+  const unread = createUnread(backend, (channelId, seq) => channels.get(channelId)?.readElsewhere(seq));
   return {
     viewerId: backend.viewerId,
+    unread: unread.store,
     channel(channelId) {
       let channel = channels.get(channelId);
-      if (!channel) channels.set(channelId, (channel = openChannelView(backend, channelId)));
-      return channel;
+      if (!channel) channels.set(channelId, (channel = openChannelView(backend, channelId, unread)));
+      return channel.opened;
     },
   };
 }
 
-function openChannelView(backend: Backend, channelId: string): OpenedChannel {
+type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead">;
+
+function openChannelView(backend: Backend, channelId: string, reads: Reads) {
   let state: ChannelState<Row> = openChannel();
   let noAccess = false;
   let connection: Connection = "connected";
   let older: "idle" | "loading" | "failed" = "idle";
+  /** A jump to the "New" line wants everything back to this seq. */
+  let olderTarget: number | null = null;
+  /** How far they have read. Null until the first page says. */
+  let readSeq: number | null = null;
+  /** The "New" line comes after this seq. */
+  let line: { after: number; count: number } | null = null;
   let online: string[] = [];
   let pending: ViewMessage[] = [];
   let failures = 0;
@@ -103,8 +142,22 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
   const listeners = new Set<() => void>();
   let view = buildView();
 
+  function mine(row: Row) {
+    return row.authorId === backend.viewerId ? row.clientMsgId : undefined;
+  }
+  /** Other people's loaded messages after a seq. */
+  function newAfter(seq: number) {
+    return state.messages.filter((row) => row.seq > seq && row.authorId !== backend.viewerId);
+  }
+
+  function findLine(): ChannelView["newFrom"] {
+    if (!line || state.start === null) return null;
+    if (state.start > line.after + 1) return { key: null, count: line.count };
+    const first = newAfter(line.after)[0];
+    return first ? { key: first.id, count: line.count } : null;
+  }
+
   function buildView(): ChannelView {
-    const mine = (row: Row) => (row.authorId === backend.viewerId ? row.clientMsgId : undefined);
     const stored = new Set(state.messages.map(mine));
     return {
       status: noAccess ? "no-access" : state.cursor === null ? "loading" : "ready",
@@ -120,6 +173,8 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         ...pending.filter(({ key }) => !stored.has(key)),
       ],
       older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
+      unread: readSeq === null ? 0 : newAfter(readSeq).length,
+      newFrom: findLine(),
       connection,
       online,
       typing: [...typing.keys()],
@@ -147,6 +202,11 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
       if (asked !== visit) return;
       failures = 0;
       for (const { authorId } of page.rows) stopTyping(authorId);
+      if (page.unread) {
+        readSeq = Math.max(page.unread.readSeq, reads.readUpTo(channelId));
+        const { count } = page.unread;
+        line = count > 0 && readSeq < page.latestSeq ? { after: readSeq, count } : null;
+      }
       apply({ type: "received", ...page });
     } catch (error) {
       if (asked !== visit) return;
@@ -162,29 +222,41 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
 
   async function loadOlder() {
     if (older === "loading" || noAccess || !disconnect || !hasOlder(state)) return;
-    const before = state.start!;
     const asked = visit;
     older = "loading";
     changed();
     try {
-      const { rows } = await backend.fetchOlder(channelId, before);
-      if (asked !== visit || noAccess) return;
-      older = "idle";
-      apply({ type: "older", before, rows });
+      do {
+        const before = state.start!;
+        const { rows } = await backend.fetchOlder(channelId, before, olderTarget);
+        if (asked !== visit || noAccess) return;
+        const done = olderTarget === null || rows.length === 0 || rows[0]!.seq <= olderTarget;
+        if (done) older = "idle";
+        apply({ type: "older", before, rows });
+        if (done) olderTarget = null;
+      } while (olderTarget !== null);
     } catch (error) {
       if (asked !== visit || noAccess) return;
       older = "failed";
+      olderTarget = null;
       changed();
       // The ordinary fetch decides whether access is really gone.
       if (error instanceof NoAccess) hear({ type: "resync" });
     }
   }
 
+  function forget() {
+    state = openChannel();
+    older = "idle";
+    olderTarget = null;
+    readSeq = null;
+    line = null;
+  }
+
   /** Everything goes, not only the stored messages: none of it is theirs to see any more. */
   function loseAccess() {
     noAccess = true;
-    state = openChannel();
-    older = "idle";
+    forget();
     pending = [];
     online = [];
     for (const userId of [...typing.keys()]) stopTyping(userId);
@@ -257,7 +329,7 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
     }
   }
 
-  return {
+  const opened: OpenedChannel = {
     getView: () => view,
 
     subscribe(listener) {
@@ -279,14 +351,35 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
         for (const userId of [...typing.keys()]) stopTyping(userId);
         // Start fresh next time: access may be gone by then, and old messages would show until we knew.
         visit++;
-        state = openChannel();
-        older = "idle";
+        forget();
         online = [];
         view = buildView();
       };
     },
 
     loadOlder: () => void loadOlder(),
+
+    loadNew() {
+      if (!line || state.start === null || state.start <= line.after + 1) return;
+      olderTarget = Math.max(1, line.after + 1 - NEW_CONTEXT);
+      void loadOlder();
+    },
+
+    looked(newestOnScreen) {
+      if (readSeq === null || state.cursor === null) return;
+      if (newestOnScreen) {
+        const moved = state.cursor > readSeq;
+        readSeq = Math.max(readSeq, state.cursor);
+        if (readSeq > 0) reads.markRead(channelId, readSeq);
+        if (moved) changed();
+      } else {
+        // Something came in while they weren't looking. Their old line is behind them, so it moves here.
+        const count = newAfter(readSeq).length;
+        if (count === 0 || (line && line.after >= readSeq)) return;
+        line = { after: readSeq, count };
+        changed();
+      }
+    },
 
     send(text) {
       const body = text.trim();
@@ -317,6 +410,16 @@ function openChannelView(backend: Backend, channelId: string): OpenedChannel {
       if (Date.now() - lastTyped < TYPING_EVERY_MS) return;
       lastTyped = Date.now();
       backend.sendTyping(channelId);
+    },
+  };
+
+  return {
+    opened,
+    /** They read up to here on another device. */
+    readElsewhere(seq: number) {
+      if (readSeq === null || seq <= readSeq) return;
+      readSeq = seq;
+      changed();
     },
   };
 }

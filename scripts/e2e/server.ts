@@ -9,14 +9,23 @@ const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
-// Enough history in the second channel for a few pages.
+// A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.
 await owner.query(`
-  WITH channel AS (SELECT id, last_seq FROM conversations WHERE name = 'race-day')
+  WITH channel AS (
+    INSERT INTO conversations (club_id, kind, name, topic, last_seq)
+      SELECT id, 'public', 'lap-log', 'Every lap, counted', 240 FROM clubs RETURNING id, club_id
+  ), runner AS (SELECT profile_id FROM club_members m JOIN channel USING (club_id) ORDER BY m.joined_at LIMIT 1)
   INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at)
-    SELECT channel.id, last_seq + n, (SELECT author_id FROM messages WHERE conversation_id = channel.id LIMIT 1),
-      uuidv7(), 'Lap ' || n, now() - make_interval(mins => 10 * (121 - n))
-    FROM channel, generate_series(1, 120) n`);
-await owner.query("UPDATE conversations SET last_seq = last_seq + 120 WHERE name = 'race-day'");
+    SELECT channel.id, n, runner.profile_id, uuidv7(), 'Lap ' || n, now() - make_interval(mins => 10 * (241 - n))
+    FROM channel, runner, generate_series(1, 240) n`);
+await owner.query(`
+  INSERT INTO conversation_members (conversation_id, profile_id)
+    SELECT c.id, m.profile_id FROM conversations c JOIN club_members m USING (club_id) WHERE c.name = 'lap-log'`);
+await owner.query(`
+  UPDATE conversation_members m SET last_read_seq = CASE u.email WHEN 'avery@usuals.example' THEN 0 ELSE 120 END
+    FROM auth."user" u, conversations c
+    WHERE u.id = m.profile_id AND c.id = m.conversation_id AND c.name = 'lap-log'
+      AND u.email IN ('avery@usuals.example', 'billie@usuals.example')`);
 owner.release();
 
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--port", port], {

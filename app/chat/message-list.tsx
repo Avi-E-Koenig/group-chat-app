@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowDown, CircleAlert, Lock } from "lucide-react";
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
+import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type BodyPart, parseBody } from "@/lib/domain/body";
-import type { Club, Person } from "@/lib/domain/chat";
+import { type Club, countLabel, type Person } from "@/lib/domain/chat";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
@@ -16,6 +16,10 @@ type Props = {
   online: string[];
   older: ChannelView["older"];
   onOlder: () => void;
+  unread: number;
+  newFrom: ChannelView["newFrom"];
+  onLoadNew: () => void;
+  onLook: (newestOnScreen: boolean) => void;
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
 };
@@ -23,6 +27,8 @@ type Props = {
 const NEAR_BOTTOM_PX = 80;
 /** Far enough from the top that older messages are usually there before you reach it. */
 const NEAR_TOP_PX = 600;
+/** How much of a message has to show before it counts as on screen. */
+const PEEK_PX = 16;
 
 export function MessageList({
   messages,
@@ -32,12 +38,20 @@ export function MessageList({
   online,
   older,
   onOlder,
+  unread,
+  newFrom,
+  onLoadNew,
+  onLook,
   onRetry,
   onDiscard,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
+  /** Whether they have been put at their starting place. Not possible while the list is hidden, as on phones. */
+  const landed = useRef(false);
+  /** They asked for the "New" line, and it is still loading. */
+  const wantsLine = useRef(false);
   const [atLatest, setAtLatest] = useState(true);
   const [active, setActive] = useState<string | null>(null);
   const placed = useMemo(() => placeMessages(messages), [messages]);
@@ -56,6 +70,28 @@ export function MessageList({
   const find = (key?: string) => list.current?.querySelector<HTMLElement>(`[data-message="${key}"]`);
   const focusMessage = (key?: string) => find(key)?.focus();
 
+  const toLine = () => {
+    const line = list.current?.querySelector<HTMLElement>("[data-new-line]");
+    if (!line) return false;
+    following.current = false;
+    line.scrollIntoView({ block: "start" });
+    return true;
+  };
+
+  function look() {
+    const view = scroller.current!.getBoundingClientRect();
+    const newest = find(last?.key)?.getBoundingClientRect();
+    const seen = view.height > 0 && newest !== undefined && newest.top < view.bottom - PEEK_PX;
+    onLook(seen && document.visibilityState === "visible");
+  }
+
+  /** Start at the first new message if there is one, or else at the newest. */
+  function land() {
+    landed.current = scroller.current!.clientHeight > 0;
+    if (!landed.current) return;
+    if (unread === 0 || !toLine()) toLatest();
+  }
+
   // Older messages push everything down, so scroll by as much and what they're reading stays put.
   useLayoutEffect(() => {
     const before = top.current;
@@ -66,22 +102,49 @@ export function MessageList({
 
   // Stay at the bottom if that's where they were reading. Their own message always brings them back.
   useLayoutEffect(() => {
-    if (following.current || lastIsMine) toLatest();
+    if (landed.current && (following.current || lastIsMine)) toLatest();
   }, [last?.key, lastIsMine]);
 
-  // The list also changes height by itself: the composer grows, or the phone's keyboard opens.
+  const onNewLine = useEffectEvent(() => {
+    if (!wantsLine.current || !toLine()) return;
+    wantsLine.current = false;
+    focusMessage(newFrom?.key ?? undefined);
+  });
+  useLayoutEffect(() => onNewLine(), [newFrom?.key]);
+
+  const onMessages = useEffectEvent(() => {
+    if (!landed.current) land();
+    look();
+  });
+  useLayoutEffect(() => onMessages(), [messages]);
+
+  // The list also changes height by itself: the composer grows, the phone's keyboard opens, or on phones the
+  // channel list takes its place and gives it back.
+  const onResize = useEffectEvent(() => {
+    if (scroller.current!.clientHeight === 0) landed.current = false;
+    else if (!landed.current) land();
+    else if (following.current) toLatest();
+    look();
+  });
+  const onVisibility = useEffectEvent(() => look());
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => following.current && toLatest());
+    const observer = new ResizeObserver(() => onResize());
     observer.observe(element);
-    return () => observer.disconnect();
+    const onVisible = () => onVisibility();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   function onScroll() {
     const { scrollHeight, scrollTop, clientHeight } = scroller.current!;
     following.current = scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_PX;
     setAtLatest(following.current);
+    look();
     if (scrollTop < NEAR_TOP_PX && !following.current && older === "more") onOlder();
   }
 
@@ -132,7 +195,9 @@ export function MessageList({
           aria-label="Messages"
           className="flex min-h-full max-w-log flex-col justify-end px-1 tablet:px-3 desktop:px-5"
         >
-          {placed.map(({ message, startsDay, grouped }) => {
+          {placed.map(({ message, startsDay, grouped: follows }) => {
+            const isFirstNew = message.key === newFrom?.key;
+            const grouped = follows && !isFirstNew;
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
             const isOnline = online.includes(author.id);
             return (
@@ -140,6 +205,16 @@ export function MessageList({
                 {startsDay && (
                   <p className="flex items-center gap-3 px-3 py-4 font-display text-display-xs text-ink-3 uppercase before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">
                     {dayLabel(message.createdAt)}
+                  </p>
+                )}
+                {isFirstNew && (
+                  <p
+                    data-new-line
+                    className="flex items-center gap-2 px-3 pt-2 before:h-px before:flex-1 before:bg-rule-strong"
+                  >
+                    <span className="rounded-xs bg-accent px-1.5 py-1 font-display text-display-2xs text-on-accent uppercase">
+                      New<span className="sr-only"> messages</span>
+                    </span>
                   </p>
                 )}
                 <article
@@ -208,6 +283,19 @@ export function MessageList({
           })}
         </ol>
       </div>
+      {newFrom?.key === null && (
+        <button
+          type="button"
+          onClick={() => {
+            wantsLine.current = true;
+            onLoadNew();
+          }}
+          className={`${JUMP_BUTTON} top-3 bg-accent text-on-accent`}
+        >
+          <ArrowUp aria-hidden size={16} strokeWidth={1.75} />
+          {newLabel(newFrom.count)}
+        </button>
+      )}
       {!atLatest && (
         <button
           type="button"
@@ -215,16 +303,19 @@ export function MessageList({
             toLatest();
             focusMessage(last?.key);
           }}
-          className="focus-ring absolute bottom-3 left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full bg-club px-4 text-sm-strong text-on-club shadow-md hover:bg-club-active"
+          className={`${JUMP_BUTTON} bottom-3 ${unread > 0 ? "bg-accent text-on-accent" : "bg-club text-on-club hover:bg-club-active"}`}
         >
           <ArrowDown aria-hidden size={16} strokeWidth={1.75} />
-          Jump to latest
+          {unread > 0 ? newLabel(unread) : "Jump to latest"}
         </button>
       )}
     </div>
   );
 }
 
+const JUMP_BUTTON =
+  "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
+const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 const LINK_BUTTON = "focus-ring min-h-11 rounded-xs underline underline-offset-4 tablet:min-h-8";
 const FORMER_MEMBER: Person = { id: "", name: "Former member", avatarSeed: "former-member" };
 
