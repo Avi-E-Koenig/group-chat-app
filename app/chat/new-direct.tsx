@@ -17,13 +17,26 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   unreadElsewhere: Tally;
   onBack: () => void;
+  onList: () => void;
+  isListOpen: boolean;
   onPerson: (id: string) => void;
   /** They have written something, so the conversation will soon take this one's place. */
   onSend: () => void;
 };
 
 /** A conversation that doesn't exist yet. Its first message creates it, so nobody ever sees an empty one. */
-export function NewDirect({ source, club, person, people, unreadElsewhere, onBack, onPerson, onSend }: Props) {
+export function NewDirect({
+  source,
+  club,
+  person,
+  people,
+  unreadElsewhere,
+  onBack,
+  onList,
+  isListOpen,
+  onPerson,
+  onSend,
+}: Props) {
   const draft = source.draft(club.id, person.id);
   const { messages, refusal } = useSyncExternalStore(draft.subscribe, draft.getView, draft.getView);
   const screen = useRef<HTMLElement>(null);
@@ -46,7 +59,11 @@ export function NewDirect({ source, club, person, people, unreadElsewhere, onBac
 
   return (
     <section ref={screen} aria-label={person.name} className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground text-ink">
-      <ConversationHeader title={<DirectTitle person={person} />} unreadElsewhere={unreadElsewhere} onBack={onBack} />
+      <ConversationHeader
+        title={<DirectTitle person={person} />}
+        unreadElsewhere={unreadElsewhere}
+        {...{ onBack, onList, isListOpen }}
+      />
       {messages.length > 0 ? (
         <MessageList
           messages={messages}

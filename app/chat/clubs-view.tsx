@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { Check, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
@@ -12,6 +12,7 @@ import { Conversation } from "./conversation";
 import { CountBadge, countText, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
 import { DirectMessages } from "./direct-messages";
+import { sortChannels } from "./list-order";
 import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
@@ -19,7 +20,8 @@ import { PersonCard } from "./person-card";
 import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
-import { useUnread } from "./use-unread";
+import { useListOverlay } from "./use-list-overlay";
+import { useMoved, useUnread } from "./use-unread";
 
 type Props = {
   source: ChatSource;
@@ -42,8 +44,21 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
   const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
-  const place = isStart || isSettings ? null : findPlace(clubs, segments, start, source.viewerId);
+  /** Noted when they leave a club. While they are in it, its own address stays what it was, or Back would do nothing. */
+  const [last, setLast] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState<{ clubId: string; id: string } | null>(null);
+  const place = isStart || isSettings ? null : findPlace(clubs, segments, { viewerId: source.viewerId, start, last });
+  const openId = place?.channel?.id ?? place?.direct?.id;
+  if (open && open.clubId !== place?.club.id) {
+    setLast({ ...last, [open.clubId]: open.id });
+    setOpen(null);
+  } else if (place && openId && segments.length > 1 && open?.id !== openId) {
+    setOpen({ clubId: place.club.id, id: openId });
+  }
   const unread = useUnread(source);
+  const moved = useMoved(source);
+  /** Off again after a reload, so nobody wonders where their channels went. */
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
   /** Set when whatever had the focus is about to go, so that the club can take it. */
   const focusNext = useRef<string | null>(null);
@@ -82,7 +97,11 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
       {isSettings ? (
         settings
       ) : place ? (
-        <ClubView {...{ source, place, people, base, account, unread }} onLeave={leave} />
+        <ClubView
+          {...{ source, place, people, base, account, unread, moved, unreadOnly }}
+          onUnreadOnly={setUnreadOnly}
+          onLeave={leave}
+        />
       ) : (
         <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
           {isStart ? (
@@ -115,13 +134,17 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
   people: Person[];
   unread: ReadonlyMap<string, Counts>;
+  moved: ReadonlyMap<string, number>;
+  unreadOnly: boolean;
+  onUnreadOnly: (on: boolean) => void;
   /** They left this club or channel, or deleted it. `left` is what comes after `base`. */
   onLeave: (left: string, clubId?: string) => void;
 };
 
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
-function ClubView({ source, place, people, base, account, unread, onLeave }: ClubViewProps) {
+function ClubView(props: ClubViewProps) {
+  const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onLeave } = props;
   const { club, channel, direct, isListOnPhone } = place;
   const [card, setCard] = useState<string | null>(null);
   /** Whoever they have just written to for the first time, to go on writing in the conversation that starts. */
@@ -136,19 +159,38 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
   const openPerson = (personId: string) => openChannel(`@${encodeURIComponent(personId)}`);
   const shown = card === null ? undefined : byId.get(card);
   const newTo = direct && !direct.id ? byId.get(direct.personId!) : undefined;
+  const { isListOpen, openList, closeList, main, list, listHandlers } = useListOverlay();
+  const channels = sortChannels(club.channels.filter(isOpen)).filter(
+    ({ id }) => !unreadOnly || unread.has(id) || id === currentId,
+  );
+  const hasUnread = sumCounts(club, unread).count > 0;
   const elsewhere = {
     unreadElsewhere: sumCounts(club, unread, currentId),
     onBack: () => window.history.pushState(null, "", clubHref),
     onPerson: setCard,
+    onList: openList,
+    isListOpen,
   };
   const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
   return (
-    <main className="flex min-h-0 flex-1">
+    <main ref={main} className="relative flex min-h-0 flex-1">
+      {isListOpen && (
+        // Escape does the same by keyboard.
+        <div onClick={closeList} className="absolute inset-0 z-10 hidden bg-shell/40 tablet:block desktop:hidden" />
+      )}
       <div
-        className={`${isListOnPhone ? "flex" : "hidden"} min-h-0 w-full flex-col tablet:flex tablet:w-auto tablet:flex-row`}
+        className={`${isListOnPhone ? "flex" : "hidden"} min-h-0 w-full flex-col tablet:w-auto tablet:flex-row desktop:static desktop:flex desktop:shadow-none ${
+          isListOpen
+            ? "tablet:absolute tablet:inset-y-0 tablet:left-0 tablet:z-20 tablet:flex tablet:shadow-lg"
+            : currentId || newTo
+              ? "tablet:hidden"
+              : "tablet:flex"
+        }`}
       >
         <nav
+          ref={list}
+          {...listHandlers}
           data-club={club.colorPair}
           aria-label={`${club.name} channels`}
           className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-club p-4 text-on-club-muted [--focus-color:var(--accent)] tablet:w-68 tablet:flex-none"
@@ -172,13 +214,25 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
             </div>
           </div>
           <ClubActions key={club.id} club={club} clubs={source.clubs} />
+          <button
+            type="button"
+            aria-pressed={unreadOnly}
+            onClick={() => onUnreadOnly(!unreadOnly)}
+            className={`focus-ring flex min-h-11 items-center gap-2 self-start rounded-sm px-3 text-sm-strong tablet:min-h-8 ${
+              unreadOnly ? "bg-on-club text-club" : "bg-club-active text-on-club"
+            }`}
+          >
+            {unreadOnly && <Check aria-hidden size={16} strokeWidth={2} />}
+            Unread
+          </button>
+          {unreadOnly && !hasUnread && <p className="px-2.5 text-sm">You’re all caught up in this club.</p>}
           <div>
             <div className="flex items-center justify-between pb-2 pl-2.5">
               <h2 className="font-display text-display-2xs uppercase">Channels</h2>
               <NewChannel key={club.id} clubId={club.id} clubs={source.clubs} onCreated={openChannel} />
             </div>
             <ul className="flex flex-col gap-1 tablet:gap-0.5">
-              {club.channels.filter(isOpen).map((item) => (
+              {channels.map((item) => (
                 <li key={item.id}>
                   <ChannelLink
                     channel={item}
@@ -192,17 +246,20 @@ function ClubView({ source, place, people, base, account, unread, onLeave }: Clu
           </div>
           <DirectMessages
             key={`${club.id}-direct`}
-            {...{ club, clubHref, currentId, unread }}
+            {...{ club, clubHref, currentId, unread, moved, unreadOnly }}
             viewerId={source.viewerId}
             people={byId}
             onMessage={openPerson}
           />
-          <OtherChannels key={`${club.id}-others`} source={source} channels={club.unjoined} onJoined={openChannel} />
+          {!unreadOnly && (
+            <OtherChannels key={`${club.id}-others`} source={source} channels={club.unjoined} onJoined={openChannel} />
+          )}
           {account && <div className="mt-auto">{account}</div>}
         </nav>
       </div>
       <div
         data-club={club.colorPair}
+        inert={isListOpen}
         className={`${isListOnPhone ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 tablet:flex`}
       >
         {newTo ? (

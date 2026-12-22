@@ -1,6 +1,7 @@
 import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
 import { type Club, type DirectMessage, isOpen, type OpenChannel } from "@/lib/domain/chat";
+import { sortChannels } from "./list-order";
 
 /** Where a club starts: `/app/new`. No club has this id. */
 export const NEW = "new";
@@ -19,25 +20,40 @@ export type Place = {
 
 export type Start = { clubId?: string; channelId?: string };
 
+type Options = {
+  viewerId?: string;
+  /** What `/app` itself opens. */
+  start?: Start;
+  /** The conversation they last had open in each club. */
+  last?: Record<string, string>;
+};
+
 /**
  * `/app` is where someone starts, `/app/<club>` a club (on phones, its channel list) and `/app/<club>/<channel>` a
- * conversation. `/app/<club>/@<person>` is the one with that person, which may not have started. Null for an address
- * they can't open, whether it is someone else's or was never there.
+ * conversation. A club opens where they last were in it, or else in its main channel. `/app/<club>/@<person>` is the
+ * conversation with that person, which may not have started. Null for an address they can't open, whether it is someone
+ * else's or was never there.
  */
-export function findPlace(clubs: Club[], segments: string[], start: Start = {}, viewerId = ""): Place | null {
+export function findPlace(
+  clubs: Club[],
+  segments: string[],
+  { viewerId = "", start = {}, last = {} }: Options = {},
+): Place | null {
   const [clubId, channelId, ...rest] = segments;
   const club = clubId === undefined ? (clubs.find(({ id }) => id === start.clubId) ?? clubs[0]) : byId(clubs, clubId);
   if (!club || rest.length > 0) return null;
 
-  const open = club.channels.filter(isOpen);
+  const open = sortChannels(club.channels.filter(isOpen));
   if (channelId !== undefined) {
     const channel = byId(open, channelId);
     if (channel) return { club, channel, isListOnPhone: false };
     const direct = findDirect(club, channelId, viewerId);
     return direct ? { club, channel, direct, isListOnPhone: false } : null;
   }
-  const channel = open.find(({ id }) => id === start.channelId) ?? open[0];
-  return { club, channel, isListOnPhone: clubId !== undefined || !channel };
+  const lastId = (clubId !== undefined && last[clubId]) || "";
+  const direct = byId(club.directMessages, lastId);
+  const channel = direct ? undefined : (byId(open, lastId) ?? open.find(({ id }) => id === start.channelId) ?? open[0]);
+  return { club, channel, direct, isListOnPhone: clubId !== undefined || !(channel ?? direct) };
 }
 
 function findDirect(club: Club, segment: string, viewerId: string): Place["direct"] {

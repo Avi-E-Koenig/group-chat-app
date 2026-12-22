@@ -7,7 +7,7 @@ const channel = (id: string) => ({
   isPrivate: false,
   name: id,
   topic: "",
-  isMain: false,
+  isMain: id === "thursday",
   createdBy: null,
   memberIds: [],
 });
@@ -33,13 +33,13 @@ const clubs = [
   club("film", [{ id: "committee", isPrivate: true }, channel("friday")]),
   club("quiet", []),
 ];
-const find = (path: string, start = {}) => {
-  const place = findPlace(clubs, path.split("/").filter(Boolean), start);
+const find = (path: string, start = {}, last = {}) => {
+  const place = findPlace(clubs, path.split("/").filter(Boolean), { start, last });
   return place && [place.club.id, place.channel?.id, place.isListOnPhone];
 };
 
 describe("findPlace", () => {
-  it("starts in the first club's first channel, unless told otherwise", () => {
+  it("starts in the first club's main channel, unless told otherwise", () => {
     expect(find("")).toEqual(["run", "thursday", false]);
     expect(find("", { clubId: "film", channelId: "friday" })).toEqual(["film", "friday", false]);
     expect(findPlace([], [])).toBeNull();
@@ -51,14 +51,24 @@ describe("findPlace", () => {
     expect(find("quiet")).toEqual(["quiet", undefined, true]);
   });
 
+  it("returns to where they last were in a club, while that is still theirs", () => {
+    expect(find("run", {}, { run: "race", film: "friday" })).toEqual(["run", "race", true]);
+    expect(find("", {}, { run: "race" })).toEqual(["run", "thursday", false]);
+    expect(find("run", {}, { run: "gone" })).toEqual(["run", "thursday", true]);
+    expect(findPlace(clubs, ["run"], { last: { run: "run-dm" } })).toMatchObject({
+      channel: undefined,
+      direct: { id: "run-dm" },
+    });
+  });
+
   it("opens a direct message by its own address, or by the person's even before there is one", () => {
-    const direct = (segment: string) => findPlace(clubs, ["run", segment], {}, "ann")?.direct;
+    const direct = (segment: string) => findPlace(clubs, ["run", segment], { viewerId: "ann" })?.direct;
     expect(direct("run-dm")).toEqual({ id: "run-dm", personId: "ben" });
     expect(direct("@ben")).toEqual({ id: "run-dm", personId: "ben" });
     expect(direct("run-old")).toEqual({ id: "run-old", personId: null });
     expect(direct("@cat")).toEqual({ personId: "cat" });
     for (const nobody of ["@ann", "@dan", "@", "film-dm"])
-      expect(findPlace(clubs, ["run", nobody], {}, "ann")).toBeNull();
+      expect(findPlace(clubs, ["run", nobody], { viewerId: "ann" })).toBeNull();
   });
 
   it.each(["other", "other/race", "film/race", "film/committee", "run/run-unjoined", "run/race/more"])(

@@ -9,8 +9,10 @@ import type { Club, Person } from "@/lib/domain/chat";
 import type { Counts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
 import { CountBadge, countText, directTally } from "./count-badge";
+import { sortDirect } from "./list-order";
 import { FORMER_MEMBER, PeopleList, PersonRow, ROW_BUTTON, sortPeople } from "./people-list";
 import { linkTo } from "./place";
+import { useHeldOrder } from "./use-held-order";
 
 type Props = {
   club: Club;
@@ -19,12 +21,30 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   currentId: string | undefined;
   unread: ReadonlyMap<string, Counts>;
+  moved: ReadonlyMap<string, number>;
+  /** Leaves out what they have read, except where they are. */
+  unreadOnly: boolean;
   onMessage: (personId: string) => void;
 };
 
 /** Their conversations with one other person, below the club's channels. */
-export function DirectMessages({ club, clubHref, viewerId, people, currentId, unread, onMessage }: Props) {
+export function DirectMessages({
+  club,
+  clubHref,
+  viewerId,
+  people,
+  currentId,
+  unread,
+  moved,
+  unreadOnly,
+  onMessage,
+}: Props) {
   const [choosing, setChoosing] = useState(false);
+  const { order, handlers } = useHeldOrder(sortDirect(club.directMessages, moved).map(({ id }) => id));
+  const shown = order.flatMap((id) => {
+    const direct = club.directMessages.find((item) => item.id === id);
+    return direct && (!unreadOnly || unread.has(id) || id === currentId) ? [direct] : [];
+  });
   return (
     <div>
       <div className="flex items-center justify-between pb-2 pl-2.5">
@@ -39,8 +59,8 @@ export function DirectMessages({ club, clubHref, viewerId, people, currentId, un
           <Plus aria-hidden size={18} strokeWidth={1.75} />
         </button>
       </div>
-      <ul className="flex flex-col gap-1 tablet:gap-0.5">
-        {club.directMessages.map(({ id, personId }) => {
+      <ul {...handlers} className="flex flex-col gap-1 tablet:gap-0.5">
+        {shown.map(({ id, personId }) => {
           const person = (personId && people.get(personId)) || FORMER_MEMBER;
           const counts = unread.get(id);
           const current = id === currentId;

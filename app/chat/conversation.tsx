@@ -23,6 +23,8 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   unreadElsewhere: Tally;
   onBack: () => void;
+  onList: () => void;
+  isListOpen: boolean;
   /** They left the channel, or it's deleted. */
   onGone: () => void;
   onPerson: (id: string) => void;
@@ -32,7 +34,8 @@ type Props = {
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
 export function Conversation(props: Props) {
-  const { source, channel, direct, club, unreadElsewhere, onBack, onGone, onPerson, autoFocus } = props;
+  const { source, channel, direct, club, unreadElsewhere, onBack, onList, isListOpen, onGone, onPerson, autoFocus } =
+    props;
   const [view, opened] = useChannel(source, (channel ?? direct)!.id);
   const other = (direct?.personId && props.people.get(direct.personId)) || FORMER_MEMBER;
   const isClosed = direct?.personId === null;
@@ -55,7 +58,7 @@ export function Conversation(props: Props) {
         title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
         topic={channel?.topic}
         unreadElsewhere={unreadElsewhere}
-        onBack={onBack}
+        {...{ onBack, onList, isListOpen }}
       >
         {channel && <ChannelDetails {...{ source, club, channel, people, online, onGone, onPerson }} />}
       </ConversationHeader>

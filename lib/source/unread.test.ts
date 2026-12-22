@@ -35,6 +35,24 @@ it("asks once more, not once each, for a burst of messages", async () => {
   expect(t.follow).toHaveBeenLastCalledWith(["a"]);
 });
 
+it("notes where something was sent, by anyone, since the first look", async () => {
+  const row = (channelId: string, latestSeq: number) => ({ ...at(latestSeq, latestSeq)[0]!, channelId });
+  const t = start([row("a", 5), row("b", 2)]);
+  await flush();
+  expect([...t.unread.store.getMoved()]).toEqual([]);
+  for (const rows of [
+    [row("a", 6), row("b", 2)],
+    [row("a", 6), row("b", 3)],
+    [row("a", 6), row("b", 3), row("new", 1)],
+  ]) {
+    t.backend.fetchUnread.mockResolvedValueOnce(rows);
+    t.tell({ type: "changed" });
+    await flush();
+  }
+  const moved = t.unread.store.getMoved();
+  expect([...moved.keys()].sort((a, b) => moved.get(b)! - moved.get(a)!)).toEqual(["b", "a"]);
+});
+
 it("doesn't bring a count back when an older answer arrives after reading", async () => {
   const t = start();
   await flush();

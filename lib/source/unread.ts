@@ -9,11 +9,14 @@ export type Counts = Pick<Unread, "count" | "mentions">;
 export type UnreadStore = {
   /** Only channels with something unread. The same map until something changes. */
   getCounts: () => ReadonlyMap<string, Counts>;
+  /** Where something was sent since the page was opened, anyone's. A higher number is later. */
+  getMoved: () => ReadonlyMap<string, number>;
   /** Watches every channel they are in from the first listener until the last one leaves. */
   subscribe: (listener: () => void) => () => void;
 };
 
 const NONE: ReadonlyMap<string, Counts> = new Map();
+const NOTHING_MOVED: ReadonlyMap<string, number> = new Map();
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 type Listeners = {
@@ -28,6 +31,9 @@ type Listeners = {
 export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Listeners) {
   let rows: Unread[] = [];
   let counts = NONE;
+  let moved = NOTHING_MOVED;
+  let moves = 0;
+  const latest = new Map<string, number>();
   /** How far they have read as far as this device knows, which can be ahead of the server. */
   const read = new Map<string, number>();
   /** What the server is known to have. */
@@ -68,6 +74,15 @@ export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Li
     for (const listener of listeners) listener();
   }
 
+  /** The first look only says where everything stands. */
+  function noticeMoves() {
+    const news = rows.filter(({ channelId, latestSeq }) => latestSeq > (latest.get(channelId) ?? Infinity));
+    for (const { channelId, latestSeq } of rows) latest.set(channelId, latestSeq);
+    if (news.length === 0) return;
+    moved = new Map([...moved, ...news.map(({ channelId }): [string, number] => [channelId, ++moves])]);
+    for (const listener of listeners) listener();
+  }
+
   /** The server has this. True if it is news to this device. */
   function learn(channelId: string, seq: number): boolean {
     stored.set(channelId, Math.max(stored.get(channelId) ?? 0, seq));
@@ -93,6 +108,7 @@ export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Li
       rows = answer.filter(({ channelId }) => !refused.has(channelId));
       for (const { channelId, readSeq } of rows) learn(channelId, readSeq);
       watch?.follow(rows.map(({ channelId }) => channelId).filter((id) => !isClosed(id)));
+      noticeMoves();
       changed();
       // The server already had the position, so this answer was simply older. Otherwise saving it asks again.
       // Only once: a server that keeps disagreeing must not be asked forever.
@@ -136,6 +152,7 @@ export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Li
 
   const store: UnreadStore = {
     getCounts: () => counts,
+    getMoved: () => moved,
     subscribe(listener) {
       listeners.add(listener);
       if (!watch) {
@@ -194,3 +211,4 @@ export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Li
 }
 
 export const noCounts = () => NONE;
+export const nothingMoved = () => NOTHING_MOVED;
