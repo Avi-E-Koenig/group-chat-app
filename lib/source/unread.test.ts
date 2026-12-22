@@ -125,3 +125,17 @@ it("doesn't keep asking a server that never agrees", async () => {
   expect(t.backend.fetchUnread).toHaveBeenCalledTimes(2);
   expect(countOf(t)).toBe(3);
 });
+
+it("doesn't show that count again when an older answer arrives", async () => {
+  const t = start();
+  await flush();
+  let answer!: (rows: ReturnType<typeof at>) => void;
+  t.backend.fetchUnread
+    .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    .mockRejectedValue(new Error("down"));
+  t.tell({ type: "changed" });
+  t.unread.drop("a");
+  answer(at(9, 3));
+  await flush();
+  expect(countOf(t)).toBe(0);
+});

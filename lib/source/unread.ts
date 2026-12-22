@@ -25,6 +25,8 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
   /** What the server is known to have. */
   const stored = new Map<string, number>();
   const saving = new Set<string>();
+  /** Refused since the running request began, so its answer may still have them. */
+  const refused = new Set<string>();
   const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let saveFailures = 0;
   const listeners = new Set<() => void>();
@@ -73,13 +75,14 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
     if (loading) return void (again = true);
     clearTimeout(retryTimer);
     loading = true;
+    refused.clear();
     again = false;
     const asked = visit;
     try {
       const answer = await backend.fetchUnread();
       if (asked !== visit) return;
       failures = 0;
-      rows = answer;
+      rows = answer.filter(({ channelId }) => !refused.has(channelId));
       for (const { channelId, readSeq } of rows) learn(channelId, readSeq);
       watch?.follow(rows.map(({ channelId }) => channelId));
       changed();
@@ -158,6 +161,7 @@ export function createUnread(backend: Watched, onRead: (channelId: string, seq: 
     readUpTo,
     /** They were turned away from this channel, so its count goes at once. */
     drop(channelId: string) {
+      refused.add(channelId);
       rows = rows.filter((row) => row.channelId !== channelId);
       changed();
       void load();

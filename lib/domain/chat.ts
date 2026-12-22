@@ -8,6 +8,8 @@ export type OpenChannel = {
   /** People only, as in the club. */
   memberIds: string[];
 };
+/** Enough to show a mention of it. */
+export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate">;
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
@@ -20,7 +22,7 @@ export type Club = {
   memberIds: string[];
   channels: (OpenChannel | HiddenChannel)[];
   /** Public channels they haven't joined: a message can mention those too. */
-  unjoined: OpenChannel[];
+  unjoined: ListedChannel[];
 };
 
 /** A message as it is stored. */
@@ -67,7 +69,9 @@ export function firstPageStart({ latestSeq, readSeq, count }: Pick<Unread, "late
 /** The most messages one request returns. */
 export const MAX_PAGE = 500;
 
-export const isOpen = (channel: Club["channels"][number]): channel is OpenChannel => channel.name !== undefined;
+export const isOpen = <Channel extends { name?: string }>(
+  channel: Channel,
+): channel is Exclude<Channel, HiddenChannel> => channel.name !== undefined;
 
 /** `unread` comes with the first page only, from the same moment as the rows. */
 export type Page = { rows: Row[]; latestSeq: number; unread?: Pick<Unread, "readSeq" | "count"> };

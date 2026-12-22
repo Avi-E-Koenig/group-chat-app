@@ -1,5 +1,5 @@
-import type { Club, Person } from "./chat.ts";
-import { isOpen } from "./chat.ts";
+import type { Mentionable } from "./body.ts";
+import { isOpen, type Person } from "./chat.ts";
 
 /** A name chosen from the suggestions: `text.slice(start, end)` shows it, and `token` is what gets sent. */
 type Mention = { start: number; end: number; token: string };
@@ -104,5 +104,5 @@ export type SuggestFrom = {
   people: ReadonlyMap<string, Person>;
   memberIds: readonly string[];
   viewerId: string;
-  channels: Club["channels"];
+  channels: readonly Mentionable[];
 };

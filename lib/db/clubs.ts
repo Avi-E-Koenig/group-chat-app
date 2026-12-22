@@ -37,17 +37,6 @@ export async function readClub(tx: Tx): Promise<{ club: Club; people: Person[] }
     .select({ id: profiles.id, name: profiles.displayName, avatarSeed: profiles.avatarSeed })
     .from(profiles);
 
-  const open = (joined: boolean) =>
-    channels
-      .filter((channel) => channel.joined === joined)
-      .map(({ id, kind, name, topic, memberIds }) => ({
-        id,
-        isPrivate: kind === "private",
-        name,
-        topic: topic ?? "",
-        memberIds,
-      }));
-
   return {
     club: {
       id: club.id,
@@ -55,8 +44,16 @@ export async function readClub(tx: Tx): Promise<{ club: Club; people: Person[] }
       crest: club.crest,
       colorPair: club.colorPair,
       memberIds: members.map(({ id }) => id),
-      channels: open(true),
-      unjoined: open(false),
+      channels: channels
+        .filter(({ joined }) => joined)
+        .map(({ id, kind, name, topic, memberIds }) => ({
+          id,
+          isPrivate: kind === "private",
+          name,
+          topic: topic ?? "",
+          memberIds,
+        })),
+      unjoined: channels.filter(({ joined }) => !joined).map(({ id, name }) => ({ id, name, isPrivate: false })),
     },
     people,
   };
