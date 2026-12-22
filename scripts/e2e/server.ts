@@ -31,8 +31,8 @@ await owner.query(`
   WITH club AS (
     INSERT INTO clubs (name, crest, color_pair, created_at) VALUES ('Second Shift', 'film', 'petrol', now() + interval '1 hour') RETURNING id
   ), people AS (
-    INSERT INTO club_members (club_id, profile_id)
-      SELECT club.id, u.id FROM club, auth."user" u WHERE u.email IN ('avery@usuals.example', 'billie@usuals.example')
+    INSERT INTO club_members (club_id, profile_id, role)
+      SELECT club.id, u.id, CASE u.email WHEN 'avery@usuals.example' THEN 'owner' ELSE 'member' END::club_role FROM club, auth."user" u WHERE u.email IN ('avery@usuals.example', 'billie@usuals.example')
       RETURNING profile_id
   ), channels AS (
     INSERT INTO conversations (club_id, kind, name, topic)

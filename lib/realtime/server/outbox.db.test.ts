@@ -84,11 +84,12 @@ describe("issueToken", () => {
   it.each([
     ["signing out", "DELETE FROM auth.session WHERE user_id = 'ann'"],
     ["leaving a channel", "DELETE FROM conversation_members WHERE profile_id = 'ann' AND conversation_id = 'open'"],
-    ["leaving the club", "DELETE FROM club_members WHERE profile_id = 'ann'"],
+    ["leaving the club", "DELETE FROM club_members WHERE profile_id = 'ben'"],
   ])("makes %s wait until the token exists, so the revocation covers it", async (_name, removal) => {
+    const userId = removal.includes("'ben'") ? "ben" : "ann";
     const order: string[] = [];
     let removing: Promise<unknown> | undefined;
-    await issueToken(db.app, { id: "s_ann", userId: "ann" }, async () => {
+    await issueToken(db.app, { id: `s_${userId}`, userId }, async () => {
       removing = db.owner.query(removal).then(() => order.push("removed"));
       await expect
         .poll(async () => {

@@ -1,0 +1,99 @@
+import type { Home, Row } from "../domain/chat.ts";
+import type { ClubDetails, Entry } from "../domain/club.ts";
+
+export type ClubsBackend = {
+  fetchHome: () => Promise<Home>;
+  create: (details: ClubDetails) => Promise<Entry>;
+  /** Both throw when they may not. */
+  edit: (clubId: string, details: ClubDetails) => Promise<unknown>;
+  resetInvite: (clubId: string) => Promise<unknown>;
+};
+
+export type ClubsStore = {
+  /** The same object until something changes. */
+  getHome: () => Home;
+  subscribe: (listener: () => void) => () => void;
+  /** Null when it didn't work. Once it answers, the new club is there. */
+  create: (details: ClubDetails) => Promise<Entry | null>;
+  edit: (clubId: string, details: ClubDetails) => Promise<boolean>;
+  resetInvite: (clubId: string) => Promise<boolean>;
+};
+
+const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
+
+/** `onChange` runs after the clubs, channels or people in them have changed. */
+export function createClubs(viewerId: string, backend: ClubsBackend, home: Home, onChange: () => void) {
+  const listeners = new Set<() => void>();
+  /** The newest message, by channel and author, that made us look for someone who isn't in the club. */
+  const looked = new Map<string, number>();
+  let running: Promise<boolean> | null = null;
+  let next: Promise<boolean> | null = null;
+  let failures = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function load(): Promise<boolean> {
+    clearTimeout(retryTimer);
+    try {
+      const latest = await backend.fetchHome();
+      failures = 0;
+      if (JSON.stringify(latest) === JSON.stringify(home)) return true;
+      home = latest;
+      for (const listener of listeners) listener();
+      onChange();
+      return true;
+    } catch {
+      retryTimer = setTimeout(refresh, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+      return false;
+    }
+  }
+
+  /** Settles once an answer that was asked for from now on has arrived, or false. One request at a time. */
+  function refresh(): Promise<boolean> {
+    if (!running) return (running = load().finally(() => (running = null)));
+    return (next ??= running.then(() => {
+      next = null;
+      return refresh();
+    }));
+  }
+
+  /**
+   * Looks again either way: a request that seemed to fail may still have arrived. It only counts as done once what it
+   * changed is here: a new invite link that can't be shown would leave the old one on screen.
+   */
+  async function change<T>(request: () => Promise<T>, failed: T): Promise<T> {
+    const result = await request().catch(() => failed);
+    return (await refresh()) ? result : failed;
+  }
+
+  const store: ClubsStore = {
+    getHome: () => home,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    create: (details) => change<Entry | null>(() => backend.create(details), null),
+    edit: (clubId, details) => change(() => backend.edit(clubId, details).then(() => true), false),
+    resetInvite: (clubId) => change(() => backend.resetInvite(clubId).then(() => true), false),
+  };
+
+  return {
+    store,
+    refresh,
+    /**
+     * Someone who isn't in the club has written: they have either just joined or left since. A newer message from them
+     * is a reason to look again, and the same one isn't.
+     */
+    meet(channelId: string, rows: Pick<Row, "authorId" | "seq">[]) {
+      const club = home.clubs.find(({ channels }) => channels.some(({ id }) => id === channelId));
+      if (!club) return;
+      let isNews = false;
+      for (const { authorId, seq } of rows) {
+        const key = `${channelId}:${authorId}`;
+        if (authorId === viewerId || club.memberIds.includes(authorId) || seq <= (looked.get(key) ?? 0)) continue;
+        looked.set(key, seq);
+        isNews = true;
+      }
+      if (isNews) void refresh();
+    },
+  };
+}

@@ -2,6 +2,9 @@ import { usePathname } from "next/navigation";
 import type { MouseEvent } from "react";
 import { type Club, isOpen, type OpenChannel } from "@/lib/domain/chat";
 
+/** Where a club starts: `/app/new`. No club has this id. */
+export const NEW = "new";
+
 export type Place = {
   club: Club;
   /** Undefined when they aren't in any of the club's channels. */

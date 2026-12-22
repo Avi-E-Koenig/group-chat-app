@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { readClubs } from "../../db/clubs.ts";
+import { createClub, editClub, readClubs, resetInvite } from "../../db/clubs.ts";
 import {
   deleteMessage,
   editMessage,
@@ -55,33 +55,46 @@ describeChatSource("member", async () => {
   };
 
   return {
-    source: createChatSource({
-      viewerId: "cat",
-      fetchMessages: (id, after) =>
-        runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {
-          throw error instanceof NotAMember ? new NoAccess() : error;
-        }),
-      fetchOlder: (id, before, from) =>
-        runAs(db.app, "cat", (tx) => readOlder(tx, id, before, from), SNAPSHOT).catch((error: unknown) => {
-          throw error instanceof NotAMember ? new NoAccess() : error;
-        }),
-      send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
-      edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
-      remove: async ({ id }) => changed(await runAs(db.app, "cat", (tx) => deleteMessage(tx, id))),
-      connect(_id, listen) {
-        listeners.add(listen);
-        return () => listeners.delete(listen);
+    source: createChatSource(
+      {
+        viewerId: "cat",
+        clubs: {
+          fetchHome: () => runAs(db.app, "cat", readClubs),
+          create: async (details) => (await runAs(db.app, "cat", (tx) => createClub(tx, details)))!,
+          async edit(clubId, details) {
+            if (!(await runAs(db.app, "cat", (tx) => editClub(tx, clubId, details)))) throw new NoAccess();
+          },
+          async resetInvite(clubId) {
+            if (!(await runAs(db.app, "cat", (tx) => resetInvite(tx, clubId)))) throw new NoAccess();
+          },
+        },
+        fetchMessages: (id, after) =>
+          runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {
+            throw error instanceof NotAMember ? new NoAccess() : error;
+          }),
+        fetchOlder: (id, before, from) =>
+          runAs(db.app, "cat", (tx) => readOlder(tx, id, before, from), SNAPSHOT).catch((error: unknown) => {
+            throw error instanceof NotAMember ? new NoAccess() : error;
+          }),
+        send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
+        edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
+        remove: async ({ id }) => changed(await runAs(db.app, "cat", (tx) => deleteMessage(tx, id))),
+        connect(_id, listen) {
+          listeners.add(listen);
+          return () => listeners.delete(listen);
+        },
+        sendTyping() {},
+        fetchUnread: () => runAs(db.app, "cat", (tx) => readUnread(tx)),
+        async markRead(id, seq) {
+          await runAs(db.app, "cat", (tx) => markRead(tx, id, seq));
+        },
+        watch(listen) {
+          watchers.add(listen);
+          return { follow() {}, stop: () => watchers.delete(listen) };
+        },
       },
-      sendTyping() {},
-      fetchUnread: () => runAs(db.app, "cat", (tx) => readUnread(tx)),
-      async markRead(id, seq) {
-        await runAs(db.app, "cat", (tx) => markRead(tx, id, seq));
-      },
-      watch(listen) {
-        watchers.add(listen);
-        return { follow() {}, stop: () => watchers.delete(listen) };
-      },
-    }),
+      await runAs(db.app, "cat", readClubs),
+    ),
     channelId: "open",
     forbiddenId: "secret",
     async otherPosts(body, { silently = false } = {}) {
@@ -116,7 +129,7 @@ it("loads the club with only the channels the member has joined", async () => {
 it("keeps the clubs of someone in two of them apart", async () => {
   await db.owner.query(`
     INSERT INTO clubs (id, name, crest, color_pair, created_at) VALUES ('book', 'Book', 'book', 'petrol', now() + interval '1 hour');
-    INSERT INTO club_members (club_id, profile_id) VALUES ('book', 'cat'), ('book', 'ann');
+    INSERT INTO club_members (club_id, profile_id, role) VALUES ('book', 'cat', 'member'), ('book', 'ann', 'owner');
     INSERT INTO conversations (id, club_id, kind, name) VALUES ('friday', 'book', 'public', 'friday'), ('board', 'book', 'private', 'board');
     INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('friday', 'cat'), ('board', 'ann')`);
   const { clubs } = await runAs(db.app, "cat", readClubs);

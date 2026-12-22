@@ -1,64 +1,103 @@
 "use client";
 
 import { Lock } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
-import { type Club, isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { Counts } from "@/lib/source/unread";
+import { ClubActions } from "./club-actions";
 import { ClubSwitcher, sumCounts } from "./club-switcher";
 import { Conversation } from "./conversation";
 import { CountBadge, countText } from "./count-badge";
 import { Crest } from "./crest";
-import { findPlace, linkTo, type Place, type Start, useSegments } from "./place";
+import { findPlace, linkTo, NEW, type Place, type Start, useSegments } from "./place";
+import { StartClub } from "./start-club";
+import { useHome } from "./use-home";
 import { useUnread } from "./use-unread";
 
 type Props = {
   source: ChatSource;
-  clubs: Club[];
-  /** From all the clubs together. */
-  people: Person[];
   /** The address everything here hangs under. */
   base: string;
   /** What opens at `base` itself, if not the first club. */
   start?: Start;
+  /** How to get into a club that exists. */
+  join: ReactNode;
   /** Shown at the foot of the channel list. */
   account?: ReactNode;
 };
 
 /** For members and guests alike. Which club and channel are open lives in the address, so Back works. */
-export function ClubsView({ source, clubs, people, base, start, account }: Props) {
-  const place = findPlace(clubs, useSegments(base), start);
+export function ClubsView({ source, base, start, join, account }: Props) {
+  const { clubs, people } = useHome(source);
+  const segments = useSegments(base);
+  const isNew = segments.length === 1 && segments[0] === NEW;
+  const isStart = isNew || (clubs.length === 0 && segments.length === 0);
+  const place = isStart ? null : findPlace(clubs, segments, start);
   const unread = useUnread(source);
-  const switcher = <ClubSwitcher clubs={clubs} currentId={place?.club.id} base={base} unread={unread} />;
+  const frame = useRef<HTMLDivElement>(null);
+  /** The form that had the focus is gone once the club is there. */
+  const justStarted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!place || place.club.id !== justStarted.current) return;
+    justStarted.current = null;
+    frame.current?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
+  }, [place]);
 
-  if (!place) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col tablet:flex-row">
-        {switcher}
-        <main className="flex flex-col items-start gap-3 px-4 py-10 tablet:px-8">
-          <h1 className="font-display text-display-md">There’s nothing here for you</h1>
-          <p className="text-base text-ink-2">
-            The club or channel may be gone, or you’re not in it. If someone sent you here, ask them.
-          </p>
-          <a {...linkTo(base)} className="focus-ring rounded-xs py-2 text-base underline underline-offset-4">
-            Go to your clubs
-          </a>
+  return (
+    <div ref={frame} className="flex min-h-0 flex-1 flex-col tablet:flex-row">
+      <ClubSwitcher
+        clubs={clubs}
+        currentId={place?.club.id}
+        base={base}
+        unread={unread}
+        className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
+      />
+      {place ? (
+        <ClubView source={source} place={place} people={people} base={base} account={account} unread={unread} />
+      ) : (
+        <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
+          {isStart ? (
+            <StartClub
+              clubs={source.clubs}
+              isFirst={clubs.length === 0}
+              onCreated={(clubId) => {
+                justStarted.current = clubId;
+                window.history.pushState(null, "", `${base}/${clubId}`);
+              }}
+              join={join}
+            />
+          ) : (
+            <NothingHere base={base} />
+          )}
+          {account && <div className="w-full max-w-105 rounded-md bg-club p-3">{account}</div>}
         </main>
-      </div>
-    );
-  }
-  return <ClubView {...{ source, place, people, base, account, unread, switcher }} />;
+      )}
+    </div>
+  );
 }
 
-type ClubViewProps = Pick<Props, "source" | "people" | "base" | "account"> & {
+const NothingHere = ({ base }: { base: string }) => (
+  <div className="flex flex-col items-start gap-3">
+    <h1 className="font-display text-display-md">There’s nothing here for you</h1>
+    <p className="text-base text-ink-2">
+      The club or channel may be gone, or you’re not in it. If someone sent you here, ask them.
+    </p>
+    <a {...linkTo(base)} className="focus-ring rounded-xs py-2 text-base underline underline-offset-4">
+      Go to your clubs
+    </a>
+  </div>
+);
+
+type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
+  people: Person[];
   unread: ReadonlyMap<string, Counts>;
-  switcher: ReactNode;
 };
 
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
-function ClubView({ source, place, people, base, account, unread, switcher }: ClubViewProps) {
+function ClubView({ source, place, people, base, account, unread }: ClubViewProps) {
   const { club, channel, isListOnPhone } = place;
   // Someone who left this club is a former member here, even if they are in another one of the viewer's clubs.
   const byId = useMemo(() => {
@@ -72,7 +111,6 @@ function ClubView({ source, place, people, base, account, unread, switcher }: Cl
       <div
         className={`${isListOnPhone ? "flex" : "hidden"} min-h-0 w-full flex-col tablet:flex tablet:w-auto tablet:flex-row`}
       >
-        {switcher}
         <nav
           data-club={club.colorPair}
           aria-label={`${club.name} channels`}
@@ -86,9 +124,12 @@ function ClubView({ source, place, people, base, account, unread, switcher }: Cl
               {/* On a phone the list is a screen of its own, so it needs the page's main heading. */}
               {isListOnPhone && <h1 className={`${CLUB_NAME} tablet:hidden`}>{club.name}</h1>}
               <h2 className={`${CLUB_NAME} ${isListOnPhone ? "hidden tablet:block" : ""}`}>{club.name}</h2>
-              <p className="text-sm">{club.memberIds.length} members</p>
+              <p className="text-sm">
+                {club.memberIds.length} {club.memberIds.length === 1 ? "member" : "members"}
+              </p>
             </div>
           </div>
+          <ClubActions key={club.id} club={club} clubs={source.clubs} />
           <div>
             <h2 className="px-2.5 pb-2 font-display text-display-2xs uppercase">Channels</h2>
             <ul className="flex flex-col gap-1 tablet:gap-0.5">

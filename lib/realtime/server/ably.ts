@@ -19,6 +19,8 @@ export function createAbly(key: string) {
 
     publishHint: (hint: Hint) => client.channels.get(hintsChannel(hint.channelId)).publish("hint", hint),
 
+    publishClubs: (userId: string) => client.channels.get(userChannel(userId)).publish("clubs", null),
+
     publishRead: (userId: string, notice: ReadNotice) =>
       client.channels.get(userChannel(userId)).publish("read", notice),
   };

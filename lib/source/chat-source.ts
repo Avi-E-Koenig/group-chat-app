@@ -1,4 +1,4 @@
-import { NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
+import { type Home, NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
 import {
   type ChannelEvent,
   type ChannelState,
@@ -8,6 +8,7 @@ import {
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
+import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createUnread, type UnreadStore } from "./unread.ts";
 
 /** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
@@ -28,12 +29,15 @@ export type BackendEvent =
 export type WatchEvent =
   /** Something may be new: a message, a fresh connection, or the tab came back. */
   | { type: "changed" }
+  /** Their clubs, channels or role may have changed, and anything above may have too. */
+  | { type: "clubs" }
   /** They read this on another device. */
   | { type: "read"; channelId: string; seq: number };
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = {
   viewerId: string;
+  clubs: ClubsBackend;
   /**
    * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far.
    * Throws `NoAccess` when the viewer isn't in the channel.
@@ -107,6 +111,7 @@ export type OpenedChannel = {
 /** The one interface the screens talk to, for members and guests alike. */
 export type ChatSource = {
   viewerId: string;
+  clubs: ClubsStore;
   channel: (channelId: string) => OpenedChannel;
   unread: UnreadStore;
 };
@@ -115,15 +120,25 @@ const TYPING_SECONDS = 4;
 const TYPING_EVERY_MS = 2000;
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
-export function createChatSource(backend: Backend): ChatSource {
+/** `home` is what the page was opened with. */
+export function createChatSource(backend: Backend, home: Home): ChatSource {
   const channels = new Map<string, ReturnType<typeof openChannelView>>();
-  const unread = createUnread(backend, (channelId, seq) => channels.get(channelId)?.readElsewhere(seq));
+  const clubs = createClubs(backend.viewerId, backend.clubs, home, () => unread.look());
+  const unread = createUnread(backend, {
+    onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
+    onClubs: () => void clubs.refresh(),
+  });
   return {
     viewerId: backend.viewerId,
     unread: unread.store,
+    clubs: clubs.store,
     channel(channelId) {
       let channel = channels.get(channelId);
-      if (!channel) channels.set(channelId, (channel = openChannelView(backend, channelId, unread)));
+      if (!channel)
+        channels.set(
+          channelId,
+          (channel = openChannelView(backend, channelId, unread, (rows) => clubs.meet(channelId, rows))),
+        );
       return channel.opened;
     },
   };
@@ -131,7 +146,7 @@ export function createChatSource(backend: Backend): ChatSource {
 
 type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead" | "drop">;
 
-function openChannelView(backend: Backend, channelId: string, reads: Reads) {
+function openChannelView(backend: Backend, channelId: string, reads: Reads, meet: (rows: Row[]) => void) {
   let state: ChannelState<Row> = openChannel();
   let noAccess = false;
   let connection: Connection = "connected";
@@ -228,6 +243,7 @@ function openChannelView(backend: Backend, channelId: string, reads: Reads) {
         line = count > 0 && readSeq < page.latestSeq ? { after: readSeq, count } : null;
       }
       apply({ type: "received", ...page });
+      meet(page.rows);
     } catch (error) {
       if (asked !== visit) return;
       // `stale` means we were told to look again after asking, so a refusal may be out of date.

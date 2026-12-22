@@ -6,7 +6,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Puts the sample run club with two channels in the database and lets the given profiles in. Its authors become
- * profiles without a sign-in. Safe to repeat: an existing club is kept, and only missing members are added.
+ * profiles without a sign-in, and the first person let in owns it. Safe to repeat: an existing club is kept, and only
+ * missing members are added.
  *
  * It starts from the guest data, which has already dropped agents, replies and anything private.
  */
@@ -18,14 +19,18 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
 
   await client.query("BEGIN");
   try {
-    const { rows: existing } = await client.query("SELECT id FROM clubs WHERE name = $1 ORDER BY created_at LIMIT 1", [
-      club.name,
-    ]);
+    const { rows: existing } = await client.query(
+      // Anyone can give their club this name, so it also has to be one of theirs.
+      `SELECT id FROM clubs c WHERE name = $1
+         AND EXISTS (SELECT FROM club_members m WHERE m.club_id = c.id AND m.profile_id = ANY($2))
+       ORDER BY created_at LIMIT 1`,
+      [club.name, memberIds],
+    );
     let clubId: string = existing[0]?.id;
     if (!clubId) {
       const inserted = await client.query(
-        "INSERT INTO clubs (name, crest, color_pair) VALUES ($1, $2, $3) RETURNING id",
-        [club.name, club.crest, club.colorPair],
+        "INSERT INTO clubs (name, description, crest, color_pair) VALUES ($1, $2, $3, $4) RETURNING id",
+        [club.name, club.description, club.crest, club.colorPair],
       );
       clubId = inserted.rows[0].id;
 
@@ -41,8 +46,8 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
       }
       for (const channel of club.channels.filter(({ id }) => CHANNELS.includes(id))) {
         const { rows } = await client.query(
-          "INSERT INTO conversations (club_id, kind, name, topic, created_at) VALUES ($1, 'public', $2, $3, clock_timestamp()) RETURNING id",
-          [clubId, channel.name, "topic" in channel ? channel.topic : ""],
+          "INSERT INTO conversations (club_id, kind, name, topic, is_main, created_at) VALUES ($1, 'public', $2, $3, $4, clock_timestamp()) RETURNING id",
+          [clubId, channel.name, "topic" in channel ? channel.topic : "", channel.id === CHANNELS[0]],
         );
         ids.set(channel.id, rows[0].id);
       }
@@ -69,10 +74,14 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
       }
     }
     for (const memberId of memberIds) {
-      await client.query("INSERT INTO club_members (club_id, profile_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
-        clubId,
-        memberId,
-      ]);
+      // The first of them owns it.
+      await client.query(
+        `INSERT INTO club_members (club_id, profile_id, role)
+         SELECT $1, $2, CASE WHEN EXISTS (SELECT FROM club_members WHERE club_id = $1 AND role = 'owner')
+           THEN 'member' ELSE 'owner' END::club_role
+         ON CONFLICT DO NOTHING`,
+        [clubId, memberId],
+      );
       await client.query(
         `INSERT INTO conversation_members (conversation_id, profile_id)
          SELECT id, $2 FROM conversations WHERE club_id = $1 AND kind = 'public' ON CONFLICT DO NOTHING`,

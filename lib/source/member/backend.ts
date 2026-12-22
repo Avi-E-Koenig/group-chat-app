@@ -27,17 +27,24 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       throw new SignedOut();
     }
     if (response.status === 404) throw new NoAccess();
-    if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+    // 409 has a reason to show.
+    if (!response.ok && response.status !== 409) throw new Error(`${path} answered ${response.status}`);
     return response;
   }
   const get = async (path: string) => (await request(path)).json();
   const pathOf = (channelId: string) => `/api/channels/${encodeURIComponent(channelId)}`;
 
-  const write = async (method: string, path: string, body?: object): Promise<Row> =>
+  const write = async <T = Row>(method: string, path: string, body?: object): Promise<T> =>
     (await request(path, { method, body: JSON.stringify(body) })).json();
 
   return {
     viewerId,
+    clubs: {
+      fetchHome: () => get("/api/clubs"),
+      create: (details) => write("POST", "/api/clubs", details),
+      edit: (clubId, details) => write("PATCH", `/api/clubs/${encodeURIComponent(clubId)}`, details),
+      resetInvite: (clubId) => write("POST", `/api/clubs/${encodeURIComponent(clubId)}/invite`),
+    },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>
       get(`${pathOf(channelId)}/messages?before=${before}${from === null ? "" : `&from=${from}`}`),

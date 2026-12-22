@@ -13,17 +13,27 @@ export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate">;
 /** A private channel the viewer isn't in. The server sends nothing else about it. */
 export type HiddenChannel = { id: string; isPrivate: true; name?: undefined };
 
+export type Role = "owner" | "admin" | "member";
+
 export type Club = {
   id: string;
   name: string;
+  description: string;
   crest: string;
   colorPair: string;
+  /** The viewer's own. */
+  role: Role;
+  /** Part of the link that lets people in. Guests have none. */
+  inviteCode?: string;
   /** People only: the guest and agents don't count. */
   memberIds: string[];
   channels: (OpenChannel | HiddenChannel)[];
   /** Public channels they haven't joined: a message can mention those too. */
   unjoined: ListedChannel[];
 };
+
+/** Everything about their clubs except what is said in them. `people` are those from all the clubs together. */
+export type Home = { clubs: Club[]; people: Person[] };
 
 /** A message as it is stored. */
 export type Row = {

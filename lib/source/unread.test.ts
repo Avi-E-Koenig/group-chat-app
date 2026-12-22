@@ -19,7 +19,7 @@ function start(first = at(5, 3)) {
     watch: vi.fn<Backend["watch"]>((listen) => ((tell = listen), { follow, stop })),
   };
   const onRead = vi.fn();
-  const unread = createUnread(backend, onRead);
+  const unread = createUnread(backend, { onRead, onClubs: () => {} });
   const leave = unread.store.subscribe(() => {});
   return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
 }

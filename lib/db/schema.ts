@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   index,
   integer,
@@ -10,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -38,14 +40,26 @@ export const profiles = pgTable("profiles", {
   createdAt: createdAt(),
 });
 
-export const clubs = pgTable("clubs", {
-  id: id(),
-  name: text("name").notNull(),
-  description: text("description").notNull().default(""),
-  crest: text("crest").notNull(),
-  colorPair: text("color_pair").notNull(),
-  createdAt: createdAt(),
-});
+export const clubs = pgTable(
+  "clubs",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    crest: text("crest").notNull(),
+    colorPair: text("color_pair").notNull(),
+    /** Whoever has it can join. Members may see it, and the owner and admins replace it. */
+    inviteCode: text("invite_code")
+      .notNull()
+      .unique()
+      .default(sql`replace(gen_random_uuid()::text, '-', '')`),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check("name_length", sql`length(btrim(${table.name})) between 1 and 60`),
+    check("description_length", sql`length(${table.description}) <= 200`),
+  ],
+);
 
 export const clubMembers = pgTable(
   "club_members",
@@ -59,7 +73,14 @@ export const clubMembers = pgTable(
     role: clubRole("role").notNull().default("member"),
     joinedAt: moment("joined_at").notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.clubId, table.profileId] }), index().on(table.profileId)],
+  (table) => [
+    primaryKey({ columns: [table.clubId, table.profileId] }),
+    index().on(table.profileId),
+    // At most one. A trigger makes sure that there is one.
+    uniqueIndex("one_owner_per_club")
+      .on(table.clubId)
+      .where(sql`${table.role} = 'owner'`),
+  ],
 );
 
 /** A public channel, a private channel or a DM. */
@@ -73,12 +94,20 @@ export const conversations = pgTable(
     kind: conversationKind("kind").notNull(),
     name: text("name"),
     topic: text("topic"),
+    /** The channel a club starts with. It can't be deleted. */
+    isMain: boolean("is_main").notNull().default(false),
+    /** Null for a DM, for the sample channels, and once that account is gone. */
+    createdBy: text("created_by").references(() => profiles.id, { onDelete: "set null" }),
     /** The newest message's seq. Locking this row is what makes seq gapless (ADR 0003). */
     lastSeq: integer("last_seq").notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => [
     index().on(table.clubId),
+    uniqueIndex("one_main_channel_per_club")
+      .on(table.clubId)
+      .where(sql`${table.isMain}`),
+    check("main_channel_is_public", sql`not ${table.isMain} or ${table.kind} = 'public'`),
     check("dms_have_no_name", sql`(${table.kind} = 'dm') = (${table.name} is null)`),
   ],
 );
