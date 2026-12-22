@@ -71,3 +71,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Claude** wrote plan v5 and ADRs 0010–0013. Next: the stage 1 spec.
 - **Avi** merged plan v5 ("proceed") and gave Claude permission to work through this task autonomously. Claude keeps merges, paid services and anything irreversible for Avi.
 - **Claude** wrote the stage 1 spec ([#8](https://github.com/Avi-E-Koenig/group-chat-app/issues/8)) and split it into eight tickets, then built the first one: the scaffold and CI skeleton.
+- **Claude** built the reconcile reducer (#13). Property tests found one hidden-gap bug, then **GPT** found a second one that the simulation was too kind to produce ([review](reviews/2026-12-22-reconcile-gpt.md)). Both are fixed. The simulation is harsher, and six deliberately planted bugs are each caught.
