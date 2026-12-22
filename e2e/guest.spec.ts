@@ -1,0 +1,81 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+// The stage's demo: someone comes online, types, and their message lands, without signing in.
+test("shows the club coming alive", async ({ page }) => {
+  await page.goto("/guest");
+  await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Guest mode" })).toContainText("Nothing you do is saved");
+  await expect(page.getByTestId("online")).not.toContainText("Nell");
+  await expect(page.getByTestId("online")).toContainText("Nell", { timeout: 8000 });
+  // Only this club's people: Kofi is online, but in another club.
+  await expect(page.getByTestId("online")).not.toContainText("Kofi");
+  await expect(page.getByText("Gareth is typing…")).toBeVisible({ timeout: 4000 });
+  const message = page.getByRole("article").filter({ hasText: "Head torch charged" });
+  await expect(message).toBeInViewport({ timeout: 8000 });
+  await expect(page.getByText("Gareth is typing…")).toBeHidden();
+  await expect(page.locator("[aria-live=polite]")).toHaveText(/Head torch charged/);
+});
+
+test("sends with Enter, adds a line with Shift+Enter, and saves nothing", async ({ page }) => {
+  const calls: string[] = [];
+  page.on("request", (request) => request.method() !== "GET" && calls.push(request.url()));
+  await page.goto("/guest");
+  const field = page.getByRole("textbox", { name: "Message #thursday-run" });
+  await field.pressSequentially("Two");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("lines");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("article").last()).toContainText("Two\nlines");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.reload();
+  await expect(page.getByRole("article").first()).toBeAttached();
+  await expect(page.getByText("Two\nlines")).toHaveCount(0);
+  expect(calls.filter((url) => new URL(url).origin === new URL(page.url()).origin)).toEqual([]);
+});
+
+test("moves through messages with the arrow keys, as one Tab stop", async ({ page }) => {
+  await page.goto("/guest");
+  const messages = page.getByRole("article");
+  await expect(messages.last()).toBeVisible();
+  await page.getByRole("textbox").focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(messages.last()).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(messages.nth(-2)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("textbox")).toBeFocused();
+});
+
+test("switches channels, and Back returns", async ({ page, viewport }) => {
+  await page.goto("/guest");
+  if (viewport!.width < 760) await page.getByRole("button", { name: "Back to channels" }).click();
+  await page.getByRole("link", { name: "race-day" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "race-day" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "thursday-run" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 1, name: "race-day" })).toBeHidden();
+});
+
+test("is accessible and never scrolls sideways", async ({ page }) => {
+  await page.goto("/guest");
+  await expect(page.getByRole("article").last()).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test("gives nothing of the private channel away in any response", async ({ page }) => {
+  const responses = new Map<string, Promise<string>>();
+  page.on("response", (response) => {
+    if (!/image|font/.test(response.headers()["content-type"] ?? "")) responses.set(response.url(), response.text());
+  });
+  await page.goto("/guest");
+  await expect(page.getByRole("article").last()).toBeVisible();
+  const urls = [...responses.keys()].map((url) => new URL(url).pathname);
+  expect(urls).toEqual(expect.arrayContaining(["/guest", "/api/guest", expect.stringMatching(/\.js$/)]));
+  for (const [url, text] of responses) {
+    const leaked = /Booking and money|Christmas screening|agent_pacer/.exec(await text);
+    expect(leaked, url).toBeNull();
+  }
+});

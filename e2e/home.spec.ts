@@ -17,9 +17,9 @@ test("never scrolls sideways", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("reaches the link by keyboard, with visible focus", async ({ page }) => {
+test("reaches the guest view by keyboard, with visible focus", async ({ page }) => {
   await page.keyboard.press("Tab");
-  const link = page.getByRole("link", { name: "Follow the build on GitHub" });
+  const link = page.getByRole("link", { name: "Look around as a guest" });
   await expect(link).toBeFocused();
   await expect(link).toHaveCSS("outline-style", "solid");
 });
