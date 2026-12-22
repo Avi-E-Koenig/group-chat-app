@@ -5,9 +5,11 @@ import { seedClub } from "./seed.ts";
 export const DEMO_ACCOUNTS = [
   { name: "Avery Demo", email: "avery@usuals.example" },
   { name: "Billie Demo", email: "billie@usuals.example" },
+  // Signs in after each deploy. Its own account, because signing out disturbs whoever else is using it.
+  { name: "Smoke Test", email: "smoke@avi-koenig.dev" },
 ];
 
-/** Two accounts that can sign in, both in the sample club. Existing ones keep their password. */
+/** Accounts that can sign in, all in the sample club. Existing ones keep their password. */
 export async function seedDemo(
   owner: pg.Client | pg.PoolClient,
   auth: ReturnType<typeof createAuth>,
