@@ -74,7 +74,9 @@ export function MessageList({
     const line = list.current?.querySelector<HTMLElement>("[data-new-line]");
     if (!line) return false;
     following.current = false;
-    line.scrollIntoView({ block: "start" });
+    // Not scrollIntoView: that also scrolls the page around the list, and takes the header off a phone's screen.
+    const view = scroller.current!;
+    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
     return true;
   };
 

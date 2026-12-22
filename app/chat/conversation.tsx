@@ -33,10 +33,10 @@ export function Conversation({ source, channel, club, people, unreadElsewhere, o
           type="button"
           onClick={onBack}
           aria-label={`Back to channels${unreadElsewhere > 0 ? `, ${countLabel(unreadElsewhere)} unread` : ""}`}
-          className="focus-ring relative grid size-11 shrink-0 place-items-center rounded-md tablet:hidden"
+          className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
         >
           <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
-          {unreadElsewhere > 0 && <CountBadge count={unreadElsewhere} className="absolute top-0 left-6" />}
+          {unreadElsewhere > 0 && <CountBadge count={unreadElsewhere} />}
         </button>
         <div className="min-w-0 flex-1">
           <h1 className="flex items-center gap-1 truncate font-display text-[1.5rem] leading-tight font-bold tablet:text-[1.875rem] desktop:text-display-lg desktop:leading-tight">

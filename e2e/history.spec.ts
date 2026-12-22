@@ -59,6 +59,7 @@ test("a channel opens at the first new message", async ({ page }) => {
   await link(page).click();
   await expect(page.getByText("New messages", { exact: true })).toBeInViewport();
   await expect(lap(page, 121)).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   await expect(lap(page, 240)).not.toBeInViewport();
 
   // Not read yet: they haven't seen the newest one.
