@@ -576,7 +576,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   // In Billie's open tab, without a refresh.
   await expect(billie.getByRole("link", { name: /^Avery Demo.*2 unread$/ })).toBeVisible();
   await expect(billie.getByRole("link", { name: `${name}, 2 unread` })).toBeAttached();
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-list.png" });
   await billie.getByRole("link", { name: "Avery Demo" }).click();
   await expect(message(billie, text)).toBeInViewport();
   // The conversation is new to Ably as well, so the first moments may pass without this.
@@ -595,8 +594,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
   }
-  await avery.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-open.png" });
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-phone.png" });
 
   // Cara is in the club, and there is no trace of it.
   const home = await (await cara.get("/api/clubs")).text();
@@ -619,7 +616,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await billie.goto(`/app/${clubId}`);
   await billie.getByRole("link", { name: /^general/ }).click();
   await message(billie, "hello all").getByRole("button", { name: "Avery Demo" }).click();
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-card.png" });
   await billie.getByRole("dialog").getByRole("button", { name: "Message" }).click();
   await expect(billie).toHaveURL(new RegExp(`${channelId}$`));
 
@@ -637,7 +633,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await expect(avery.getByRole("heading", { level: 1, name: "Former member" })).toBeVisible();
   await expect(message(avery, text)).toBeVisible();
   await expect(field).toHaveCount(0);
-  await avery.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-closed.png" });
   await expect(billie.getByRole("heading", { level: 1, name: /nothing here/ })).toBeVisible();
   await expect(billie.locator("body")).not.toContainText(text);
   await avery.reload();
