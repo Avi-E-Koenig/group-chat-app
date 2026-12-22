@@ -230,7 +230,7 @@ describe("mentions", () => {
 
   it.each([
     "INSERT INTO notifications (recipient_id, kind, conversation_id, message_id, seq) VALUES ('ben', 'mention', 'open', 'm_open', 1)",
-    "SELECT access.notify_mentioned(m) FROM messages m",
+    "SELECT access.notify_mentioned(id) FROM messages",
     "DELETE FROM notifications",
   ])("can't be forged or removed by the app: %s", async (query) => {
     await expect(runAs(db.app, "ann", (tx) => tx.execute(sql.raw(query)))).rejects.toMatchObject({
