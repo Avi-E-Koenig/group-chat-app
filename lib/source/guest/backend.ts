@@ -52,8 +52,11 @@ export function meetupsFromNow(data: GuestData): GuestData {
 
 type WatchIdle = (onChange: (isAway: boolean) => void) => () => void;
 
+/** `stopScript` is for when the guest leaves. What has happened by then stays, and the script doesn't start again. */
+type GuestBackend = Backend & { stopScript: () => void };
+
 /** Everything lives in this closure: a reload starts over, and nothing reaches a server. */
-export function createGuestBackend(data: GuestData, visibility: Visibility, watchIdle: WatchIdle): Backend {
+export function createGuestBackend(data: GuestData, visibility: Visibility, watchIdle: WatchIdle): GuestBackend {
   const shift = Date.now() - Date.parse(data.now);
   const messages = new Map(
     Object.entries(data.messages).map(([channelId, rows]) => [
@@ -65,7 +68,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   /** Newest first, so someone who just arrived is seen. */
   let present = new Map<string, PresenceState>([[data.viewerId, "online"], ...Object.entries(data.present)]);
   const presenceWatchers = new Set<() => void>();
-  let started = false;
+  let stopScript: (() => void) | undefined;
   const read = new Map(Object.entries(data.read));
   /** The threads the guest is in, by the message they hang from, with how far they have read. */
   const threadRead = new Map<string, number>();
@@ -419,12 +422,14 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 
     connect(channelId, listen) {
       connections.set(listen, channelId);
-      if (!started) {
-        // Once per visit, and it carries on when the guest moves to another channel.
-        started = true;
-        playScript(data.script, play, visibility);
-      }
+      // Once per visit, and it carries on when the guest moves to another channel.
+      stopScript ??= playScript(data.script, play, visibility);
       return () => connections.delete(listen);
+    },
+
+    stopScript() {
+      stopScript?.();
+      stopScript = () => {};
     },
 
     watchPresence(listen: (clubId: string, present: Present) => void) {

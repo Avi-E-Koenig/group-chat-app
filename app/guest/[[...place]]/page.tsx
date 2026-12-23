@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { GuestApp } from "../guest-app";
+import { GuestApp, PreloadClubs } from "../guest-app";
 
 export const metadata: Metadata = {
   title: "Look around · Usuals",
@@ -11,6 +11,7 @@ export const metadata: Metadata = {
 export default function GuestPage() {
   return (
     <div data-club="neutral" className="flex h-dvh flex-col bg-ground text-ink">
+      <PreloadClubs />
       <aside
         aria-label="Guest mode"
         className="flex items-center justify-between gap-4 bg-shell px-4 py-2 text-sm text-shell-text [--focus-color:white]"
