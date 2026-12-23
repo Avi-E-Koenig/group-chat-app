@@ -152,7 +152,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
             onLeave={leave}
           />
         ) : (
-          <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
+          <main className="relative flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
             {isStart ? (
               <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
             ) : (
@@ -270,7 +270,7 @@ function ClubView(props: ClubViewProps) {
           {...listHandlers}
           data-club={club.colorPair}
           aria-label={`${club.name} channels`}
-          className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-club p-4 text-on-club-muted [--focus-color:var(--accent)] tablet:w-68 tablet:flex-none"
+          className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-club p-4 text-on-club-muted [--focus-color:var(--accent)] tablet:w-68 tablet:flex-none"
         >
           <div className="flex items-center gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent text-club">

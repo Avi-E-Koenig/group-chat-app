@@ -6,7 +6,7 @@ import { presenceWord, usePresent } from "./use-presence";
 /** Scrolls on its own, so that what belongs to the whole dialog stays in view. */
 export function PeopleList({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <ul className="-mx-2 flex max-h-[40dvh] flex-col overflow-y-auto px-2" tabIndex={0} aria-label={label}>
+    <ul className="relative -mx-2 flex max-h-[40dvh] flex-col overflow-y-auto px-2" tabIndex={0} aria-label={label}>
       {children}
     </ul>
   );

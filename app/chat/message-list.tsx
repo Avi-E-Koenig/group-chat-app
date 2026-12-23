@@ -350,7 +350,7 @@ export function MessageList({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
+        className="relative h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
       >
         {older !== "none" && (
           <div className="flex h-11 items-center justify-center">

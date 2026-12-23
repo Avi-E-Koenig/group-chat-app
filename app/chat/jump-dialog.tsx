@@ -126,7 +126,7 @@ export function JumpDialog({ source, badges, clubId, currentId, recent, onGo, on
             id={`${id}-list`}
             role="listbox"
             aria-label={isSearching ? "Found" : "Unread and recent"}
-            className="-mx-2 max-h-[min(28rem,55dvh)] overflow-y-auto"
+            className="relative -mx-2 max-h-[min(28rem,55dvh)] overflow-y-auto"
           >
             {shown.length > 0 && (
               <ul role="group" aria-label={isSearching ? "Clubs, channels and people" : "Unread and recent"}>

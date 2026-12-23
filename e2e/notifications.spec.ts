@@ -20,7 +20,12 @@ const weightOf = (page: Page, name: string) =>
 
 async function isSound(page: Page) {
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // Only a part of the page scrolls, and never sideways.
+  const { scrollWidth, scrollHeight } = await page.evaluate(() => {
+    const { scrollWidth, scrollHeight } = document.documentElement;
+    return { scrollWidth: scrollWidth - innerWidth, scrollHeight: scrollHeight - innerHeight };
+  });
+  expect({ scrollWidth, scrollHeight }).toEqual({ scrollWidth: 0, scrollHeight: 0 });
 }
 async function setLevel(page: Page, level: string) {
   await bell(page).click();
