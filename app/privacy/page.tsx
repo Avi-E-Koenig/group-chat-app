@@ -70,7 +70,8 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>Ably</strong> tells open tabs that something changed, who is online and who is typing. It never
-              gets your messages, your name or your email address.
+              gets your messages, your name or your email address. It charges by the number of people, so we note who
+              has connected this month.
             </li>
             <li>
               <strong>Forward Email</strong> delivers our emails. We only write when someone signs up with your address

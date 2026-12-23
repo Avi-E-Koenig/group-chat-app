@@ -544,3 +544,13 @@ export const realtimeJobs = pgTable(
       .where(sql`${table.doneAt} is null`),
   ],
 );
+
+/**
+ * Who got live events in a month (UTC). Ably counts the same people, and more than 1,000 cost money. Written only by
+ * `access.claim_live`, and the app can't read it.
+ */
+export const liveUsers = pgTable(
+  "live_users",
+  { month: date("month").notNull(), userId: text("user_id").notNull() },
+  (table) => [primaryKey({ columns: [table.month, table.userId] })],
+);

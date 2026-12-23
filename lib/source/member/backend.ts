@@ -1,6 +1,6 @@
 import type { Row } from "../../domain/chat.ts";
 import { type Backend, NoAccess } from "../chat-source.ts";
-import { createLive, SignedOut } from "./live.ts";
+import { createLive, LiveFull, SignedOut } from "./live.ts";
 
 /**
  * A dead connection can swallow a request without an error, for minutes. Giving up means a send says that it failed,
@@ -96,6 +96,12 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
     edit: ({ id, body }) => write("PATCH", `/api/messages/${encodeURIComponent(id)}`, { body }),
     remove: ({ id }) => write("DELETE", `/api/messages/${encodeURIComponent(id)}`),
     react: ({ id, emoji, on }) => write("PUT", `/api/messages/${encodeURIComponent(id)}/reactions`, { emoji, on }),
-    ...createLive(viewerId, { getToken: () => get("/api/ably/token") }),
+    ...createLive(viewerId, {
+      async getToken() {
+        const token = await get("/api/ably/token");
+        if (token.refusal) throw new LiveFull();
+        return token;
+      },
+    }),
   };
 }

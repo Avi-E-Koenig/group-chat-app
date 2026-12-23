@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createTestDb, type TestDb } from "../db/testing.ts";
+import { createTestDb, fillMonth, type TestDb } from "../db/testing.ts";
+import { SIGN_UP_STOP } from "../domain/live-limit.ts";
 import { backFrom, type Claims, claimsFor, withFakeProviders } from "./providers-fake.ts";
 import { type Provider, PROVIDERS } from "./rules.ts";
 import { authFor, cookieOf, newcomer, ORIGIN, tokenIn } from "./testing.ts";
@@ -191,6 +192,17 @@ describe("what is refused", () => {
     );
     expect(await count(`auth."user"`)).toBe(1);
     expect(goesTo(await comeBack(ann, { on: closed }))).toBe("/app");
+  });
+
+  it.each(["google", "github", "discord"] as const)("new accounts from %s once the month is full", async (provider) => {
+    await comeBack(ann);
+    await db.owner.query("DELETE FROM auth.session");
+    await fillMonth(db.owner, SIGN_UP_STOP);
+    const ben = { ...person, id: "90462221335789", name: "Ben", email: "ben@example.com" };
+    await expectRefused(await comeBack(claimsFor(provider, ben), { body: askFor(provider) }), "signup_disabled");
+    expect(await count(`auth."user"`)).toBe(1);
+    expect(goesTo(await comeBack(ann))).toBe("/app");
+    await db.owner.query("TRUNCATE live_users");
   });
 
   it.each([

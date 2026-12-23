@@ -31,8 +31,11 @@ import { type OpenedWindow, openWindow } from "./window.ts";
 
 export { NoAccess };
 
-/** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
-export type Connection = "connected" | "reconnecting" | "offline";
+/**
+ * "offline" is this device having no network at all; "reconnecting" is only the live connection being down. "paused" is
+ * having none this month, because too many people have.
+ */
+export type Connection = "connected" | "reconnecting" | "offline" | "paused";
 
 /** What happens in a channel while it is open. Content never arrives this way: a hint only says "look again". */
 export type BackendEvent =

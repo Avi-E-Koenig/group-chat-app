@@ -6,28 +6,35 @@ import type { Database } from "../db/client.ts";
 import { takeAllowance } from "./allowance.ts";
 import { passwordLinks } from "./links.ts";
 import { type ProviderKeys, socialProviders } from "./providers.ts";
+import { isFull } from "./room.ts";
 import { errorPage, inviteFrom, MIN_PASSWORD, providerFrom } from "./rules.ts";
 import * as schema from "./schema.ts";
 import type { Send } from "./sender.ts";
 
-const before = createAuthMiddleware(async (ctx) => {
-  if (ctx.path === "/sign-out") {
-    // Better Auth catches a failed delete and still answers "signed out", which leaves the session usable by anyone
-    // who has the cookie. Deleting it here first turns that into an error the person sees.
-    const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
-    if (token) await ctx.context.internalAdapter.deleteSession(token);
-  }
-  if (ctx.path === "/sign-in/social") {
-    // Better Auth would also take scopes to ask for, extra parameters, or a token in place of the provider's page.
-    const { provider: given, callbackURL, errorCallbackURL, ...more } = ctx.body ?? {};
-    const provider = providerFrom(given);
-    const invite = inviteFrom(callbackURL);
-    const expected = provider && callbackURL === (invite ?? "/app") && errorCallbackURL === errorPage(provider, invite);
-    if (!expected || Object.keys(more).length > 0) {
-      throw new APIError("BAD_REQUEST", { code: "UNEXPECTED_REQUEST", message: "That didn’t work. Try again." });
+/** Asked before a provider's callback starts: inside, its transaction would wait for a second connection. */
+const fullFor = new WeakMap<Request, boolean>();
+
+const beforeWith = (db: Database) =>
+  createAuthMiddleware(async (ctx) => {
+    if (ctx.path === "/callback/:id" && ctx.request) fullFor.set(ctx.request, await isFull(db));
+    if (ctx.path === "/sign-out") {
+      // Better Auth catches a failed delete and still answers "signed out", which leaves the session usable by anyone
+      // who has the cookie. Deleting it here first turns that into an error the person sees.
+      const token = await ctx.getSignedCookie(ctx.context.authCookies.sessionToken.name, ctx.context.secret);
+      if (token) await ctx.context.internalAdapter.deleteSession(token);
     }
-  }
-});
+    if (ctx.path === "/sign-in/social") {
+      // Better Auth would also take scopes to ask for, extra parameters, or a token in place of the provider's page.
+      const { provider: given, callbackURL, errorCallbackURL, ...more } = ctx.body ?? {};
+      const provider = providerFrom(given);
+      const invite = inviteFrom(callbackURL);
+      const expected =
+        provider && callbackURL === (invite ?? "/app") && errorCallbackURL === errorPage(provider, invite);
+      if (!expected || Object.keys(more).length > 0) {
+        throw new APIError("BAD_REQUEST", { code: "UNEXPECTED_REQUEST", message: "That didn’t work. Try again." });
+      }
+    }
+  });
 
 /** Without the details: a failed query comes with its values, which can be an address or a name. */
 function log(level: string, message: string, ...details: unknown[]) {
@@ -99,6 +106,18 @@ export function createAuth(
       updateAccountOnSignIn: false,
     },
     databaseHooks: {
+      user: {
+        create: {
+          // Only providers get here: an emailed link makes its account itself (`choose.ts`).
+          before: async (_user, ctx) => {
+            // Closed to requests (`disabledPaths`). The demo accounts are made with it.
+            if (ctx?.path === "/sign-up/email") return;
+            if (ctx?.request && fullFor.get(ctx.request) === false) return;
+            if (ctx) throw ctx.redirect("/sign-in?error=signup_disabled");
+            return false;
+          },
+        },
+      },
       account: {
         create: {
           // We only need to know who it is, so nothing that opens their account there is kept.
@@ -122,7 +141,7 @@ export function createAuth(
     verification: { storeIdentifier: "hashed" },
     // A fixed 30 days. Pages can't set cookies, so extending the session there would leave the cookie behind.
     session: { expiresIn: 60 * 60 * 24 * 30, disableSessionRefresh: true },
-    hooks: { before, after },
+    hooks: { before: beforeWith(db), after },
     plugins: [
       passwordLinks({
         db,

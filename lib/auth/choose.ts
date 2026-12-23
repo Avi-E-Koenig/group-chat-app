@@ -1,6 +1,7 @@
 import { and, eq, gt, ne, notInArray, sql } from "drizzle-orm";
 import { generateId } from "better-auth";
 import type { Database } from "../db/client.ts";
+import { isFull } from "./room.ts";
 import { account, session, user, verification } from "./schema.ts";
 
 /**
@@ -39,7 +40,7 @@ export function choosePassword(
     const [existing] = await tx.select({ id: user.id }).from(user).where(eq(user.email, address)).for("update");
     // A sign-up link never changes an account that has been made since.
     if (existing ? name !== null : name === null) return "bad-link";
-    if (!existing && !signUpOpen) return "sign-up-closed";
+    if (!existing && (!signUpOpen || (await isFull(tx)))) return "sign-up-closed";
 
     let userId = existing?.id;
     const now = new Date();

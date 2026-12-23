@@ -7,6 +7,7 @@ import { choosePassword, STAYS, writeLink } from "./choose.ts";
 import { alreadySignedUp, finishSignUp, newPassword } from "./emails.ts";
 import { inviteFrom, MAX_NAME, providerFrom, withInvite } from "./rules.ts";
 import type { Database } from "../db/client.ts";
+import { isFull } from "./room.ts";
 import type { Send } from "./sender.ts";
 
 const ONE_HOUR = 60 * 60 * 1000;
@@ -68,7 +69,7 @@ export function passwordLinks({ db, siteURL, signUpOpen, send, takeAllowance, la
         "/start-sign-up",
         { method: "POST", use: [formCsrfMiddleware], body: signUpBody },
         async (ctx) => {
-          if (!signUpOpen || !send) throw signUpClosed();
+          if (!signUpOpen || !send || (await isFull(db))) throw signUpClosed();
           const name = ctx.body.name.trim();
           if (name.length === 0 || name.length > MAX_NAME) {
             throw refuse("INVALID_NAME", `Your name needs 1 to ${MAX_NAME} characters.`);
