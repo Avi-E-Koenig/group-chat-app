@@ -51,3 +51,15 @@ export async function touchAndHold(page: Page, target: Locator, { ms = 700, drag
   await send("touchEnd");
   await session.detach();
 }
+
+/** Fills in the open form, for next week, and sends it. */
+export async function planMeetup(page: Page, title: string) {
+  const form = page.getByRole("dialog");
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Date").fill(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  await form.getByLabel("Start time").fill("19:00");
+  await form.getByLabel("Place").fill("Brindley Bridge");
+  await form.getByLabel("Distance").fill("8.2 km");
+  await form.getByRole("button", { name: "Plan it" }).click();
+  await expect(form).toBeHidden();
+}

@@ -173,7 +173,10 @@ export function createLive(
 
       const resync = () => listen({ type: "resync" });
       const stopHints = onHints(channelId, {
-        onHint: ({ type, seq }) => listen({ type: type === "changed" ? "change" : "hint", seq }),
+        onHint(hint) {
+          // Meet-ups come with the clubs, which `watch` looks after.
+          if (hint.type !== "meetup") listen({ type: hint.type === "changed" ? "change" : "hint", seq: hint.seq });
+        },
         onGap: resync,
       });
 
@@ -239,7 +242,10 @@ export function createLive(
           followed.delete(id);
         }
         for (const id of channelIds) {
-          if (!followed.has(id)) followed.set(id, onHints(id, { onHint: changed, onGap: changed }));
+          if (followed.has(id)) continue;
+          const onHint = ({ type }: Hint) => (type === "meetup" ? listen({ type: "meetup" }) : changed());
+          // A meet-up may have been missed as well as a message.
+          followed.set(id, onHints(id, { onHint, onGap: clubsChanged }));
         }
       }
 

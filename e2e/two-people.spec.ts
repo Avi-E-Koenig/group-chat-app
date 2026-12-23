@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
-import { choose, chooseByKeyboard, openMenu } from "./actions";
+import { choose, chooseByKeyboard, openMenu, planMeetup } from "./actions";
 import { signUp } from "./mailbox";
 
 // Against a deployed site, set E2E_PASSWORD to the demo accounts' password.
@@ -80,6 +80,25 @@ test("keeps a message that couldn't be sent, and sends it once on retry", async 
   await billie.getByRole("button", { name: "Try again" }).click();
   await expect(message(avery, text)).toHaveCount(1, { timeout: 15_000 });
   await expect(message(billie, text)).not.toContainText("Not sent.");
+});
+
+test("shows a planned meet-up to the other person, and why it was canceled, without a refresh", async () => {
+  const row = (page: Page) => page.getByRole("region", { name: "Next meet-up" });
+  const title = unique("Canal loop");
+  await expect(avery.getByRole("article").last()).toBeVisible();
+  await row(avery)
+    .getByRole("button", { name: /^Plan / })
+    .click();
+  await planMeetup(avery, title);
+  await expect(row(billie)).toContainText(title);
+  await expect(row(billie)).toContainText("1 going");
+  await expect(billie.getByRole("button", { name: "Edit" })).toHaveCount(0);
+
+  await row(avery).getByRole("button", { name: title }).click();
+  await avery.getByRole("dialog").getByRole("button", { name: "Cancel the meet-up" }).click();
+  await avery.getByLabel("Reason").fill("The towpath is flooded.");
+  await avery.getByRole("dialog").getByRole("button", { name: "Cancel the meet-up" }).click();
+  for (const page of [avery, billie]) await expect(row(page)).toContainText("Canceled. The towpath is flooded.");
 });
 
 test("counts messages in other channels, and reading in one browser clears them in the other", async ({ browser }) => {

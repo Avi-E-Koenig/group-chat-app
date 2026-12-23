@@ -22,7 +22,7 @@ const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 type Listeners = {
   /** How far they have read in a channel, here or on another device. */
   onRead: (channelId: string, seq: number) => void;
-  /** Their clubs or channels may have changed. */
+  /** Their clubs or channels may have changed, or a meet-up in them. */
   onClubs: () => void;
   /** Nothing new can come into this one. */
   isClosed: (channelId: string) => boolean;
@@ -164,6 +164,7 @@ export function createUnread(backend: Watched, { onRead, onClubs, isClosed }: Li
             if (!row || isStale(row) || event.seq > row.latestSeq) void load();
             return;
           }
+          if (event.type === "meetup") return onClubs();
           if (event.type === "clubs") onClubs();
           for (const channelId of read.keys()) void save(channelId);
           void load();

@@ -15,6 +15,7 @@ import {
   sendMessage,
   SNAPSHOT,
 } from "../../db/messages.ts";
+import { cancelMeetup, editMeetup, planMeetup } from "../../db/meetups.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
@@ -65,6 +66,10 @@ describeChatSource("member", async () => {
   };
 
   return {
+    async otherPlans(details) {
+      await runAs(db.app, "ann", (tx) => planMeetup(tx, "open", details));
+      tellWatchers({ type: "meetup" });
+    },
     async otherReacts(body, emoji) {
       const { rows } = await db.owner.query("SELECT id FROM messages WHERE body = $1", [body]);
       changed(await runAs(db.app, "ann", (tx) => reactToMessage(tx, rows[0].id, emoji, true)));
@@ -96,6 +101,9 @@ describeChatSource("member", async () => {
             return sent;
           },
           removeFromChannel: (id, personId) => change((tx) => removeFromChannel(tx, id, personId)),
+          planMeetup: (id, details) => change((tx) => planMeetup(tx, id, details)),
+          editMeetup: (id, details) => change((tx) => editMeetup(tx, id, details)),
+          cancelMeetup: (id, reason) => change((tx) => cancelMeetup(tx, id, reason)),
           editProfile: (details) => change((tx) => editProfile(tx, details)),
         },
         fetchMessages: (id, after) =>

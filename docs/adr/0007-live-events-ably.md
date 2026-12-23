@@ -2,6 +2,7 @@
 
 - **Status:** accepted, 2026-12-20 (Avi: "I approve"). Supersedes [ADR 0004](0004-live-events-postgres-changes.md).
 - **Amended by** [ADR 0010](0010-side-threads.md), 2026-12-22: a typing payload may also carry the thread's parent ID.
+- **Amended by** the stage 4 spec ([#62](https://github.com/Avi-E-Koenig/group-chat-app/issues/62)), 2026-12-23: a meet-up has no `seq`, so its hint is `{ type: "meetup", channelId, id, rev }`.
 - **Decided by:** Avi chose Ably, the row-lock fix for the token race and invalidation for catch-up (2026-12-20). He accepted the whole design.
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
 - **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 2.

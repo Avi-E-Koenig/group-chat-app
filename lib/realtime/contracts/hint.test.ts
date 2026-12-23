@@ -12,6 +12,12 @@ describe("parseHint", () => {
     expect(parseHint({ ...hint, type: "changed" })).toEqual({ ...hint, type: "changed" });
   });
 
+  it("accepts news of a meet-up, whose first rev is 0", () => {
+    const meetup = { type: "meetup", channelId: "ch_1", id: "u_1", rev: 0 };
+    expect(parseHint({ ...meetup, title: "secret" })).toEqual(meetup);
+    for (const rev of [undefined, -1, 1.5, "1"]) expect(parseHint({ ...meetup, rev })).toBeNull();
+  });
+
   it.each([
     ["nothing", undefined],
     ["null", null],

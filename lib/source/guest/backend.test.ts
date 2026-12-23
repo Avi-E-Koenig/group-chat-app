@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenChannel } from "../../domain/chat.ts";
 import { type BackendEvent, createChatSource, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
-import { createGuestBackend } from "./backend.ts";
+import { createGuestBackend, meetupsFromNow } from "./backend.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import type { Visibility } from "./script.ts";
 
@@ -97,6 +98,8 @@ describeChatSource("guest", async () => {
       const { rows } = await backend.fetchMessages("open", null);
       play({ at: 0, type: "reaction", messageId: rows.find((row) => row.body === body)!.id, emoji, userId: "ann" });
     },
+    // Nobody else plans one in the guest's own copy, so it is there from the start.
+    otherPlans: null,
     async readElsewhere() {
       const { latestSeq: seq } = (await backend.fetchUnread()).find(({ channelId }) => channelId === "open")!;
       await backend.markRead("open", seq);
@@ -169,4 +172,19 @@ describe("the guest script", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(channel.getView().messages).toHaveLength(3);
   });
+});
+
+it("moves the meet-ups along, so that one 45 minutes away still is", () => {
+  vi.useFakeTimers({ now: new Date("2027-07-10T10:00:30Z") });
+  const sample = data();
+  const channel = sample.clubs[0]!.channels[0] as OpenChannel;
+  channel.meetup = {
+    ...{ id: "m", title: "Run", place: "Bridge", measure: "8 km", organizerId: "ann", goingIds: ["ann"], rev: 0 },
+    ...{ startsLocal: "2026-11-05T19:00", timeZone: "Europe/London", startsAt: "2026-11-05T19:00:00Z" },
+    canceledReason: null,
+  };
+  const moved = meetupsFromNow(sample).clubs[0]!.channels[0] as OpenChannel;
+  vi.useRealTimers();
+  // To the minute, and in summer time.
+  expect(moved.meetup).toMatchObject({ startsAt: "2027-07-10T10:45:00.000Z", startsLocal: "2027-07-10T11:45" });
 });

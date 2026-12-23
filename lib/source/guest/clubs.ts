@@ -1,5 +1,6 @@
 import { type Club, type Home, isOpen, type OpenChannel } from "../../domain/chat.ts";
 import { type ChannelEntry, mayRemove, MAX_CLUBS } from "../../domain/club.ts";
+import { mayManage, type Meetup, type MeetupDetails, momentOf, refuseStart } from "../../domain/meetup.ts";
 import { NoAccess } from "../chat-source.ts";
 import type { ClubsBackend } from "../clubs.ts";
 
@@ -47,6 +48,41 @@ export function createGuestClubs(
       left.delete(id);
     }
     clubs = clubs.filter(({ id }) => id !== club.id);
+  }
+
+  /** No longer going to what hasn't started yet. Who went stays as it was. */
+  function withoutPerson(channel: OpenChannel, personId: string): OpenChannel {
+    const memberIds = channel.memberIds.filter((id) => id !== personId);
+    const { meetup } = channel;
+    if (!meetup?.goingIds.includes(personId) || Date.parse(meetup.startsAt) <= Date.now())
+      return { ...channel, memberIds };
+    const goingIds = meetup.goingIds.filter((id) => id !== personId);
+    return { ...channel, memberIds, meetup: { ...meetup, goingIds, rev: meetup.rev + 1 } };
+  }
+
+  const timesOf = (details: MeetupDetails) => ({
+    ...details,
+    startsAt: new Date(momentOf(details.startsLocal, details.timeZone)!).toISOString(),
+  });
+
+  /** One the guest may change, and why it can't be changed any more. */
+  function findMeetup(meetupId: string) {
+    for (const club of clubs) {
+      const channel = club.channels.filter(isOpen).find(({ meetup }) => meetup?.id === meetupId);
+      if (!channel?.meetup) continue;
+      const { meetup } = channel;
+      if (!mayManage(club, channel, meetup, viewerId)) break;
+      const refusal: "canceled" | "already-started" | null =
+        meetup.canceledReason !== null
+          ? "canceled"
+          : Date.parse(meetup.startsAt) <= Date.now()
+            ? "already-started"
+            : null;
+      const save = (changes: Partial<Meetup>) =>
+        put(club.id, { ...channel, meetup: { ...meetup, ...changes, rev: meetup.rev + 1 } }) as { channelId: string };
+      return { meetup, refusal, save };
+    }
+    throw new NoAccess();
   }
 
   const isTaken = (club: Club, name: string, exceptId?: string) =>
@@ -108,9 +144,7 @@ export function createGuestClubs(
         directMessages: directMessages.map((dm) => (dm.personId === personId ? { ...dm, personId: null } : dm)),
         memberIds: memberIds.filter((id) => id !== personId),
         adminIds: adminIds.filter((id) => id !== personId),
-        channels: channels.map((channel) =>
-          isOpen(channel) ? { ...channel, memberIds: channel.memberIds.filter((id) => id !== personId) } : channel,
-        ),
+        channels: channels.map((channel) => (isOpen(channel) ? withoutPerson(channel, personId) : channel)),
       }));
     },
 
@@ -186,18 +220,49 @@ export function createGuestClubs(
       return { channelId };
     },
 
+    async planMeetup(channelId, details) {
+      const { club, channel } = find(channelId);
+      const { meetup } = channel;
+      if (meetup && meetup.canceledReason === null && Date.parse(meetup.startsAt) > Date.now())
+        return { refusal: "already-planned" };
+      const refusal = refuseStart(details, Date.now());
+      if (refusal) return { refusal };
+      const planned: Meetup = {
+        ...timesOf(details),
+        ...{ id: crypto.randomUUID(), organizerId: viewerId, goingIds: [viewerId], canceledReason: null, rev: 0 },
+      };
+      put(club.id, { ...channel, meetup: planned });
+      return { channelId };
+    },
+
+    async editMeetup(meetupId, details) {
+      const { meetup, refusal, save } = findMeetup(meetupId);
+      if (refusal) return { refusal };
+      const isMoved = details.startsLocal !== meetup.startsLocal || details.timeZone !== meetup.timeZone;
+      const why = isMoved ? refuseStart(details, Date.now()) : null;
+      return why ? { refusal: why } : save(isMoved ? timesOf(details) : details);
+    },
+
+    async cancelMeetup(meetupId, canceledReason) {
+      const { refusal, save } = findMeetup(meetupId);
+      return refusal ? { refusal } : save({ canceledReason });
+    },
+
     async removeFromChannel(channelId, personId) {
       const { club, channel } = find(channelId);
       if (personId !== viewerId) {
         if (!mayRemove(club, personId)) throw new NoAccess();
-        return put(club.id, { ...channel, memberIds: channel.memberIds.filter((id) => id !== personId) });
+        return put(club.id, withoutPerson(channel, personId));
       }
       const { name, topic, isPrivate } = channel;
       // The sample channels don't count the guest.
       const members = channel.memberIds.filter((id) => id !== viewerId).length;
       const rest = (channels: Club["channels"]) => channels.filter(({ id }) => id !== channelId);
       if (!isPrivate) {
-        left.set(channelId, channel);
+        left.set(channelId, {
+          ...withoutPerson(channel, viewerId),
+          memberIds: channel.memberIds,
+        });
         const listed = { id: channelId, name, topic, isPrivate, members };
         update(club.id, ({ channels, unjoined }) => ({ channels: rest(channels), unjoined: [...unjoined, listed] }));
       } else {

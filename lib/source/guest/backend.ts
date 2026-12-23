@@ -1,17 +1,35 @@
 import {
   COUNT_LIMIT,
   firstPageStart,
+  isOpen,
   MAX_BODY,
   MAX_PAGE,
   PAGE_SIZE,
   type Row,
   type Unread,
 } from "../../domain/chat.ts";
+import { wallTime } from "../../domain/meetup.ts";
 import { setReaction } from "../../domain/reactions.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
+
+/** The sample's meet-ups as far from now as they were from when it was written. To the minute, as a clock shows them. */
+export function meetupsFromNow(data: GuestData): GuestData {
+  const shift = Date.now() - Date.parse(data.now);
+  const MINUTE = 60_000;
+  const clubs = data.clubs.map((club) => ({
+    ...club,
+    channels: club.channels.map((channel) => {
+      if (!isOpen(channel) || !channel.meetup) return channel;
+      const at = Math.floor((Date.parse(channel.meetup.startsAt) + shift) / MINUTE) * MINUTE;
+      const startsLocal = wallTime(at, channel.meetup.timeZone);
+      return { ...channel, meetup: { ...channel.meetup, startsAt: new Date(at).toISOString(), startsLocal } };
+    }),
+  }));
+  return { ...data, clubs };
+}
 
 /** Everything lives in this closure: a reload starts over, and nothing reaches a server. */
 export function createGuestBackend(data: GuestData, visibility: Visibility): Backend {

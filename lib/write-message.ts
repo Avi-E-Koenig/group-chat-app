@@ -3,7 +3,7 @@ import { getSessionOf } from "./auth";
 import { withUser } from "./db";
 import type { Tx } from "./db/client";
 import { NotAMember, type Written } from "./db/messages";
-import type { Hint } from "./realtime/contracts/hint";
+import type { MessageHint } from "./realtime/contracts/hint";
 import { hint } from "./realtime/server";
 
 /**
@@ -14,7 +14,7 @@ import { hint } from "./realtime/server";
  */
 export async function writeMessage(
   request: Request,
-  type: Hint["type"],
+  type: MessageHint["type"],
   prepare: (body: Record<string, unknown>) => ((tx: Tx) => Promise<Written>) | null,
 ): Promise<Response> {
   const session = await getSessionOf(request.headers.get("x-viewer"));

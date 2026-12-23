@@ -1,9 +1,11 @@
 import { Plus } from "lucide-react";
 import type { Club } from "@/lib/domain/chat";
+import { lookAt, nextMeetup } from "@/lib/domain/meetup";
 import type { Counts } from "@/lib/source/unread";
 import { countText, loudLabel, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
 import { linkTo, NEW } from "./place";
+import { useNow, viewerZone } from "./use-now";
 
 type Props = {
   clubs: Club[];
@@ -15,6 +17,10 @@ type Props = {
 
 /** A column of crests, and on phones a row above the channel list. */
 export function ClubSwitcher({ clubs, currentId, base, unread, className }: Props) {
+  const now = useNow((now) => {
+    const looks = clubs.flatMap((club) => nextMeetup(club, now) ?? []).map((next) => lookAt(next, now, viewerZone()));
+    return Math.min(...looks.map(({ lookAgainAt }) => lookAgainAt ?? Infinity));
+  });
   return (
     <nav
       aria-label="Clubs"
@@ -24,6 +30,8 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
         {clubs.map((club) => {
           const counts = sumCounts(club, unread);
           const current = club.id === currentId;
+          const meetup = now === null ? undefined : nextMeetup(club, now);
+          const look = meetup && lookAt(meetup, now!, viewerZone());
           return (
             <li key={club.id} data-club={club.colorPair} className="relative shrink-0">
               {current && (
@@ -44,8 +52,18 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                 <span className="sr-only">
                   {club.name}
                   {counts.count > 0 && `, ${countText(counts)}`}
+                  {look && `. Next meet-up: ${look.day} ${look.state === "today" ? "" : look.date} ${look.time}`}
                 </span>
               </a>
+              {look && (
+                <span
+                  aria-hidden
+                  className="block w-11 pt-1.5 text-center font-display text-display-2xs leading-[1.2] tracking-normal uppercase tablet:-mx-1.5 tablet:w-14"
+                >
+                  {look.day} <br />
+                  {look.state === "today" || look.day === "Tomorrow" ? look.time : look.date}
+                </span>
+              )}
               {loudLabel(counts) ? (
                 <span
                   aria-hidden

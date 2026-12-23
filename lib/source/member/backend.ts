@@ -55,6 +55,10 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       addToChannel: (channelId, personId) => write("POST", `${pathOf(channelId)}/members`, { personId }),
       sendDirect: (clubId, message) => write("POST", `/api/clubs/${encodeURIComponent(clubId)}/messages`, message),
       removeFromChannel: (channelId, personId) => write("DELETE", `${pathOf(channelId)}/members`, { personId }),
+      planMeetup: (channelId, details) => write("POST", `${pathOf(channelId)}/meetup`, details),
+      editMeetup: (meetupId, details) => write("PATCH", `/api/meetups/${encodeURIComponent(meetupId)}`, details),
+      cancelMeetup: (meetupId, reason) =>
+        write("POST", `/api/meetups/${encodeURIComponent(meetupId)}/cancel`, { reason }),
       editProfile: (details) => write("PATCH", "/api/profile", details),
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),

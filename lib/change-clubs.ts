@@ -3,7 +3,8 @@ import { getSessionOf } from "./auth";
 import { withUser } from "./db";
 import type { Tx } from "./db/client";
 import { readMemberIds } from "./db/clubs";
-import { announceClubs, revokeWaiting } from "./realtime/server";
+import type { MeetupChange } from "./db/meetups";
+import { announceClubs, hint, revokeWaiting } from "./realtime/server";
 
 /** `tell` is everyone whose clubs or channels look different now. It never leaves the server. */
 export type Change = { refusal: string } | { tell: string[]; [answer: string]: unknown };
@@ -15,9 +16,26 @@ export type Change = { refusal: string } | { tell: string[]; [answer: string]: u
  * `prepare` reads the request, and returns null for one that makes no sense. The work answers null when they may not,
  * or when there is no such thing: nobody can tell which.
  */
-export async function changeClubs(
+export const changeClubs = (request: Request, prepare: Prepare<Change>): Promise<Response> =>
+  change(request, prepare, ({ tell, ...result }) => {
+    after(() => Promise.all([revokeWaiting(), announceClubs(tell)]));
+    return result;
+  });
+
+/** The same for a meet-up, where everyone in the channel is told to look. */
+export const changeMeetup = (request: Request, prepare: Prepare<MeetupChange>): Promise<Response> =>
+  change(request, prepare, (changed) => {
+    after(() => hint({ type: "meetup", ...changed }));
+    return changed;
+  });
+
+type Prepare<Result> = (body: Record<string, unknown>) => ((tx: Tx) => Promise<Result | null>) | null;
+
+/** `finish` runs after the commit, and returns the answer. */
+async function change<Result extends object>(
   request: Request,
-  prepare: (body: Record<string, unknown>) => ((tx: Tx) => Promise<Change | null>) | null,
+  prepare: Prepare<Result>,
+  finish: (result: Exclude<Result, { refusal: unknown }>) => object,
 ): Promise<Response> {
   const session = await getSessionOf(request.headers.get("x-viewer"));
   if (!session) return answer({ error: "Signed out" }, 401);
@@ -26,12 +44,10 @@ export async function changeClubs(
   const work = prepare(typeof body === "object" && body !== null ? { ...body } : {});
   if (!work) return answer({ error: "Bad request" }, 400);
 
-  const change = await withUser(session.userId, work);
-  if (!change) return answer({ error: "Not found" }, 404);
-  if (!("tell" in change)) return answer(change, 409);
-  const { tell, ...result } = change;
-  after(() => Promise.all([revokeWaiting(), announceClubs(tell)]));
-  return answer(result);
+  const result = await withUser(session.userId, work);
+  if (!result) return answer({ error: "Not found" }, 404);
+  if ("refusal" in result) return answer(result, 409);
+  return answer(finish(result as Exclude<Result, { refusal: unknown }>));
 }
 
 /** For changes to a club they are in afterwards: everyone in it hears of them. */

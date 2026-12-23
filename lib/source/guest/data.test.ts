@@ -113,3 +113,13 @@ it("shows reactions by people only", () => {
   expect(reactions.length).toBeGreaterThan(20);
   expect(reactions.flatMap(({ by }) => by).filter((id) => !people.has(id))).toEqual([]);
 });
+
+it("has the meet-ups of the guest's channels, with the time their clocks show", () => {
+  const found = data.clubs.flatMap(({ channels }) =>
+    channels.flatMap((channel) => (channel.name ? (channel.meetup ?? []) : [])),
+  );
+  expect(found).toHaveLength(6);
+  const run = found.find(({ id }) => id === "mu_run_thursday_run")!;
+  expect(run).toMatchObject({ startsLocal: "2026-11-05T19:00", timeZone: "Europe/London", organizerId: "u_fran" });
+  expect(run.goingIds).toHaveLength(11);
+});

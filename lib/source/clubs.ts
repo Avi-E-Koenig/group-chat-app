@@ -1,5 +1,6 @@
 import type { GivenRole, Home, Row } from "../domain/chat.ts";
 import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
+import type { MeetupDetails, MeetupEntry } from "../domain/meetup.ts";
 import type { ProfileDetails } from "../domain/profile.ts";
 
 export type ClubsBackend = {
@@ -19,6 +20,11 @@ export type ClubsBackend = {
   addToChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
   /** Themselves to leave, or someone they may take out. */
   removeFromChannel: (channelId: string, personId: string) => Promise<ChannelEntry>;
+  /** In a channel they are in, when there is none ahead. */
+  planMeetup: (channelId: string, details: MeetupDetails) => Promise<MeetupEntry>;
+  /** Until it starts, by those who may. */
+  editMeetup: (meetupId: string, details: MeetupDetails) => Promise<MeetupEntry>;
+  cancelMeetup: (meetupId: string, reason: string) => Promise<MeetupEntry>;
   /** The viewer's own. */
   editProfile: (details: ProfileDetails) => Promise<unknown>;
   /** To someone in the club, which starts a conversation if they have none there. Stores a `clientMsgId` once. */
@@ -42,6 +48,9 @@ export type ClubsStore = {
   deleteChannel: (...args: Parameters<ClubsBackend["deleteChannel"]>) => Promise<ChannelEntry | null>;
   addToChannel: (...args: Parameters<ClubsBackend["addToChannel"]>) => Promise<ChannelEntry | null>;
   removeFromChannel: (...args: Parameters<ClubsBackend["removeFromChannel"]>) => Promise<ChannelEntry | null>;
+  planMeetup: (...args: Parameters<ClubsBackend["planMeetup"]>) => Promise<MeetupEntry | null>;
+  editMeetup: (...args: Parameters<ClubsBackend["editMeetup"]>) => Promise<MeetupEntry | null>;
+  cancelMeetup: (...args: Parameters<ClubsBackend["cancelMeetup"]>) => Promise<MeetupEntry | null>;
   editProfile: (details: ProfileDetails) => Promise<boolean>;
   sendDirect: (...args: Parameters<ClubsBackend["sendDirect"]>) => Promise<ChannelEntry | null>;
 };
@@ -110,6 +119,9 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     deleteChannel: (...args) => change<ChannelEntry | null>(() => backend.deleteChannel(...args), null),
     addToChannel: (...args) => change<ChannelEntry | null>(() => backend.addToChannel(...args), null),
     removeFromChannel: (...args) => change<ChannelEntry | null>(() => backend.removeFromChannel(...args), null),
+    planMeetup: (...args) => change<MeetupEntry | null>(() => backend.planMeetup(...args), null),
+    editMeetup: (...args) => change<MeetupEntry | null>(() => backend.editMeetup(...args), null),
+    cancelMeetup: (...args) => change<MeetupEntry | null>(() => backend.cancelMeetup(...args), null),
     editProfile: (details) => change(() => backend.editProfile(details).then(() => true), false),
     sendDirect: (...args) => change<ChannelEntry | null>(() => backend.sendDirect(...args), null),
   };

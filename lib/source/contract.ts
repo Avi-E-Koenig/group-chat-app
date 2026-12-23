@@ -1,5 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, PAGE_SIZE } from "../domain/chat.ts";
+import { isOpen } from "../domain/chat.ts";
+import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
 export type ContractSetup = {
@@ -12,6 +14,8 @@ export type ContractSetup = {
   otherPosts: (body: string, options?: { silently?: boolean }) => Promise<void>;
   /** Someone else, whose id is "ann", reacts to the message with this text. */
   otherReacts: (body: string, emoji: string) => Promise<void>;
+  /** Someone else, whose id is "ann", plans a meet-up. Null where nobody else can. */
+  otherPlans: ((details: MeetupDetails) => Promise<void>) | null;
   /** The viewer reads everything in the channel on another device. */
   readElsewhere: () => Promise<void>;
   /** The connection comes back, or the tab is looked at again. */
@@ -329,6 +333,67 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(await clubs.deleteChannel(open)).toHaveProperty("channelId", open);
       expect(names()).toEqual(["general"]);
       expect(club().unjoined).toEqual([]);
+    });
+
+    const inDays = (days: number, timeZone = "Europe/London"): MeetupDetails => {
+      const startsLocal = `${wallTime(Date.now() + days * 24 * 60 * 60 * 1000, timeZone).slice(0, 10)}T19:00`;
+      return { title: "Canal loop", place: "Brindley Bridge", measure: "8.2 km", startsLocal, timeZone };
+    };
+
+    it("plans, changes and cancels a meet-up, one at a time", async () => {
+      const { source, channelId } = await setUp();
+      const { clubs, viewerId } = source;
+      const meetup = () =>
+        clubs
+          .getHome()
+          .clubs.flatMap(({ channels }) => channels.filter(isOpen))
+          .find(({ id }) => id === channelId)!.meetup;
+      expect(meetup()).toBeUndefined();
+      const refused = async (details: MeetupDetails) => clubs.planMeetup(channelId, details);
+      expect(await refused(inDays(-1))).toEqual({ refusal: "in-the-past" });
+      expect(await refused(inDays(400))).toEqual({ refusal: "too-far-ahead" });
+      expect(meetup()).toBeUndefined();
+
+      const details = inDays(3);
+      expect(await clubs.planMeetup(channelId, details)).toHaveProperty("channelId", channelId);
+      const { id } = meetup()!;
+      expect(meetup()).toMatchObject({ ...details, organizerId: viewerId, goingIds: [viewerId], canceledReason: null });
+      expect(Date.parse(meetup()!.startsAt)).toBe(momentOf(details.startsLocal, details.timeZone));
+      expect(await refused(inDays(4))).toEqual({ refusal: "already-planned" });
+
+      const moved = inDays(5, "Asia/Tokyo");
+      expect(await clubs.editMeetup(id, moved)).toHaveProperty("channelId", channelId);
+      expect(meetup()).toMatchObject({ id, ...moved, goingIds: [viewerId] });
+      expect(Date.parse(meetup()!.startsAt)).toBe(momentOf(moved.startsLocal, "Asia/Tokyo"));
+      expect(await clubs.editMeetup(id, inDays(-1))).toEqual({ refusal: "in-the-past" });
+      expect(await clubs.editMeetup("no-such-meetup", moved)).toBeNull();
+
+      expect(await clubs.cancelMeetup(id, "Storm")).toHaveProperty("channelId", channelId);
+      expect(meetup()).toMatchObject({ id, canceledReason: "Storm" });
+      expect(await clubs.cancelMeetup(id, "Again")).toEqual({ refusal: "canceled" });
+      expect(await clubs.editMeetup(id, moved)).toEqual({ refusal: "canceled" });
+      await clubs.planMeetup(channelId, details);
+      expect(meetup()!.id).not.toBe(id);
+    });
+
+    it("plans nothing in a channel the viewer isn't in", async () => {
+      const { source, forbiddenId } = await setUp();
+      expect(await source.clubs.planMeetup(forbiddenId, inDays(3))).toBeNull();
+    });
+
+    it("shows a meet-up that someone else plans, and only they may change it", async () => {
+      const setup = await setUp();
+      if (!setup.otherPlans) return;
+      const { clubs, unread } = setup.source;
+      onTestFinished(unread.subscribe(() => {}));
+      await setup.otherPlans(inDays(3));
+      const planned = () =>
+        clubs.getHome().clubs.flatMap(({ channels }) => channels.filter(isOpen).flatMap(({ meetup }) => meetup ?? []));
+      await expect.poll(() => planned().length).toBe(1);
+      expect(planned()[0]).toMatchObject({ organizerId: "ann", goingIds: ["ann"] });
+      expect(await clubs.editMeetup(planned()[0]!.id, inDays(4))).toBeNull();
+      expect(await clubs.cancelMeetup(planned()[0]!.id, "No")).toBeNull();
+      expect(planned()[0]).toMatchObject({ canceledReason: null, rev: 0 });
     });
 
     it("forgets a channel once they have left it", async () => {

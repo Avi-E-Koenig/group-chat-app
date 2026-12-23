@@ -11,6 +11,7 @@ import { Composer } from "./composer";
 import { ConversationHeader } from "./conversation-header";
 import type { Tally } from "./count-badge";
 import { DirectTitle } from "./direct-title";
+import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { FORMER_MEMBER } from "./people-list";
 import { useChannel } from "./use-channel";
@@ -77,6 +78,7 @@ export function Conversation(props: Props) {
       >
         {channel && <ChannelDetails {...{ source, club, channel, people, online, onGone, onPerson }} />}
       </ConversationHeader>
+      {channel && <MeetupRow {...{ source, club, channel, people }} />}
 
       {online.length > 0 && (
         <p
