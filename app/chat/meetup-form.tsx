@@ -4,6 +4,7 @@ import { type FormEvent, useId, useState } from "react";
 import { Button } from "@/app/ui/button";
 import { Dialog } from "@/app/ui/dialog";
 import { Field } from "@/app/ui/field";
+import { ZoneField } from "@/app/ui/zone-field";
 import type { Club, OpenChannel } from "@/lib/domain/chat";
 import {
   MAX_MEASURE,
@@ -72,7 +73,12 @@ export function MeetupForm({ crest, initial, submit, busy, onSubmit, onDone, onC
       </div>
       <Field label="Place" maxLength={MAX_PLACE} {...field("place")} />
       <Field label={measure.label} maxLength={MAX_MEASURE} hint={`Like “${measure.example}”.`} {...field("measure")} />
-      <ZoneField value={values.timeZone} onChange={(timeZone) => setValues({ ...values, timeZone })} />
+      <ZoneField
+        name="meetup-zone"
+        hint="Where you meet. Anyone elsewhere sees their own time too."
+        value={values.timeZone}
+        onChange={(timeZone) => setValues({ ...values, timeZone })}
+      />
       {state.error && (
         <p id={errorId} role="alert" className="text-sm text-danger">
           {state.error}
@@ -87,35 +93,6 @@ export function MeetupForm({ crest, initial, submit, busy, onSubmit, onDone, onC
         </Button>
       </div>
     </form>
-  );
-}
-
-function ZoneField({ value, onChange }: { value: string; onChange: (zone: string) => void }) {
-  const id = useId();
-  const [zones] = useState(() => [...new Set([...Intl.supportedValuesOf("timeZone"), value])].toSorted());
-  return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="text-sm-strong text-ink">
-        Time zone
-      </label>
-      <select
-        id={id}
-        name="meetup-zone"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-describedby={`${id}-hint`}
-        className="focus-ring min-h-11 w-full rounded-md border border-rule-control bg-ground px-3 text-base text-ink focus:border-club-ink"
-      >
-        {zones.map((zone) => (
-          <option key={zone} value={zone}>
-            {zone.replaceAll("_", " ")}
-          </option>
-        ))}
-      </select>
-      <p id={`${id}-hint`} className="text-xs text-ink-2">
-        Where you meet. Anyone elsewhere sees their own time too.
-      </p>
-    </div>
   );
 }
 

@@ -65,3 +65,14 @@ export function parseThreadReadNotice(payload: unknown): ThreadReadNotice | null
   if (type !== "thread" || !isId(channelId) || !isId(threadId) || !isSeq(seq)) return null;
   return { type, channelId, threadId, seq };
 }
+
+/**
+ * What may interrupt them has changed on one of their devices, and the others should look. It doesn't say what: two
+ * changes can arrive in the wrong order, and the server knows which was last.
+ */
+export type SettingsNotice = { type: "settings" };
+
+export function parseSettingsNotice(payload: unknown): SettingsNotice | null {
+  const type = typeof payload === "object" && payload !== null && "type" in payload ? payload.type : null;
+  return type === "settings" ? { type } : null;
+}

@@ -12,6 +12,7 @@ import {
   pgTable,
   primaryKey,
   text,
+  time,
   timestamp,
   unique,
   uniqueIndex,
@@ -33,6 +34,8 @@ const createdAt = () => moment("created_at").notNull().defaultNow();
 
 export const clubRole = pgEnum("club_role", ["owner", "admin", "member"]);
 export const notificationKind = pgEnum("notification_kind", ["mention", "meetup_changed", "meetup_canceled", "reply"]);
+/** "Everything" is the default, and has no row. */
+export const channelLevel = pgEnum("channel_level", ["mentions", "muted"]);
 export const conversationKind = pgEnum("conversation_kind", ["public", "private", "dm"]);
 
 /** Everyone who appears in the app. For a real account the id is the auth user's; sample authors have no account. */
@@ -188,6 +191,10 @@ export const messages = pgTable(
     index("messages_in_thread")
       .on(table.parentId, table.seq)
       .where(sql`${table.parentId} is not null`),
+    // What `access.search_messages` looks through.
+    index("messages_by_word")
+      .using("gin", sql`access.search_words(${table.body})`)
+      .where(sql`${table.deletedAt} is null`),
   ],
 );
 
@@ -466,6 +473,57 @@ export const storageTraffic = pgTable("storage_traffic", {
   month: date("month").primaryKey(),
   bytes: bigint("bytes", { mode: "number" }).notNull(),
 });
+
+/**
+ * What may interrupt someone (ADR 0011). These are tables of their own, because clubmates can read the memberships.
+ * Leaving deletes the row, so coming back starts at the default.
+ */
+export const channelLevels = pgTable(
+  "channel_levels",
+  {
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    /** A direct message can only be muted. */
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    level: channelLevel("level").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.profileId, table.conversationId] }), index().on(table.conversationId)],
+);
+
+/** Every channel in the club behaves as muted. Direct messages don't. */
+export const clubMutes = pgTable(
+  "club_mutes",
+  {
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    clubId: text("club_id")
+      .notNull()
+      .references(() => clubs.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.profileId, table.clubId] }), index().on(table.clubId)],
+);
+
+/** One window a day, by the clock in one zone. It crosses midnight when it ends before it starts. */
+export const quietHours = pgTable(
+  "quiet_hours",
+  {
+    profileId: text("profile_id")
+      .primaryKey()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    starts: time("starts", { precision: 0 }).notNull(),
+    ends: time("ends", { precision: 0 }).notNull(),
+    timeZone: text("time_zone").notNull(),
+  },
+  (table) => [
+    check("quiet_hours_have_a_length", sql`${table.starts} <> ${table.ends}`),
+    // As for meet-ups.
+    check("quiet_hours_time_zone", sql`${table.timeZone} = 'UTC' or ${table.timeZone} like '%/%'`),
+  ],
+);
 
 /** Outbox for Ably work that must survive a crash after commit (ADR 0007). */
 export const realtimeJobs = pgTable(

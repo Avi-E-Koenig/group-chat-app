@@ -2,28 +2,33 @@
 
 import { Check, Lock, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type Badge, badgesOf, isLit, sumBadges, threadBadge } from "@/lib/domain/badge";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
+import { type Level, levelIn } from "@/lib/domain/notify";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts, ThreadCounts } from "@/lib/source/unread";
+import type { ThreadCounts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
 import { ClubMembers } from "./club-members";
 import { ClubSwitcher } from "./club-switcher";
 import { Conversation } from "./conversation";
-import { CountBadge, countText, isUnread, sumCounts, type Tally, threadTally } from "./count-badge";
+import { UnreadBadge } from "./count-badge";
 import { Crest } from "./crest";
 import { DirectMessages } from "./direct-messages";
 import { JumpDialog } from "./jump-dialog";
 import { sortChannels } from "./list-order";
+import { MutedMark } from "./level-control";
+import { NO_MESSAGE, NO_MESSAGE_WHY } from "./message-window";
 import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
 import { PersonCard } from "./person-card";
-import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments } from "./place";
+import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useMessageId, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
 import { PresenceProvider } from "./use-presence";
+import { useQuiet } from "./use-quiet";
 import { useMoved, useUnread, useUnreadThreads } from "./use-unread";
 
 type Props = {
@@ -36,17 +41,20 @@ type Props = {
   join: ReactNode;
   /** Shown at the foot of the channel list. */
   account?: ReactNode;
-  /** What opens at `/settings`. Guests have none. */
-  settings?: ReactNode;
+  /** What opens at `/settings`. */
+  settings: ReactNode;
 };
 
 /** For members and guests alike. Which club and channel are open lives in the address, so Back works. */
 export function ClubsView({ source, base, start, join, account, settings }: Props) {
   const { clubs, people } = useHome(source);
   const segments = useSegments(base);
+  const messageId = useMessageId();
+  /** Counts the visits to messages, so that choosing the same one again leads back to it. */
+  const [visit, setVisit] = useState(0);
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
-  const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
+  const isSettings = segments.length === 1 && segments[0] === SETTINGS;
   /** Noted when they leave a club. While they are in it, its own address stays what it was, or Back would do nothing. */
   const [last, setLast] = useState<Record<string, string>>({});
   /** The conversations they had open, the latest first. */
@@ -63,6 +71,9 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   }
   const [jumping, setJumping] = useState(false);
   const unread = useUnread(source);
+  const isQuiet = useQuiet(source);
+  /** Everything below shows these, and never the counts themselves. */
+  const badges = useMemo(() => badgesOf(clubs, unread, isQuiet), [clubs, unread, isQuiet]);
   const moved = useMoved(source);
   /** Off again after a reload, so nobody wonders where their channels went. */
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -86,7 +97,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   // Once the conversation with someone exists it has an address of its own, which outlasts their membership.
   const settled = segments[1]?.startsWith("@") && place?.direct?.id ? `${place.club.id}/${place.direct.id}` : null;
   useEffect(() => {
-    if (settled) window.history.replaceState(null, "", `${base}/${settled}`);
+    if (settled) window.history.replaceState(null, "", `${base}/${settled}${window.location.search}`);
   }, [settled, base]);
   function openClub(clubId: string) {
     focusNext.current = clubId;
@@ -104,7 +115,11 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   }, []);
   function jump(path: string) {
     if (!path.includes("/")) return openClub(path);
-    focusNext.current = path;
+    if (path.includes("?")) {
+      // The message takes the focus once it is there.
+      setVisit((visit) => visit + 1);
+      if (`${window.location.pathname}${window.location.search}` === `${base}/${path}`) return;
+    } else focusNext.current = path;
     window.history.pushState(null, "", `${base}/${path}`);
   }
   /** Off to the club, or without one to starting one. Not if they have gone elsewhere since, with Back for example. */
@@ -123,24 +138,25 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
           clubs={clubs}
           currentId={place?.club.id}
           base={base}
-          unread={unread}
+          badges={badges}
           className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
         />
         {isSettings ? (
           settings
         ) : place ? (
           <ClubView
-            {...{ source, place, people, base, account, unread, moved, unreadOnly }}
+            {...{ source, place, people, base, account, badges, isQuiet, moved, unreadOnly, visit }}
+            messageId={segments.length > 1 ? messageId : undefined}
             onUnreadOnly={setUnreadOnly}
             onJump={() => setJumping(true)}
             onLeave={leave}
           />
         ) : (
-          <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
+          <main className="relative flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
             {isStart ? (
               <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
             ) : (
-              <NothingHere base={base} />
+              <NothingHere base={base} isMessage={messageId !== undefined} />
             )}
             {account && (
               <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
@@ -149,7 +165,9 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
         )}
         {jumping && (
           <JumpDialog
-            {...{ source, unread, recent }}
+            // Back and Forward can lead to another club, and what was found belongs to this one.
+            key={place?.club.id}
+            {...{ source, badges, recent }}
             clubId={place?.club.id}
             currentId={openId}
             onGo={jump}
@@ -161,11 +179,12 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   );
 }
 
-const NothingHere = ({ base }: { base: string }) => (
+const NothingHere = ({ base, isMessage }: { base: string; isMessage: boolean }) => (
   <div className="flex flex-col items-start gap-3">
-    <h1 className="font-display text-display-md">There’s nothing here for you</h1>
+    <h1 className="font-display text-display-md">{isMessage ? NO_MESSAGE : "There’s nothing here for you"}</h1>
     <p className="text-base text-ink-2">
-      The club or channel may be gone, or you’re not in it. If someone sent you here, ask them.
+      {isMessage ? NO_MESSAGE_WHY : "The club or channel may be gone, or you’re not in it."} If someone sent you here,
+      ask them.
     </p>
     <a {...linkTo(base)} className="focus-ring rounded-xs py-2 text-base underline underline-offset-4">
       Go to your clubs
@@ -176,11 +195,15 @@ const NothingHere = ({ base }: { base: string }) => (
 type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
   people: Person[];
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
+  isQuiet: boolean;
   moved: ReadonlyMap<string, number>;
   unreadOnly: boolean;
   onUnreadOnly: (on: boolean) => void;
   onJump: () => void;
+  /** The message to open in the conversation, and which visit to one this is. */
+  messageId: string | undefined;
+  visit: number;
   /** They left this club or channel, or deleted it. `left` is what comes after `base`. */
   onLeave: (left: string, clubId?: string) => void;
 };
@@ -188,7 +211,9 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
 function ClubView(props: ClubViewProps) {
-  const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onJump, onLeave } = props;
+  const { source, place, people, base, account, badges, isQuiet, moved, unreadOnly, onUnreadOnly, onJump, onLeave } =
+    props;
+  const { messageId, visit } = props;
   const { club, channel, direct, threadId, isListOnPhone } = place;
   const threads = useUnreadThreads(source);
   const [card, setCard] = useState<string | null>(null);
@@ -211,20 +236,22 @@ function ClubView(props: ClubViewProps) {
   const isWritingTo = direct?.personId && (direct.personId === writingTo || unsent?.draft.text);
   const { isListOpen, openList, closeList, main, list, listHandlers } = useListOverlay();
   const channels = sortChannels(club.channels.filter(isOpen)).filter(
-    ({ id }) => !unreadOnly || unread.has(id) || id === currentId,
+    ({ id }) => !unreadOnly || badges.has(id) || id === currentId,
   );
-  const hasUnread = isUnread(sumCounts(club, unread));
+  const all = sumBadges(club, badges);
+  const hasUnread = all.isBold || isLit(all);
   const elsewhere = {
-    unreadElsewhere: sumCounts(club, unread, currentId),
+    unreadElsewhere: sumBadges(club, badges, currentId),
     onBack: () => window.history.pushState(null, "", clubHref),
     onPerson: setCard,
     onList: openList,
     isListOpen,
+    onSearch: onJump,
   };
   const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
   return (
-    <main ref={main} className="relative flex min-h-0 flex-1">
+    <main ref={main} className="relative flex min-h-0 min-w-0 flex-1">
       {isListOpen && (
         // Escape does the same by keyboard.
         <div onClick={closeList} className="absolute inset-0 z-10 hidden bg-shell/40 tablet:block desktop:hidden" />
@@ -243,7 +270,7 @@ function ClubView(props: ClubViewProps) {
           {...listHandlers}
           data-club={club.colorPair}
           aria-label={`${club.name} channels`}
-          className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-club p-4 text-on-club-muted [--focus-color:var(--accent)] tablet:w-68 tablet:flex-none"
+          className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto bg-club p-4 text-on-club-muted [--focus-color:var(--accent)] tablet:w-68 tablet:flex-none"
         >
           <div className="flex items-center gap-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent text-club">
@@ -300,8 +327,9 @@ function ClubView(props: ClubViewProps) {
                     channel={item}
                     href={`${clubHref}/${item.id}`}
                     current={item.id === channel?.id}
-                    unread={unread.get(item.id)}
-                    threads={threads}
+                    badge={badges.get(item.id)}
+                    level={levelIn(club, item)}
+                    {...{ threads, isQuiet }}
                   />
                 </li>
               ))}
@@ -309,7 +337,7 @@ function ClubView(props: ClubViewProps) {
           </div>
           <DirectMessages
             key={`${club.id}-direct`}
-            {...{ club, clubHref, currentId, unread, moved, unreadOnly }}
+            {...{ club, clubHref, currentId, badges, moved, unreadOnly }}
             viewerId={source.viewerId}
             people={byId}
             onMessage={openPerson}
@@ -342,7 +370,7 @@ function ClubView(props: ClubViewProps) {
             people={byId}
             autoFocus={Boolean(isWritingTo)}
             initial={unsent?.draft}
-            threadId={threadId}
+            {...{ threadId, messageId, visit }}
             onThread={(id) => openChannel(id === null ? currentId : `${currentId}/${encodeURIComponent(id)}`)}
             onGone={() => onLeave(`${club.id}/${currentId}`, club.id)}
           />
@@ -352,6 +380,8 @@ function ClubView(props: ClubViewProps) {
       </div>
       {shown && (
         <PersonCard
+          key={shown.id}
+          source={source}
           person={shown}
           club={club}
           isViewer={shown.id === source.viewerId}
@@ -363,9 +393,9 @@ function ClubView(props: ClubViewProps) {
   );
 }
 
-function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkProps) {
+function ChannelLink({ channel, href, current, badge, level, threads, isQuiet }: ChannelLinkProps) {
   // From tablets up, the open channel is on screen next to this and says for itself what's new. Its threads may be far up.
-  const inThreads = current ? threadTally(channel.id, threads) : undefined;
+  const inThreads = current ? threadBadge(threads, channel.id, { level, isQuiet }) : undefined;
   return (
     <a
       {...linkTo(href)}
@@ -373,7 +403,7 @@ function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkPro
       className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2.5 tablet:min-h-8 ${
         current
           ? "bg-club-active text-sm-strong text-on-club"
-          : unread
+          : badge?.isBold
             ? "text-sm-strong text-on-club hover:bg-club-deep"
             : "text-sm hover:bg-club-deep"
       }`}
@@ -386,25 +416,19 @@ function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkPro
         </span>
       )}
       <span className="truncate">{channel.name}</span>
-      {unread && <Unread tally={unread} className={current ? "tablet:hidden" : ""} />}
-      {inThreads && <Unread tally={inThreads} className="hidden tablet:block" />}
+      {level === "muted" && <MutedMark />}
+      {badge && <UnreadBadge badge={badge} className={current ? "tablet:hidden" : ""} />}
+      {inThreads && <UnreadBadge badge={inThreads} className="hidden tablet:block" />}
     </a>
   );
 }
-
-const Unread = ({ tally, className }: { tally: Tally; className: string }) => (
-  <span className={`ml-auto ${className}`}>
-    <span aria-hidden>
-      <CountBadge {...tally} />
-    </span>
-    <span className="sr-only">, {countText(tally)}</span>
-  </span>
-);
 
 type ChannelLinkProps = {
   channel: OpenChannel;
   href: string;
   current: boolean;
-  unread: Counts | undefined;
+  badge: Badge | undefined;
+  level: Level;
   threads: ReadonlyMap<string, ThreadCounts>;
+  isQuiet: boolean;
 };

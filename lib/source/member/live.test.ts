@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { createLive, stateOf } from "./live.ts";
 
 /** Ably as far as presence needs it. The tests that use the real one are in `live.live.test.ts`. */
@@ -109,4 +109,28 @@ describe("watching a club", () => {
     attached({ resumed: true });
     expect(presence.update).toHaveBeenCalledTimes(4);
   });
+});
+
+it("hears on the viewer's own channel that a setting changed on another device, until it stops", async () => {
+  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal("document", new EventTarget());
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const subscribed = new Map<string, (message: { data?: unknown }) => void>();
+  const own = {
+    on: vi.fn(),
+    off: vi.fn(),
+    detach: vi.fn(async () => {}),
+    subscribe: vi.fn(async (name: string, listen: () => void) => void subscribed.set(name, listen)),
+    unsubscribe: vi.fn((name: string) => void subscribed.delete(name)),
+  };
+  const get = vi.fn((name: string) => (name === "user:ann" ? own : undefined));
+  fake.client = { channels: { get }, connection: { state: "connected", connect() {} }, close() {} };
+  const heard: unknown[] = [];
+  const live = createLive("ann", { getToken: () => Promise.reject(new Error("not asked")) });
+  const watch = live.watch((event) => heard.push(event));
+  subscribed.get("settings")!({ data: { type: "settings", level: "muted" } });
+  subscribed.get("settings")!({ data: { type: "something newer" } });
+  expect(heard).toEqual([{ type: "settings" }]);
+  watch.stop();
+  expect(subscribed.size).toBe(0);
 });

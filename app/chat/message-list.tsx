@@ -20,7 +20,7 @@ import { ThreadSummary } from "./thread-summary";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
 
-type Props = {
+export type MessageListProps = {
   messages: ViewMessage[];
   viewerId: string;
   people: ReadonlyMap<string, Person>;
@@ -28,6 +28,8 @@ type Props = {
   older: ChannelView["older"];
   onOlder: () => void;
   unread: number;
+  /** The viewer's quiet hours: `unread` still decides where they land, but no count shows. */
+  isQuiet: boolean;
   newFrom: ChannelView["newFrom"];
   onLoadNew: () => void;
   onLook: (newestOnScreen: boolean) => void;
@@ -49,6 +51,10 @@ type Props = {
   isCovered?: boolean;
   /** Makes this a thread: the first message is what the others answer, and this stands between them. */
   repliesLabel?: string;
+  /** The focus goes into the list when it opens. */
+  takesFocus?: boolean;
+  /** Set for part of a conversation, around the message with this key. Its end may not be the newest message. */
+  part?: { target: string | null; newer: ChannelView["older"]; onNewer: () => void; onLatest: () => void };
 };
 
 const NEAR_BOTTOM_PX = 80;
@@ -65,6 +71,7 @@ export function MessageList({
   older,
   onOlder,
   unread,
+  isQuiet,
   newFrom,
   onLoadNew,
   onLook,
@@ -80,7 +87,9 @@ export function MessageList({
   threads,
   isCovered = false,
   repliesLabel,
-}: Props) {
+  takesFocus = false,
+  part,
+}: MessageListProps) {
   const present = usePresent();
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -90,7 +99,7 @@ export function MessageList({
   /** They asked for the "New" line, and it is still loading. */
   const wantsLine = useRef(false);
   const [atLatest, setAtLatest] = useState(true);
-  const [active, setActive] = useState<string | null>(null);
+  const [active, setActive] = useState<string | null>(part?.target ?? null);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -110,6 +119,8 @@ export function MessageList({
   /** The first message on screen and where it is, so a change further up doesn't move what they're reading. */
   const anchor = useRef<{ key: string; offset: number } | null>(null);
   const lastIsMine = last?.authorId === viewerId;
+  const isPart = part !== undefined;
+  const newer = part?.newer ?? "none";
   // One Tab stop for the whole list; the arrow keys move between messages.
   const stop = messages.some(({ key }) => key === active) ? active : last?.key;
 
@@ -167,7 +178,22 @@ export function MessageList({
   function land() {
     landed.current = scroller.current!.clientHeight > 0;
     if (!landed.current) return;
-    if (unread === 0 || !toLine()) toLatest();
+    if (part) return toTarget(part.target);
+    // What they have just sent is at the end.
+    const isAtLine = unread > 0 && last?.state !== "sending" && toLine();
+    if (!isAtLine) toLatest();
+    if (takesFocus) focusMessage((isAtLine && newFrom?.key) || last?.key);
+  }
+
+  /** In the middle, or from its top when it is longer than the screen. */
+  function toTarget(key: string | null) {
+    following.current = false;
+    const row = key === null ? null : find(key);
+    if (!row) return;
+    const view = scroller.current!;
+    const [at, frame] = [row.getBoundingClientRect(), view.getBoundingClientRect()];
+    view.scrollTop += at.top - frame.top - Math.max(16, (frame.height - at.height) / 2);
+    row.focus({ preventScroll: true });
   }
 
   /** The form or the dialog goes away, and with it the focus. */
@@ -196,8 +222,8 @@ export function MessageList({
 
   // Stay at the bottom if that's where they were reading. Their own message always brings them back.
   useLayoutEffect(() => {
-    if (landed.current && (following.current || lastIsMine)) toLatest();
-  }, [last?.key, lastIsMine]);
+    if (landed.current && (following.current || (lastIsMine && !isPart))) toLatest();
+  }, [last?.key, lastIsMine, isPart]);
 
   const onNewLine = useEffectEvent(() => {
     if (!wantsLine.current || !toLine()) return;
@@ -242,11 +268,14 @@ export function MessageList({
 
   function onScroll() {
     const { scrollHeight, scrollTop, clientHeight } = scroller.current!;
-    following.current = scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_PX;
+    const below = scrollHeight - scrollTop - clientHeight;
+    // With more to come, the end of the list isn't a place to stay at.
+    following.current = newer === "none" && below < NEAR_BOTTOM_PX;
     setAtLatest(following.current);
     dropAnchor();
     look();
     if (scrollTop < NEAR_TOP_PX && !following.current && older === "more") onOlder();
+    if (below < NEAR_TOP_PX && newer === "more") part!.onNewer();
   }
 
   async function react(message: ViewMessage, character: string, on: boolean) {
@@ -312,6 +341,7 @@ export function MessageList({
     if (next === undefined) return;
     event.preventDefault();
     if (next === -1 && older !== "none") onOlder();
+    if (next === rows.length && newer !== "none") part!.onNewer();
     rows[next]?.focus();
   }
 
@@ -320,7 +350,7 @@ export function MessageList({
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
+        className="relative h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
       >
         {older !== "none" && (
           <div className="flex h-11 items-center justify-center">
@@ -360,7 +390,8 @@ export function MessageList({
         >
           {placed.map(({ message, startsDay, grouped: follows }, index) => {
             const isFirstNew = message.key === newFrom?.key;
-            const isFirstReply = repliesLabel !== undefined && index === 1;
+            const isFirstReply = repliesLabel !== undefined && older === "none" && index === 1;
+            const isTarget = message.key === part?.target;
             const grouped = follows && !isFirstNew && !isFirstReply;
             const canAct = isThere(message);
             const isEdited = canAct && !isClosed && editing === message.key;
@@ -396,13 +427,16 @@ export function MessageList({
                 <article
                   data-message={message.key}
                   tabIndex={isStop ? 0 : -1}
+                  aria-current={isTarget || undefined}
                   onFocus={() => setActive(message.key)}
                   onPointerEnter={({ pointerType }) => pointerType !== "touch" && setHovered(message.key)}
                   onPointerLeave={() => setHovered((key) => (key === message.key ? null : key))}
                   className={`group focus-ring relative flex scroll-my-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
                     message.state === "failed"
                       ? "bg-danger-tint [--edge:var(--danger-tint)]"
-                      : "hover:bg-card hover:[--edge:var(--card)]"
+                      : isTarget
+                        ? "bg-card shadow-[inset_0.1875rem_0_0_var(--club-ink)] [--edge:var(--card)]"
+                        : "hover:bg-card hover:[--edge:var(--card)]"
                   } ${grouped ? "" : "mt-2"}`}
                 >
                   {hasBar && (
@@ -536,6 +570,28 @@ export function MessageList({
             );
           })}
         </ol>
+        {/* Room for the button that lies over the end. */}
+        <div className={isPart ? "flex min-h-14 justify-center pb-12" : "hidden"}>
+          {newer !== "none" && (
+            <button
+              type="button"
+              aria-disabled={newer === "loading"}
+              onClick={() => {
+                focusMessage(last?.key);
+                part!.onNewer();
+              }}
+              className="focus-ring min-h-11 rounded-md px-3 text-sm-strong text-club-ink underline underline-offset-4"
+            >
+              {
+                {
+                  more: "Load newer messages",
+                  loading: "Loading newer messages…",
+                  failed: "Newer messages didn’t load. Try again",
+                }[newer]
+              }
+            </button>
+          )}
+        </div>
       </div>
       <p role="status" className="sr-only">
         {copied}
@@ -563,23 +619,24 @@ export function MessageList({
             wantsLine.current = true;
             onLoadNew();
           }}
-          className={`${JUMP_BUTTON} top-3 bg-accent text-on-accent`}
+          className={`${JUMP_BUTTON} top-3 ${isQuiet ? PLAIN : LOUD}`}
         >
           <ArrowUp aria-hidden size={16} strokeWidth={1.75} />
-          {newLabel(newFrom.count)}
+          {isQuiet ? "Jump to the first new one" : newLabel(newFrom.count)}
         </button>
       )}
-      {!atLatest && (
+      {(isPart || !atLatest) && (
         <button
           type="button"
           onClick={() => {
+            if (part) return part.onLatest();
             toLatest();
             focusMessage(last?.key);
           }}
-          className={`${JUMP_BUTTON} bottom-3 ${unread > 0 ? "bg-accent text-on-accent" : "bg-club text-on-club hover:bg-club-active"}`}
+          className={`${JUMP_BUTTON} bottom-3 ${unread > 0 && !isQuiet ? LOUD : PLAIN}`}
         >
           <ArrowDown aria-hidden size={16} strokeWidth={1.75} />
-          {unread > 0 ? newLabel(unread) : "Jump to latest"}
+          {unread > 0 && !isQuiet ? newLabel(unread) : "Jump to latest"}
         </button>
       )}
     </div>
@@ -588,6 +645,8 @@ export function MessageList({
 
 const JUMP_BUTTON =
   "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
+const LOUD = "bg-accent text-on-accent";
+const PLAIN = "bg-club text-on-club hover:bg-club-active";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 
 function Body({ parts }: { parts: BodyPart[] }) {

@@ -1,6 +1,7 @@
-import { ArrowLeft, PanelLeft } from "lucide-react";
+import { ArrowLeft, PanelLeft, Search } from "lucide-react";
 import type { ReactNode } from "react";
-import { CountBadge, countText, isUnread, type Tally } from "./count-badge";
+import { isLit, type Tally } from "@/lib/domain/badge";
+import { CountBadge, countText } from "./count-badge";
 
 type Props = {
   title: ReactNode;
@@ -11,10 +12,20 @@ type Props = {
   /** Between a phone and a desktop, the channel list opens over the conversation. */
   onList: () => void;
   isListOpen: boolean;
+  onSearch: () => void;
   children?: ReactNode;
 };
 
-export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onList, isListOpen, children }: Props) => (
+export const ConversationHeader = ({
+  title,
+  topic,
+  unreadElsewhere,
+  onBack,
+  onList,
+  isListOpen,
+  onSearch,
+  children,
+}: Props) => (
   <header className="flex min-h-14 items-center gap-2 bg-club px-2 text-on-club [--focus-color:var(--accent)] tablet:gap-3 tablet:border-b tablet:border-rule tablet:bg-ground tablet:px-6 tablet:py-4 tablet:text-ink tablet:[--focus-color:var(--club-ink)] desktop:px-8">
     <button
       type="button"
@@ -23,8 +34,8 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
       className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
     >
       <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
-      <span className="sr-only">Back to channels{isUnread(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
-      {isUnread(unreadElsewhere) && (
+      <span className="sr-only">Back to channels{isLit(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
+      {isLit(unreadElsewhere) && (
         <span aria-hidden>
           <CountBadge {...unreadElsewhere} />
         </span>
@@ -38,8 +49,8 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
       className="focus-ring hidden h-9 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md bg-club px-2.5 text-on-club hover:bg-club-active tablet:flex desktop:hidden"
     >
       <PanelLeft aria-hidden size={18} strokeWidth={1.75} />
-      <span className="sr-only">Channels{isUnread(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
-      {isUnread(unreadElsewhere) && (
+      <span className="sr-only">Channels{isLit(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
+      {isLit(unreadElsewhere) && (
         <span aria-hidden>
           <CountBadge {...unreadElsewhere} />
         </span>
@@ -51,6 +62,16 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
       </h1>
       {topic !== undefined && <p className="hidden truncate pt-0.5 text-sm text-ink-2 desktop:block">{topic}</p>}
     </div>
+    {/* From a desktop up, the channel list next to this has the search. */}
+    <button
+      type="button"
+      onClick={onSearch}
+      aria-label="Search"
+      title="Search"
+      className="focus-ring grid size-11 shrink-0 place-items-center rounded-md tablet:hover:bg-card desktop:hidden"
+    >
+      <Search aria-hidden size={20} strokeWidth={1.75} />
+    </button>
     {children}
   </header>
 );

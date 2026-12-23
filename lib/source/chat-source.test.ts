@@ -44,6 +44,10 @@ function open(
       setGoing: vi.fn(),
       seeMeetups: vi.fn(),
       editProfile: vi.fn(),
+      setLevel: vi.fn(),
+      setClubMuted: vi.fn(),
+      setQuietHours: vi.fn(),
+      fetchQuietUntil: vi.fn(),
       sendDirect: vi.fn(),
     },
     fetchMessages: vi.fn<Backend["fetchMessages"]>(async () => ({ rows: [row(1)], latestSeq: 1 })),
@@ -57,6 +61,10 @@ function open(
     fetchThread: vi.fn<Backend["fetchThread"]>(async () => {
       throw new NoAccess();
     }),
+    fetchWindow: vi.fn<Backend["fetchWindow"]>(async () => {
+      throw new NoAccess();
+    }),
+    searchMessages: vi.fn<Backend["searchMessages"]>(async () => ({ hits: [], hasMore: false })),
     markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),

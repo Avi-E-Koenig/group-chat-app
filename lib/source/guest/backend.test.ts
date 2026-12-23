@@ -85,6 +85,9 @@ describeChatSource("guest", async () => {
   backend.connect("open", () => {})();
   listeners.clear();
   const play = players.at(-1)!;
+  /** In the order they were sent, as the database's are: a test sends several in a millisecond. */
+  let sent = 0;
+  const newId = () => `s${String(++sent).padStart(5, "0")}`;
   /** By their text. Remembered, because a page may no longer reach back to it, and has no text of replies. */
   const ids = new Map<string, string>();
   async function idOf(body: string) {
@@ -100,13 +103,13 @@ describeChatSource("guest", async () => {
     forbiddenId: "hidden",
     async otherPosts(body, { silently = false } = {}) {
       deaf = silently;
-      play({ at: 0, type: "message", message: { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body } });
+      play({ at: 0, type: "message", message: { id: newId(), channelId: "open", authorId: "ann", body } });
       deaf = false;
     },
     async otherReplies(parent, body, { silently = false } = {}) {
       deaf = silently;
       const parentId = await idOf(parent);
-      const message = { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body, parentId };
+      const message = { id: newId(), channelId: "open", authorId: "ann", body, parentId };
       ids.set(body, message.id);
       play({ at: 0, type: "message", message });
       deaf = false;
@@ -122,6 +125,8 @@ describeChatSource("guest", async () => {
     },
     // Nobody else plans one in the guest's own copy, so it is there from the start.
     otherPlans: null,
+    // Nor has a guest another device.
+    mutesElsewhere: null,
     async readElsewhere() {
       const { latestSeq: seq } = (await backend.fetchUnread()).find(({ channelId }) => channelId === "open")!;
       await backend.markRead("open", seq);
@@ -132,6 +137,25 @@ describeChatSource("guest", async () => {
       for (const listen of watchers) listen({ type: "changed" });
     },
   };
+});
+
+it("goes on with a search after leaving the channel in which the last page ended", async () => {
+  const guest = data();
+  const at = (minute: number) => new Date(Date.UTC(2026, 10, 5, 12, minute)).toISOString();
+  const found = (channelId: string, minute: number) => ({
+    ...{ id: `${channelId}-${minute}`, seq: minute, authorId: "ann", body: "found", createdAt: at(minute), ...fresh },
+  });
+  // The twentieth from the newest is in the other channel.
+  guest.messages.open = Array.from({ length: 24 }, (_, i) => found("open", i < 5 ? i + 1 : i + 2));
+  guest.messages.other = [found("other", 6)];
+  const backend = createGuestBackend(guest, fakeTab().visibility, () => () => {});
+  const first = await backend.searchMessages("run", "found", null);
+  const last = first.hits.at(-1)!;
+  expect(last.channelId).toBe("other");
+  await backend.clubs.removeFromChannel("other", "guest");
+  const next = await backend.searchMessages("run", "found", last.row);
+  expect(next.hits.map(({ row }) => row.id)).toEqual([5, 4, 3, 2, 1].map((minute) => `open-${minute}`));
+  expect(next.hasMore).toBe(false);
 });
 
 describe("the guest script", () => {

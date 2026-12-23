@@ -9,6 +9,7 @@ import {
   type ThreadPage,
   type Unread,
 } from "../domain/chat.ts";
+import type { WindowAt, WindowPage } from "../domain/window.ts";
 import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
   type ChannelEvent,
@@ -23,8 +24,10 @@ import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { NoAccess } from "./no-access.ts";
 import { createPresence, type PresenceBackend, type PresenceStore } from "./presence.ts";
+import { createSearch, type SearchBackend, type SearchStore } from "./search.ts";
 import { type ChannelNews, type OpenedThread, openThread } from "./thread.ts";
 import { createUnread, type UnreadStore } from "./unread.ts";
+import { type OpenedWindow, openWindow } from "./window.ts";
 
 export { NoAccess };
 
@@ -49,43 +52,48 @@ export type WatchEvent =
   | { type: "clubs" }
   /** A meet-up in one of their channels was planned or changed. */
   | { type: "meetup" }
+  /** On another device they changed what may interrupt them. */
+  | { type: "settings" }
   /** They read this on another device. */
   | { type: "read"; channelId: string; seq: number }
   | { type: "thread"; channelId: string; threadId: string; seq: number };
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
-export type Backend = PresenceBackend & {
-  viewerId: string;
-  clubs: ClubsBackend;
-  /**
-   * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far. Replies are
-   * stubs, here and in `fetchOlder`.
-   * Throws `NoAccess` when the viewer isn't in the channel.
-   */
-  fetchMessages: (channelId: string, after: number | null) => Promise<Page>;
-  /** The page just before a seq, or everything back to `from`. Throws `NoAccess` too. */
-  fetchOlder: (channelId: string, before: number, from: number | null) => Promise<{ rows: Row[] }>;
-  /** A message with all of its replies. Throws `NoAccess` when there is no such thread, or not for them. */
-  fetchThread: (channelId: string, threadId: string) => Promise<ThreadPage>;
-  /** Must store a `clientMsgId` once, however often it is sent. */
-  send: (message: { channelId: string; clientMsgId: string; body: string; parentId?: string }) => Promise<Row>;
-  /** Both change the viewer's own message, and are safe to repeat. */
-  edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
-  remove: (message: { channelId: string; id: string }) => Promise<Row>;
-  /** Puts the viewer's reaction on, or takes it off. Safe to repeat. */
-  react: (reaction: { channelId: string; id: string; emoji: string; on: boolean }) => Promise<Row>;
-  connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
-  /** In the thread of this message, or else in the channel. */
-  sendTyping: (channelId: string, parentId?: string) => void;
-  /** Every channel they are in. */
-  fetchUnread: () => Promise<Unread[]>;
-  /** Moves the read position forward, never back. */
-  markRead: (channelId: string, seq: number) => Promise<void>;
-  /** The same in a thread. Nothing happens when they aren't in it. */
-  markThreadRead: (channelId: string, threadId: string, seq: number) => Promise<void>;
-  /** `follow` says which channels to listen to, and replaces the earlier list. */
-  watch: (listen: (event: WatchEvent) => void) => { follow: (channelIds: string[]) => void; stop: () => void };
-};
+export type Backend = PresenceBackend &
+  SearchBackend & {
+    viewerId: string;
+    clubs: ClubsBackend;
+    /**
+     * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far. Replies are
+     * stubs, here and in `fetchOlder`.
+     * Throws `NoAccess` when the viewer isn't in the channel.
+     */
+    fetchMessages: (channelId: string, after: number | null) => Promise<Page>;
+    /** The page just before a seq, or everything back to `from`. Throws `NoAccess` too. */
+    fetchOlder: (channelId: string, before: number, from: number | null) => Promise<{ rows: Row[] }>;
+    /** A message with all of its replies. Throws `NoAccess` when there is no such thread, or not for them. */
+    fetchThread: (channelId: string, threadId: string) => Promise<ThreadPage>;
+    /** Part of a channel, or of a thread. Throws `NoAccess` when what it starts from isn't there, or not for them. */
+    fetchWindow: (channelId: string, threadId: string | undefined, at: WindowAt) => Promise<WindowPage>;
+    /** Must store a `clientMsgId` once, however often it is sent. */
+    send: (message: { channelId: string; clientMsgId: string; body: string; parentId?: string }) => Promise<Row>;
+    /** Both change the viewer's own message, and are safe to repeat. */
+    edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
+    remove: (message: { channelId: string; id: string }) => Promise<Row>;
+    /** Puts the viewer's reaction on, or takes it off. Safe to repeat. */
+    react: (reaction: { channelId: string; id: string; emoji: string; on: boolean }) => Promise<Row>;
+    connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
+    /** In the thread of this message, or else in the channel. */
+    sendTyping: (channelId: string, parentId?: string) => void;
+    /** Every channel they are in. */
+    fetchUnread: () => Promise<Unread[]>;
+    /** Moves the read position forward, never back. */
+    markRead: (channelId: string, seq: number) => Promise<void>;
+    /** The same in a thread. Nothing happens when they aren't in it. */
+    markThreadRead: (channelId: string, threadId: string, seq: number) => Promise<void>;
+    /** `follow` says which channels to listen to, and replaces the earlier list. */
+    watch: (listen: (event: WatchEvent) => void) => { follow: (channelIds: string[]) => void; stop: () => void };
+  };
 
 export type ViewMessage = {
   /** Stays the same from "Sending…" to sent, so the row isn't replaced on screen. */
@@ -155,6 +163,9 @@ export type ChatSource = {
   channel: (channelId: string) => OpenedChannel;
   /** By the message it hangs from. */
   thread: (channelId: string, threadId: string) => OpenedThread;
+  /** A message among those around it, in the channel or in a thread. The channel's own list stays as it is. */
+  window: (channelId: string, messageId: string, threadId?: string) => OpenedWindow;
+  search: SearchStore;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -184,6 +195,8 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
   const channels = new Map<string, ReturnType<typeof openChannelView>>();
   /** By channel, then by the message they hang from. */
   const threads = new Map<string, Map<string, ReturnType<typeof openThread>>>();
+  /** By channel, then by thread and message. */
+  const windows = new Map<string, Map<string, OpenedWindow>>();
   const drafts = new Map<string, ReturnType<typeof createDraft>>();
   const clubs = createClubs(backend.viewerId, backend.clubs, home, (before) => {
     const now = clubs.store.getHome();
@@ -201,10 +214,17 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
         channel.lose();
         channels.delete(id);
         threads.delete(id);
+        windows.delete(id);
       }
     }
-    for (const id of had) if (!has.has(id)) unread.drop(id);
+    for (const id of had) {
+      if (has.has(id)) continue;
+      unread.drop(id);
+      search.drop(id);
+    }
+    for (const id of has) if (!had.has(id)) search.settle(id);
   });
+  const search = createSearch(backend, (channelId) => openIds(clubs.store.getHome()).has(channelId));
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
@@ -222,8 +242,14 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           backend,
           channelId,
           unread,
-          (rows) => clubs.meet(channelId, rows),
-          () => void clubs.refresh(),
+          (rows) => {
+            search.settle(channelId);
+            clubs.meet(channelId, rows);
+          },
+          () => {
+            search.drop(channelId);
+            void clubs.refresh().then((isFresh) => isFresh && search.settle(channelId));
+          },
           () => isClosedIn(clubs.store.getHome(), channelId),
         )),
       );
@@ -241,6 +267,20 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       inChannel.set(threadId, thread);
     }
     return thread;
+  }
+
+  function windowView(channelId: string, messageId: string, threadId?: string) {
+    let inChannel = windows.get(channelId);
+    if (!inChannel) windows.set(channelId, (inChannel = new Map()));
+    const key = `${threadId ?? ""} ${messageId}`;
+    let window = inChannel.get(key);
+    if (!window) {
+      const { forThreads } = channelView(channelId);
+      const meet = (rows: Row[]) => clubs.meet(channelId, rows);
+      window = openWindow(backend, channelId, threadId, messageId, { ...forThreads, meet });
+      inChannel.set(key, window);
+    }
+    return window;
   }
 
   /** Whoever wrote first, and whether or not the answer got through: the conversation takes over what is unsent. */
@@ -261,6 +301,8 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     clubs: clubs.store,
     channel: (channelId) => channelView(channelId).opened,
     thread: (channelId, threadId) => threadView(channelId, threadId).opened,
+    window: windowView,
+    search: search.store,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);
@@ -764,6 +806,7 @@ function openChannelView(
       typingIn,
       settlePending,
       actionsIn,
+      askAgain,
     },
     /** For good: whatever is still on its way is ignored, and coming back starts with a new view. */
     lose() {

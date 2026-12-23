@@ -45,3 +45,7 @@ export function useNow(nextChange: (now: number) => number | null): number | nul
 }
 
 export const viewerZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+const never = () => () => {};
+/** The same, or null on the server and until the page is ready. */
+export const useViewerZone = () => useSyncExternalStore(never, viewerZone, () => null);

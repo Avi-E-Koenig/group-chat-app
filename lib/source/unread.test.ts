@@ -21,10 +21,21 @@ function start(first = at(5, 3)) {
   };
   const onRead = vi.fn();
   const onThreadRead = vi.fn();
-  const listeners = { onRead, onThreadRead, onClubs: () => {}, isClosed: (id: string) => id === "closed" };
+  const onClubs = vi.fn();
+  const listeners = { onRead, onThreadRead, onClubs, isClosed: (id: string) => id === "closed" };
   const unread = createUnread(backend, listeners);
   const leave = unread.store.subscribe(() => {});
-  return { backend, unread, onRead, onThreadRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
+  return {
+    backend,
+    unread,
+    onRead,
+    onThreadRead,
+    onClubs,
+    follow,
+    stop,
+    leave,
+    tell: (event: WatchEvent) => tell(event),
+  };
 }
 const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a")?.count ?? 0;
 
@@ -252,4 +263,14 @@ it("takes a thread read on another device from the notice, and asks for the rest
   expect(t.backend.fetchUnread).toHaveBeenCalledTimes(1);
   expect(t.unread.store.getThreads().size).toBe(0);
   expect(t.onRead).not.toHaveBeenCalledWith("a", 8);
+});
+
+it("looks at the clubs again for a changed setting, and not at the counts", async () => {
+  const t = start();
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  t.tell({ type: "settings" });
+  await flush();
+  expect(t.onClubs).toHaveBeenCalledTimes(1);
+  expect(t.backend.fetchUnread).not.toHaveBeenCalled();
 });

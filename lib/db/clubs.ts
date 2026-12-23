@@ -1,14 +1,30 @@
 import { asc, desc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { GivenRole, Home, Role } from "../domain/chat.ts";
 import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
+import type { Level } from "../domain/notify.ts";
 import type { Tx } from "./client.ts";
 import { readMeetups } from "./meetups.ts";
-import { clubMembers, clubs, conversationMembers, conversations, messages, profiles } from "./schema.ts";
+import { readQuietHours } from "./notify.ts";
+import {
+  channelLevels,
+  clubMembers,
+  clubMutes,
+  clubs,
+  conversationMembers,
+  conversations,
+  messages,
+  profiles,
+} from "./schema.ts";
 
 const staff = (role: Role) => sql`
   select ${clubMembers.profileId} from ${clubMembers}
   where ${clubMembers.clubId} = ${clubs.id} and ${clubMembers.role} = ${role}
   order by ${clubMembers.profileId}`;
+
+/** RLS leaves only the user's own. */
+const level = sql<Exclude<Level, "everything"> | null>`(
+  select ${channelLevels.level} from ${channelLevels} where ${channelLevels.conversationId} = ${conversations.id}
+)`;
 
 /** Every club the user is in, each with the channels they have joined and the public ones they haven't. */
 export async function readClubs(tx: Tx): Promise<Home> {
@@ -32,6 +48,7 @@ export async function readClubs(tx: Tx): Promise<Home> {
       )`,
       ownerId: sql<string | null>`(${staff("owner")})`,
       adminIds: sql<string[]>`array(${staff("admin")})`,
+      isMuted: sql<boolean>`exists (select from ${clubMutes} where ${clubMutes.clubId} = ${clubs.id})`,
     })
     .from(clubs)
     .orderBy(asc(clubs.createdAt), asc(clubs.id));
@@ -51,6 +68,7 @@ export async function readClubs(tx: Tx): Promise<Home> {
         where ${conversationMembers.conversationId} = ${conversations.id}
         order by ${conversationMembers.joinedAt}, ${conversationMembers.profileId}
       )`,
+      level,
     })
     .from(conversations)
     // RLS leaves out private channels they aren't in.
@@ -66,6 +84,7 @@ export async function readClubs(tx: Tx): Promise<Home> {
         where ${conversationMembers.conversationId} = ${conversations.id}
           and ${conversationMembers.profileId} <> access.me()
       )`,
+      level,
     })
     .from(conversations)
     // RLS leaves only their own.
@@ -80,18 +99,21 @@ export async function readClubs(tx: Tx): Promise<Home> {
 
   const meetups = await readMeetups(tx);
 
+  const quietHours = await readQuietHours(tx);
+
   const people = await tx
     .select({ id: profiles.id, name: profiles.displayName, avatarSeed: profiles.avatarSeed })
     .from(profiles);
 
   return {
-    clubs: rows.map((club) => {
+    clubs: rows.map(({ isMuted, ...club }) => {
       const own = channels.filter(({ clubId }) => clubId === club.id);
       return {
         ...club,
+        ...(isMuted && { isMuted }),
         channels: own
           .filter(({ joined }) => joined)
-          .map(({ id, kind, name, topic, isMain, createdBy, memberIds }) => ({
+          .map(({ id, kind, name, topic, isMain, createdBy, memberIds, level }) => ({
             id,
             isMain,
             createdBy,
@@ -100,6 +122,7 @@ export async function readClubs(tx: Tx): Promise<Home> {
             topic: topic ?? "",
             memberIds,
             ...(meetups.has(id) && { meetup: meetups.get(id) }),
+            ...(level && { level }),
           })),
         unjoined: own
           .filter(({ joined }) => !joined)
@@ -112,10 +135,11 @@ export async function readClubs(tx: Tx): Promise<Home> {
           })),
         directMessages: directMessages
           .filter(({ clubId }) => clubId === club.id)
-          .map(({ id, personId }) => ({ id, personId })),
+          .map(({ id, personId, level }) => ({ id, personId, ...(level && { level }) })),
       };
     }),
     people,
+    ...(quietHours && { quietHours }),
   };
 }
 

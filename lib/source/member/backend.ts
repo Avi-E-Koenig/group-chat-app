@@ -64,11 +64,24 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       setGoing: (meetupId, on) => write("PUT", `/api/meetups/${encodeURIComponent(meetupId)}/going`, { on }),
       seeMeetups: (channelId, upTo) => write("POST", `${pathOf(channelId)}/meetup/seen`, { upTo }),
       editProfile: (details) => write("PATCH", "/api/profile", details),
+      setLevel: (channelId, level) => write("PUT", `${pathOf(channelId)}/level`, { level }),
+      setClubMuted: (clubId, on) => write("PUT", `/api/clubs/${encodeURIComponent(clubId)}/mute`, { on }),
+      setQuietHours: (hours) => write("PUT", "/api/profile/quiet-hours", { hours }),
+      fetchQuietUntil: async (personId) => (await get(`/api/people/${encodeURIComponent(personId)}/quiet`)).until,
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>
       get(`${pathOf(channelId)}/messages?before=${before}${from === null ? "" : `&from=${from}`}`),
     fetchThread: (channelId, threadId) => get(threadPath(channelId, threadId)),
+    fetchWindow(channelId, threadId, at) {
+      const query = new URLSearchParams({ ...at, ...(threadId !== undefined && { thread: threadId }) } as Record<
+        string,
+        string
+      >);
+      return get(`${pathOf(channelId)}/window?${query}`);
+    },
+    searchMessages: (clubId, text, from) =>
+      write("POST", `/api/clubs/${encodeURIComponent(clubId)}/search`, { text, from }),
     fetchUnread: () => get("/api/unread"),
     async markRead(channelId, seq) {
       // Reading the last message and closing the tab still counts.

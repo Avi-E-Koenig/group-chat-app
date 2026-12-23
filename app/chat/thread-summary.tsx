@@ -1,5 +1,5 @@
 import { MessagesSquare } from "lucide-react";
-import { countLabel, type Person } from "@/lib/domain/chat";
+import { countLabel, MAX_PAGE, type Person } from "@/lib/domain/chat";
 import type { ThreadSummary as Summary } from "@/lib/domain/threads";
 import { shortTime } from "@/lib/domain/timeline";
 import type { ThreadCounts } from "@/lib/source/unread";
@@ -10,6 +10,13 @@ const MAX_FACES = 3;
 const PILL = "inline-grid h-5 min-w-6 shrink-0 place-items-center rounded-full px-1.5 text-xs-strong";
 
 export const repliesLabel = (count: number) => `${count} ${count === 1 ? "reply" : "replies"}`;
+
+/** Above the replies. An earlier part of a long thread (`isPart`) isn't the latest ones. */
+export function repliesTitle({ count, hasEarlier }: { count: number; hasEarlier: boolean }, isPart: boolean): string {
+  if (hasEarlier) return isPart ? "Replies" : `The latest ${MAX_PAGE} replies`;
+  // Without a count, theirs is on its way.
+  return count > 0 ? repliesLabel(count) : "Replies";
+}
 
 type SummaryProps = {
   threadId: string;

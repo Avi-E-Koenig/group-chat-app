@@ -19,7 +19,10 @@ export type Meetup = {
   rev: number;
   /** When the latest change was that the viewer was told of and hasn't seen, to this one or an earlier one here. */
   newsAt?: string;
+  /** What that news is. A cancellation among it counts for more than any other change. */
+  news?: MeetupNews;
 };
+export type MeetupNews = "changed" | "canceled";
 
 /** What someone fills in. */
 export type MeetupDetails = Pick<Meetup, "title" | "place" | "measure" | "startsLocal" | "timeZone">;
@@ -136,12 +139,17 @@ export function wallTime(at: number, zone: string): string {
  * happens twice means the second one. Null for a time that the clocks skip, which the database refuses too.
  */
 export function momentOf(local: string, zone: string): number | null {
+  const { found } = momentsOf(local, zone);
+  return found.length > 0 ? Math.max(...found) : null;
+}
+
+/** Every moment a clock says this. `moved` is where a time that the clocks skip ends up when it goes forward with them. */
+export function momentsOf(local: string, zone: string): { found: number[]; moved: number } {
   const wanted = asUtc(local);
   const offsetAt = (at: number) => asUtc(wallTime(at, zone)) - at;
   // Whatever the clocks do that day, one of these two is in force.
   const candidates = [wanted - offsetAt(wanted - DAY), wanted - offsetAt(wanted + DAY)];
-  const found = candidates.filter((at) => wallTime(at, zone) === local);
-  return found.length > 0 ? Math.max(...found) : null;
+  return { found: candidates.filter((at) => wallTime(at, zone) === local), moved: candidates[0]! };
 }
 
 /** The database's checks, for guests. */

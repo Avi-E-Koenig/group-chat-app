@@ -4,6 +4,7 @@ import {
   type Hint,
   parseHint,
   parseReadNotice,
+  parseSettingsNotice,
   parseThreadReadNotice,
   parseThreadTyping,
   THREAD_TYPING,
@@ -242,6 +243,11 @@ export function createLive(
         if (notice) listen(notice);
       };
       own.subscribe("thread-read", onThreadRead).catch(ignore);
+      const onSettings = ({ data }: { data?: unknown }) => {
+        const notice = parseSettingsNotice(data);
+        if (notice) listen(notice);
+      };
+      own.subscribe("settings", onSettings).catch(ignore);
       const stopWaking = onWake(clubsChanged);
 
       function follow(channelIds: string[]) {
@@ -267,6 +273,7 @@ export function createLive(
           own.unsubscribe("clubs", clubsChanged);
           own.unsubscribe("read", onRead);
           own.unsubscribe("thread-read", onThreadRead);
+          own.unsubscribe("settings", onSettings);
           own.detach().catch(ignore);
           release();
         },

@@ -1,8 +1,12 @@
 "use client";
 
+import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ClubsView } from "@/app/chat/clubs-view";
+import { NotificationSettings } from "@/app/chat/notification-settings";
+import { linkTo, SETTINGS } from "@/app/chat/place";
+import { SettingsPage } from "@/app/chat/settings-page";
 import { type ChatSource, createChatSource } from "@/lib/source/chat-source";
 import { createGuestBackend, meetupsFromNow } from "@/lib/source/guest/backend";
 import { watchIdle } from "@/lib/source/idle";
@@ -42,6 +46,20 @@ export function GuestApp() {
             Sign up
           </Link>
         </p>
+      }
+      account={
+        <a
+          {...linkTo(`/guest/${SETTINGS}`)}
+          className="focus-ring flex min-h-11 items-center gap-2.5 rounded-sm px-2.5 text-sm text-on-club hover:bg-club-deep"
+        >
+          <Settings2 aria-hidden size={18} strokeWidth={1.75} />
+          Settings
+        </a>
+      }
+      settings={
+        <SettingsPage base="/guest">
+          <NotificationSettings source={loaded.source} />
+        </SettingsPage>
       }
       start={{ clubId: loaded.data.startClubId, channelId: loaded.data.startChannelId }}
     />

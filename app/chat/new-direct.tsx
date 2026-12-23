@@ -1,15 +1,16 @@
 "use client";
 
 import { useRef, useSyncExternalStore } from "react";
+import type { Tally } from "@/lib/domain/badge";
 import type { Club, Person } from "@/lib/domain/chat";
 import { REFUSALS } from "@/lib/domain/club";
 import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Composer } from "./composer";
 import { ConversationHeader } from "./conversation-header";
-import type { Tally } from "./count-badge";
 import { DirectTitle } from "./direct-title";
 import { MessageList } from "./message-list";
+import { QuietUntil } from "./quiet-until";
 
 type Props = {
   source: ChatSource;
@@ -20,6 +21,7 @@ type Props = {
   onBack: () => void;
   onList: () => void;
   isListOpen: boolean;
+  onSearch: () => void;
   onPerson: (id: string) => void;
   /** They have written something, so the conversation will soon take this one's place. */
   onSend: () => void;
@@ -37,6 +39,7 @@ export function NewDirect({
   onBack,
   onList,
   isListOpen,
+  onSearch,
   onPerson,
   onSend,
   onDraft,
@@ -66,8 +69,9 @@ export function NewDirect({
       <ConversationHeader
         title={<DirectTitle person={person} />}
         unreadElsewhere={unreadElsewhere}
-        {...{ onBack, onList, isListOpen }}
+        {...{ onBack, onList, isListOpen, onSearch }}
       />
+      <QuietUntil source={source} person={person} />
       {messages.length > 0 ? (
         <MessageList
           messages={messages}
@@ -77,6 +81,7 @@ export function NewDirect({
           older="none"
           onOlder={() => {}}
           unread={0}
+          isQuiet={false}
           newFrom={null}
           onLoadNew={() => {}}
           onLook={() => {}}

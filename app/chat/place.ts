@@ -1,11 +1,12 @@
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { MouseEvent } from "react";
 import { type Club, type DirectMessage, isOpen, type OpenChannel } from "@/lib/domain/chat";
+import type { SearchHit } from "@/lib/domain/search";
 import { sortChannels } from "./list-order";
 
 /** Where a club starts: `/app/new`. No club has this id. */
 export const NEW = "new";
-/** And their own name and avatar: `/app/settings`. */
+/** And what is theirs in all of them: `/app/settings`. */
 export const SETTINGS = "settings";
 
 export type Place = {
@@ -71,6 +72,15 @@ const byId = <Item extends { id: string }>(items: Item[], id: string) => items.f
 /** The parts of the address after `base`. */
 export function useSegments(base: string): string[] {
   return usePathname().slice(base.length).split("/").filter(Boolean).map(decode);
+}
+
+/** `?message=<id>` after a conversation or a thread opens that message in it. */
+export const useMessageId = (): string | undefined => useSearchParams().get("message") || undefined;
+
+/** Where a found message is, below the app's address. A reply is in its thread. */
+export function pathOf(clubId: string, { channelId, row: { id, parentId } }: SearchHit): string {
+  const place = [clubId, channelId, ...(parentId ? [parentId] : [])].map(encodeURIComponent).join("/");
+  return `${place}?message=${encodeURIComponent(id)}`;
 }
 
 function decode(segment: string) {

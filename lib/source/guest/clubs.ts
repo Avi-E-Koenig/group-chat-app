@@ -1,6 +1,7 @@
 import { type Club, type Home, isOpen, type OpenChannel } from "../../domain/chat.ts";
 import { type ChannelEntry, mayRemove, MAX_CLUBS } from "../../domain/club.ts";
 import { mayManage, type Meetup, type MeetupDetails, momentOf, refuseStart, withAnswer } from "../../domain/meetup.ts";
+import { withLevel, withMute } from "../../domain/notify.ts";
 import { NoAccess } from "../chat-source.ts";
 import type { ClubsBackend } from "../clubs.ts";
 
@@ -13,7 +14,7 @@ type Rooms = {
 
 /** The same rules as the database's, for one person whose changes nobody else sees. */
 export function createGuestClubs(
-  { viewerId, people, clubs: initial }: Home & { viewerId: string },
+  { viewerId, people, clubs: initial, quietHours: initialHours }: Home & { viewerId: string },
   { onNew, onGone, onJoin, onSend }: Rooms,
 ): ClubsBackend & {
   /** Someone from the script says whether they are going. True when that changed something. */
@@ -24,6 +25,7 @@ export function createGuestClubs(
   isClosed: (channelId: string) => boolean;
 } {
   let clubs = initial;
+  let quietHours = initialHours;
   /** Public channels the guest left, to come back to. */
   const left = new Map<string, OpenChannel>();
 
@@ -114,7 +116,7 @@ export function createGuestClubs(
     /** The other person has left. */
     isClosed: (channelId) =>
       clubs.some(({ directMessages }) => directMessages.some(({ id, personId }) => id === channelId && !personId)),
-    fetchHome: async () => ({ clubs, people }),
+    fetchHome: async () => ({ clubs, people, ...(quietHours && { quietHours }) }),
 
     async create(details) {
       if (clubs.length >= MAX_CLUBS) return { refusal: "too-many-clubs" };
@@ -146,8 +148,23 @@ export function createGuestClubs(
 
     /** Nobody else can come into a guest's own copy. */
     resetInvite: () => Promise.reject(new NoAccess()),
-    /** Guests have no settings page. */
+    /** A guest has no name of their own. */
     editProfile: () => Promise.reject(new NoAccess()),
+
+    async setLevel(channelId, level) {
+      const isDirect = clubs.some(({ directMessages }) => directMessages.some(({ id }) => id === channelId));
+      if (isDirect ? level === "mentions" : !find(channelId)) throw new NoAccess();
+      clubs = withLevel({ clubs, people }, channelId, level).clubs;
+    },
+    async setClubMuted(clubId, on) {
+      findClub(clubId);
+      clubs = withMute({ clubs, people }, clubId, on).clubs;
+    },
+    async setQuietHours(hours) {
+      quietHours = hours ?? undefined;
+    },
+    // The people in the sample have none.
+    fetchQuietUntil: async () => null,
 
     async removeFromClub(clubId, personId) {
       const club = findClub(clubId);
@@ -295,6 +312,7 @@ export function createGuestClubs(
         left.set(channelId, {
           ...withoutPerson(channel, viewerId),
           memberIds: channel.memberIds,
+          level: undefined,
         });
         const listed = { id: channelId, name, topic, isPrivate, members };
         update(club.id, ({ channels, unjoined }) => ({ channels: rest(channels), unjoined: [...unjoined, listed] }));

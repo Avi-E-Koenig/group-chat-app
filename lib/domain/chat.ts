@@ -1,4 +1,5 @@
 import type { Meetup } from "./meetup.ts";
+import type { Level, QuietHours } from "./notify.ts";
 import type { Reaction } from "./reactions.ts";
 
 export type Person = { id: string; name: string; avatarSeed: string };
@@ -15,6 +16,8 @@ export type OpenChannel = {
   memberIds: string[];
   /** The next one, or the last one until someone plans another. */
   meetup?: Meetup;
+  /** The viewer's own, left out while it is "everything". */
+  level?: Level;
 };
 /** What the club's list says about a public channel they haven't joined. */
 export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate" | "topic"> & { members: number };
@@ -26,6 +29,8 @@ export type DirectMessage = {
   id: string;
   /** Null once that person has left the club. Then it can only be read, even if they come back. */
   personId: string | null;
+  /** As for a channel, but never "mentions". */
+  level?: Level;
 };
 
 /** What the owner can make someone. */
@@ -51,10 +56,17 @@ export type Club = {
   unjoined: ListedChannel[];
   /** Newest activity first, as of when the club was loaded. */
   directMessages: DirectMessage[];
+  /** The viewer has muted all of its channels. Left out when they haven't. */
+  isMuted?: true;
 };
 
 /** Everything about their clubs except what is said in them. `people` are those from all the clubs together. */
-export type Home = { clubs: Club[]; people: Person[] };
+export type Home = {
+  clubs: Club[];
+  people: Person[];
+  /** The viewer's own. Of anyone else's, only `quietUntil` tells anything. */
+  quietHours?: QuietHours;
+};
 
 /** A message as it is stored. */
 export type Row = {

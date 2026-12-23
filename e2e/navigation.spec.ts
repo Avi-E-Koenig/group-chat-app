@@ -48,7 +48,7 @@ test("shows only what is unread, and where you are", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(channels(page).getByRole("link", { name: "thursday-run" })).toBeVisible();
   expect(await channels(page).getByRole("link").count()).toBeLessThan(all);
-  for (const link of await channels(page).getByRole("link").all()) {
+  for (const link of await channels(page).getByRole("listitem").getByRole("link").all()) {
     const isHere = (await link.getAttribute("aria-current")) === "page";
     if (!isHere) await expect(link).toHaveAccessibleName(/unread|new|mention|message/i);
   }

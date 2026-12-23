@@ -1,20 +1,22 @@
 "use client";
 
 import { Lock } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Dialog } from "@/app/ui/dialog";
+import type { Badge } from "@/lib/domain/badge";
 import { REFUSALS } from "@/lib/domain/club";
 import { findTargets, jumpTargets, suggestTargets, type Target } from "@/lib/domain/jump";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
-import { countText, directTally } from "./count-badge";
+import { countText } from "./count-badge";
 import { Crest } from "./crest";
+import { FoundMessages, SearchNote } from "./found-messages";
+import { pathOf } from "./place";
 import { useHome } from "./use-home";
 
 type Props = {
   source: ChatSource;
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
   clubId: string | undefined;
   currentId: string | undefined;
   /** The conversations they had open, the latest first. */
@@ -23,14 +25,17 @@ type Props = {
   onClose: () => void;
 };
 
-/** Finds any club, channel or person by name. It looks only through what the page already has. */
-export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, onClose }: Props) {
+/**
+ * Finds any club, channel or person by name, among what the page already has. Below them come the messages of the club
+ * they are in, which the server looks through.
+ */
+export function JumpDialog({ source, badges, clubId, currentId, recent, onGo, onClose }: Props) {
   const { clubs, people } = useHome(source);
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const id = useId();
 
   const targets = useMemo(
@@ -38,10 +43,18 @@ export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, on
     [clubs, people, source.viewerId, clubId],
   );
   const isSearching = search.trim() !== "";
-  const shown = isSearching ? findTargets(targets, search) : suggestTargets(targets, unread, recent, currentId);
-  const chosen = Math.min(active, shown.length - 1);
+  const shown = isSearching ? findTargets(targets, search) : suggestTargets(targets, badges, recent, currentId);
+  const { search: messages } = source;
+  const found = useSyncExternalStore(messages.subscribe, messages.getView, messages.getView);
+  const club = clubs.find(({ id }) => id === clubId);
+  const hits = club ? found.hits : [];
+  /** The places, then the messages, then what loads more of them. */
+  const count = shown.length + hits.length + (hits.length > 0 && found.hasMore ? 1 : 0);
+  const chosen = Math.min(active, count - 1);
   useEffect(() => {
-    list.current?.children[chosen]?.scrollIntoView({ block: "nearest" });
+    // The first one brings its heading along.
+    if (chosen === 0) list.current?.scrollTo({ top: 0 });
+    else list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [chosen]);
 
   async function go(target: Target, close: () => void) {
@@ -60,16 +73,27 @@ export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, on
     onGo(target.path);
   }
 
+  function choose(index: number, close: () => void) {
+    const target = shown[index];
+    if (target) return void go(target, close);
+    const hit = hits[index - shown.length];
+    if (!hit) return messages.loadMore();
+    // These may still be the results of what they typed before.
+    if (found.status !== "ready") return;
+    close();
+    onGo(pathOf(club!.id, hit));
+  }
+
   function onKeyDown(event: KeyboardEvent, close: () => void) {
-    if (event.nativeEvent.isComposing || shown.length === 0) return;
+    if (event.nativeEvent.isComposing || count === 0) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     if (step) {
       event.preventDefault();
-      setActive((chosen + step + shown.length) % shown.length);
+      setActive((chosen + step + count) % count);
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      void go(shown[chosen]!, close);
+      choose(chosen, close);
     }
   }
 
@@ -79,64 +103,82 @@ export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, on
         <div className="flex flex-col gap-3 pt-3">
           <input
             role="combobox"
-            aria-label="Club, channel or person"
-            aria-expanded={shown.length > 0}
+            aria-label={club ? "Club, channel, person or words in a message" : "Club, channel or person"}
+            aria-expanded={count > 0}
             aria-controls={`${id}-list`}
             aria-autocomplete="list"
-            aria-activedescendant={shown.length > 0 ? `${id}-${chosen}` : undefined}
-            placeholder="Club, channel or person"
+            aria-activedescendant={count > 0 ? `${id}-${chosen}` : undefined}
+            placeholder={club ? "Name, or words in a message" : "Club, channel or person"}
             autoComplete="off"
             enterKeyHint="go"
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
+              if (club) messages.look(club.id, event.target.value);
               setActive(0);
               setError(null);
             }}
             onKeyDown={(event) => onKeyDown(event, close)}
             className="focus-ring min-h-11 rounded-md border border-rule-control bg-ground px-3 text-base text-ink placeholder:text-ink-3 focus:border-club-ink"
           />
-          <ul
+          <div
             ref={list}
             id={`${id}-list`}
             role="listbox"
             aria-label={isSearching ? "Found" : "Unread and recent"}
-            className="-mx-2 max-h-[min(24rem,50dvh)] overflow-y-auto"
+            className="relative -mx-2 max-h-[min(28rem,55dvh)] overflow-y-auto"
           >
-            {shown.map((target, index) => (
-              <li
-                key={target.path}
-                id={`${id}-${index}`}
-                role="option"
-                aria-selected={index === chosen}
-                // Keeps the focus, and a phone's keyboard, where it is.
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => go(target, close)}
-                className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-base ${
-                  index === chosen ? "bg-card" : "hover:bg-card"
-                }`}
-              >
-                <TargetIcon target={target} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base-strong">{target.name}</span>
-                  {target.kind !== "club" && (
-                    <span className="block truncate text-xs text-ink-2">
-                      <span className="sr-only">, </span>
-                      {target.club.name}
+            {shown.length > 0 && (
+              <ul role="group" aria-label={isSearching ? "Clubs, channels and people" : "Unread and recent"}>
+                {shown.map((target, index) => (
+                  <li
+                    key={target.path}
+                    id={`${id}-${index}`}
+                    role="option"
+                    aria-selected={index === chosen}
+                    // Keeps the focus, and a phone's keyboard, where it is.
+                    onPointerDown={(event) => event.preventDefault()}
+                    onClick={() => go(target, close)}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-base ${
+                      index === chosen ? "bg-card" : "hover:bg-card"
+                    }`}
+                  >
+                    <TargetIcon target={target} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-base-strong">{target.name}</span>
+                      {target.kind !== "club" && (
+                        <span className="block truncate text-xs text-ink-2">
+                          <span className="sr-only">, </span>
+                          {target.club.name}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
-                <Aside target={target} unread={unread} joining={joining && index === chosen} />
-              </li>
-            ))}
-          </ul>
-          {shown.length === 0 && (
+                    <Aside target={target} badges={badges} joining={joining && index === chosen} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {club && isSearching && hits.length > 0 && (
+              <FoundMessages
+                {...{ club, people, hits, id, chosen }}
+                viewerId={source.viewerId}
+                words={found.words}
+                more={found.hasMore ? found.more : null}
+                first={shown.length}
+                onChoose={(index) => choose(index, close)}
+              />
+            )}
+          </div>
+          {shown.length === 0 && hits.length === 0 && (!club || found.status !== "loading") && (
             <p className="text-base text-ink-2">
               {isSearching ? "Nothing by that name in your clubs." : "Nothing unread. Type to find a place."}
             </p>
           )}
+          {club && isSearching && <SearchNote club={club} view={found} onRetry={messages.retry} />}
           <p role="status" className="sr-only">
-            {isSearching ? `${shown.length} found` : ""}
+            {!isSearching || (club && (found.status === "loading" || found.status === "refused"))
+              ? ""
+              : `${shown.length} ${shown.length === 1 ? "place" : "places"}${club ? ` and ${hits.length}${found.hasMore ? " or more" : ""} ${hits.length === 1 ? "message" : "messages"}` : ""} found`}
           </p>
           {error && (
             <p role="alert" className="text-sm text-danger">
@@ -168,14 +210,9 @@ function TargetIcon({ target: { kind, club, person, isPrivate } }: { target: Tar
   );
 }
 
-function Aside({ target, unread, joining }: { target: Target; unread: Props["unread"]; joining: boolean }) {
-  const counts = target.id === undefined ? undefined : unread.get(target.id);
-  const text =
-    target.kind === "join"
-      ? joining
-        ? "Joining…"
-        : "Join"
-      : counts && countText(target.kind === "direct" ? directTally(counts) : counts);
+function Aside({ target, badges, joining }: { target: Target; badges: Props["badges"]; joining: boolean }) {
+  const badge = target.id === undefined ? undefined : badges.get(target.id);
+  const text = target.kind === "join" ? (joining ? "Joining…" : "Join") : badge && countText(badge);
   return text ? (
     <span className="shrink-0 text-xs-strong text-ink-2">
       <span className="sr-only">, </span>

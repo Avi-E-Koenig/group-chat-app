@@ -100,10 +100,30 @@ test("a new name and avatar show in every open tab of yours, and for others once
   await Promise.all([desk, phone, avery].map((page) => page.context().close()));
 });
 
-test("guests have no settings, and strangers sign in first", async ({ page }) => {
+test("guests have only notifications in their settings, and strangers sign in first", async ({ page }) => {
   await page.goto("/guest/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Settings/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Notifications"]);
   await page.goto("/app/settings");
   await expect(page).toHaveURL("/sign-in");
+});
+
+test("muting a channel shows on your other device too", async ({ browser, viewport }) => {
+  test.skip(!process.env.ABLY_API_KEY, "needs Ably");
+  test.skip(viewport!.width < 760, "runs once");
+  const email = "smoke@avi-koenig.dev";
+  const [desk, other] = [await signIn(browser, email, "/app"), await signIn(browser, email, "/app")];
+  const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Notifications: / });
+  const choose = async (level: string) => {
+    await bell(desk).click();
+    await desk.getByRole("dialog").getByRole("radio", { name: level }).click();
+    await desk.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  };
+
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await choose("Muted");
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Muted");
+  await choose("Everything");
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await Promise.all([desk, other].map((page) => page.context().close()));
 });
