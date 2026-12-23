@@ -62,6 +62,7 @@ export function ThreadPanel(props: Props) {
     viewerId: source.viewerId,
     ...{ people, channels, onPerson, suggestFrom },
     mayDeleteAny: props.mayDeleteAny,
+    loadCardImage: (cardId: string) => source.cardImages.load(channelId, cardId),
     repliesLabel: repliesTitle(view, messageId !== undefined),
   };
 

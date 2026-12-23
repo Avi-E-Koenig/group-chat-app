@@ -19,6 +19,7 @@ import type { ImageType } from "../domain/image-type.ts";
 import type { ChosenPhoto, SentPhoto } from "../domain/photo.ts";
 import { markHidden } from "./channels.ts";
 import type { Tx } from "./client.ts";
+import { keepCard, readCards } from "./previews.ts";
 import { attachments, conversations, messageReactions, messages, threadMembers } from "./schema.ts";
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
@@ -87,7 +88,9 @@ export async function sendDirect(
 export async function editMessage(tx: Tx, messageId: string, text: string): Promise<Written> {
   // Only what they can see counts, so this tells nobody about a message that isn't theirs.
   const hasPhotos = text.trim() === "" && (await tx.$count(attachments, eq(attachments.messageId, messageId))) > 0;
-  return written(tx, sql`access.edit_message(${messageId}, ${cleanBody(text, hasPhotos)})`);
+  const body = cleanBody(text, hasPhotos);
+  await keepCard(tx, messageId, body);
+  return written(tx, sql`access.edit_message(${messageId}, ${body})`);
 }
 
 /**
@@ -156,10 +159,12 @@ export async function complete(tx: Tx, conversationId: string, rows: Row[]): Pro
     .orderBy(sql`min(${messageReactions.createdAt})`, messageReactions.emoji);
   const byMessage = Map.groupBy(found, ({ messageId }) => messageId);
   const photosOf = await readPhotos(tx, ids);
+  const cards = await readCards(tx, ids);
   return marked.map((row) => {
     const reactions = byMessage.get(row.id)?.map(({ emoji, by }) => ({ emoji, by }));
     const photos = photosOf.get(row.id);
-    return { ...row, ...(reactions && { reactions }), ...(photos && { photos }) };
+    const preview = cards.get(row.id);
+    return { ...row, ...(reactions && { reactions }), ...(photos && { photos }), ...(preview && { preview }) };
   });
 }
 

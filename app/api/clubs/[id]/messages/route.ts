@@ -4,6 +4,7 @@ import { NotAMember, sendDirect } from "@/lib/db/messages";
 import { MAX_BODY } from "@/lib/domain/chat";
 import { UUID } from "@/lib/domain/ids";
 import { hint } from "@/lib/realtime/server";
+import { addPreview } from "@/lib/write-message";
 
 /**
  * `{ personId, clientMsgId, body }`: a message to someone in the club, which starts their conversation if there is
@@ -11,7 +12,7 @@ import { hint } from "@/lib/realtime/server";
  */
 export async function POST(request: Request, { params }: RouteContext<"/api/clubs/[id]/messages">) {
   const { id: clubId } = await params;
-  return changeClubs(request, ({ personId, clientMsgId, body }) => {
+  return changeClubs(request, ({ personId, clientMsgId, body }, userId) => {
     if (typeof personId !== "string" || typeof clientMsgId !== "string" || !UUID.test(clientMsgId)) return null;
     if (typeof body !== "string" || !body.trim() || body.trim().length > MAX_BODY) return null;
     return async (tx) => {
@@ -23,6 +24,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/club
       if (!sent || "refusal" in sent) return sent;
       const { channelId, id, seq, tell } = sent;
       after(() => hint({ type: "message", channelId, id, seq }));
+      after(() => addPreview(userId, { id, body: body.trim() }));
       return { channelId, tell };
     };
   });

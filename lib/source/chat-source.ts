@@ -10,6 +10,7 @@ import {
   type Unread,
 } from "../domain/chat.ts";
 import type { ChosenPhoto, PhotoRefusal, SentPhoto } from "../domain/photo.ts";
+import type { LinkPreview } from "../domain/links.ts";
 import type { WindowAt, WindowPage } from "../domain/window.ts";
 import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
@@ -22,6 +23,7 @@ import {
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
 import { type ActivityBackend, type ActivityStore, createActivity } from "./activity.ts";
+import { type CardImagesBackend, type CardImagesStore, createCardImages } from "./card-images.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { NoAccess } from "./no-access.ts";
@@ -71,7 +73,8 @@ export type WatchEvent =
 export type Backend = PresenceBackend &
   SearchBackend &
   PhotosBackend &
-  ActivityBackend & {
+  ActivityBackend &
+  CardImagesBackend & {
     viewerId: string;
     clubs: ClubsBackend;
     /**
@@ -129,6 +132,7 @@ export type ViewMessage = {
   photos?: SentPhoto[];
   /** Why its photos weren't taken, for one that failed. */
   refusal?: PhotoRefusal;
+  preview?: LinkPreview;
   /** Left out while nobody has replied. */
   thread?: ThreadSummary;
   /** What it answers, for a reply that is still on its way. */
@@ -189,6 +193,7 @@ export type ChatSource = {
   photos: PhotoStore;
   /** What was about the viewer, from all of their clubs. */
   activity: ActivityStore;
+  cardImages: CardImagesStore;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -260,6 +265,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       search.drop(id);
       photos.drop(id);
       activity.drop(id);
+      cardImages.drop(id);
     }
     for (const id of has) if (!had.has(id)) settle(id);
   });
@@ -277,6 +283,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     search.settle(channelId);
     activity.settle(channelId);
   }
+  const cardImages = createCardImages(backend);
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
@@ -303,6 +310,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           },
           () => {
             search.drop(channelId);
+            cardImages.drop(channelId);
             activity.drop(channelId);
             void clubs.refresh().then((isFresh) => isFresh && settle(channelId));
           },
@@ -361,6 +369,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     search: search.store,
     photos: photos.store,
     activity: activity.store,
+    cardImages: cardImages.store,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);
@@ -426,8 +435,8 @@ function openChannelView(
   }
 
   function toView(row: Row): ViewMessage {
-    const { id, authorId, body, createdAt, edited, deleted, hiddenChannels } = row;
-    const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels };
+    const { id, authorId, body, createdAt, edited, deleted, hiddenChannels, preview } = row;
+    const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels, preview };
     return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row), photos: row.photos };
   }
 

@@ -477,6 +477,97 @@ export const storageTraffic = pgTable("storage_traffic", {
   bytes: bigint("bytes", { mode: "number" }).notNull(),
 });
 
+/** Of a link's page and of a message's card alike. The image is there with all of its columns, or not at all. */
+const previewColumns = () => ({
+  title: text("title"),
+  description: text("description"),
+  siteName: text("site_name"),
+  imageKey: text("image_key"),
+  imageType: text("image_type"),
+  imageBytes: integer("image_bytes"),
+  imageWidth: integer("image_width"),
+  imageHeight: integer("image_height"),
+});
+
+/**
+ * What our server found at a link, so that it fetches a page once however many people share it. The app can't read it:
+ * it would tell that someone else has shared a link. The address may hold a secret, so there is only a hash of it.
+ */
+export const linkPreviews = pgTable(
+  "link_previews",
+  {
+    /** Whoever started the fetch has it, and only they can store the result. */
+    id: text("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()::text`),
+    urlHash: text("url_hash").notNull(),
+    startedAt: moment("started_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+    /** Without a title there was nothing to show. */
+    finishedAt: moment("finished_at"),
+    ...previewColumns(),
+  },
+  (table) => [
+    index().on(table.urlHash, table.startedAt),
+    index().on(table.startedAt),
+    check(
+      "link_image_is_whole",
+      sql`num_nulls(${table.imageKey}, ${table.imageType}, ${table.imageBytes}, ${table.imageWidth}, ${table.imageHeight}) in (0, 5)`,
+    ),
+    check("link_image_bytes", sql`${table.imageBytes} between 1 and 1048576`),
+  ],
+);
+
+/**
+ * The links each person had looked up in the past hour, for the limit. One that was known already counts the same, or
+ * the limit would tell. Deleting the message doesn't give anything back.
+ */
+export const previewRequests = pgTable(
+  "preview_requests",
+  {
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull(),
+    urlHash: text("url_hash").notNull(),
+    at: moment("at").notNull().defaultNow(),
+    /** They fetched the page, and its image has counted for them. */
+    hasPaid: boolean("has_paid").notNull().default(false),
+  },
+  (table) => [primaryKey({ columns: [table.profileId, table.messageId, table.urlHash] }), index().on(table.at)],
+);
+
+/**
+ * The card of a message's first link. It is a copy, with an image file of its own: one that is shared would show when it
+ * was first stored, and so that someone else had the link before.
+ */
+export const messagePreviews = pgTable(
+  "message_previews",
+  {
+    messageId: text("message_id")
+      .primaryKey()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    id: text("id")
+      .notNull()
+      .unique()
+      .default(sql`gen_random_uuid()::text`),
+    urlHash: text("url_hash").notNull(),
+    /** Not while its image is still being copied. */
+    isShown: boolean("is_shown").notNull().default(false),
+    createdAt: createdAt(),
+    ...previewColumns(),
+    title: text("title").notNull(),
+  },
+  (table) => [
+    index().on(table.createdAt),
+    check(
+      "card_image_is_whole",
+      sql`num_nulls(${table.imageKey}, ${table.imageType}, ${table.imageBytes}, ${table.imageWidth}, ${table.imageHeight}) in (0, 5)`,
+    ),
+  ],
+);
+
 /**
  * What may interrupt someone (ADR 0011). These are tables of their own, because clubmates can read the memberships.
  * Leaving deletes the row, so coming back starts at the default.

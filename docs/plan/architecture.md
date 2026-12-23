@@ -211,15 +211,15 @@ sequenceDiagram
 - **Address checks:**
   - Every DNS answer is checked with `ipaddr.js` ≥ 2.4 (unmapped first; `::/96` refused by hand).
   - A host that is already an IP literal is checked too, brackets stripped.
-  - The connection goes to the checked address: an undici `Agent` with a custom `lookup`, answering `all: true` with an array.
+  - The connection goes to the checked address: Node's own `http` and `https` with a custom `lookup`, answering `all: true` with an array ([ADR 0005](../adr/0005-preview-images-copied.md) says why not undici).
 - **Limits:**
   - at most 3 redirects, each followed manually and re-checked;
   - a 5 s total deadline and a 1 MB cap;
   - 2xx `text/html` only.
 - **What's read:** og:title, description, image (+ width/height) and site_name, falling back to `<title>` and meta description. Entities are decoded, relative image URLs are resolved against the final URL, and only https images are kept.
-- **Caching:** results are cached by URL (failures too, for less time), and each account has a rate limit.
+- **Caching:** results are cached for 30 days by a hash of the URL, failures for an hour. Each account may have 30 links an hour looked up, and a cached one counts too.
 - **Timing:** the message is sent first. The preview is fetched in `after()` and arrives as a follow-up hint.
-- **Images:** preview images are copied to our bucket ([ADR 0005](../adr/0005-preview-images-copied.md)) through the same confirm step as photos, capped at 1 MB and kept for a bounded time.
+- **Images:** preview images are copied to our bucket ([ADR 0005](../adr/0005-preview-images-copied.md)) by our server, checked as an image, capped at 1 MB, and kept for 90 days with the message's card.
 
 ### Photos ([ADR 0009](../adr/0009-photo-storage.md))
 

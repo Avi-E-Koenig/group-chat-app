@@ -28,6 +28,12 @@ async function ago<T>(seconds: number, sign: () => Promise<T>): Promise<T> {
   }
 }
 
+it("stores a file of our own server, which nobody can read without a link", async () => {
+  await storage.write("links/one", photo, "image/jpeg");
+  expect(await storage.read("links/one", photo.length)).toEqual(photo);
+  expect((await fetch(storage.urlOf("links/one"))).status).toBe(403);
+});
+
 it("takes only the file that was announced", async () => {
   const url = await storage.signPut("incoming/one", planned);
   expect(await put(url, photo.subarray(1), "image/jpeg")).toBe(403);

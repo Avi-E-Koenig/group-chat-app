@@ -39,6 +39,10 @@ export default function PrivacyPage() {
               how far you’ve read, what you’ve muted and your quiet hours.
             </li>
             <li>
+              <strong>Links you send:</strong> our server opens the first one in a message to show what it leads to.
+              That site sees our server, not you or who reads the message. We keep the title, text and image it gave us.
+            </li>
+            <li>
               <strong>Where you’re signed in:</strong> the IP address and browser of each session. A session ends, and
               that goes with it, after 30 days or when you sign out.
             </li>

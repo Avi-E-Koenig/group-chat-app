@@ -131,6 +131,7 @@ function OpenConversation(props: Props) {
     onPerson,
     isClosed,
     suggestFrom,
+    loadCardImage: (cardId: string) => source.cardImages.load((channel ?? direct)!.id, cardId),
     threads: channel && { unread: allThreads, onOpen: openThread },
   };
 

@@ -169,6 +169,8 @@ export function createMemberBackend({ viewerId, onSignedOut, photosOn }: Options
     },
     searchMessages: (clubId, text, from) =>
       write("POST", `/api/clubs/${encodeURIComponent(clubId)}/search`, { text, from }),
+    fetchCardImages: async (ids) =>
+      (await write<{ links?: { id: string; url: string }[] }>("POST", "/api/previews/links", { ids })).links ?? [],
     fetchUnread: () => get("/api/unread"),
     fetchActivity: (from) =>
       get(`/api/activity${from ? `?${new URLSearchParams({ before: from.createdAt, id: from.id })}` : ""}`),

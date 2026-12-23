@@ -390,6 +390,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       return { follow() {}, stop: () => watchers.delete(listen) };
     },
 
+    // Those of the sample are part of this site.
+    fetchCardImages: async (ids) => ids.map((id) => ({ id, url: `/previews/${encodeURIComponent(id)}.jpg` })),
     send: async (message) => send(message),
 
     async edit({ channelId, id, body }) {
@@ -399,7 +401,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     },
     async remove({ channelId, id }) {
       const photos = rowsOf(channelId).find((row) => row.id === id)?.photos ?? [];
-      const row = change(channelId, id, { body: "", deleted: true, reactions: undefined, photos: undefined });
+      const row = change(channelId, id, {
+        body: "",
+        deleted: true,
+        reactions: undefined,
+        photos: undefined,
+        preview: undefined,
+      });
       for (const photo of photos) ownPhotos.delete(photo.id);
       return row;
     },

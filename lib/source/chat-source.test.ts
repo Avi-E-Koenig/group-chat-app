@@ -70,6 +70,7 @@ function open(
     fetchActivity: vi.fn<Backend["fetchActivity"]>(async () => ({ items: [], hasMore: false })),
     markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     photos: null,
+    fetchCardImages: vi.fn<Backend["fetchCardImages"]>(async () => []),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),

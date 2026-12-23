@@ -1,3 +1,4 @@
+import type { LinkPreview } from "./links.ts";
 import type { Meetup } from "./meetup.ts";
 import type { Level, QuietHours } from "./notify.ts";
 import type { SentPhoto } from "./photo.ts";
@@ -86,6 +87,8 @@ export type Row = {
   reactions?: Reaction[];
   /** In their order, up to four. Left out when there are none, and then there is text. */
   photos?: SentPhoto[];
+  /** The card of its first link. */
+  preview?: LinkPreview;
   /** Goes up with every change, so the newest copy of a message is known. */
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */

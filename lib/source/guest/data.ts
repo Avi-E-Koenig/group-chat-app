@@ -4,6 +4,7 @@ import scriptFile from "../../../data/guest-script.json" with { type: "json" };
 import { wallTime } from "../../domain/meetup.ts";
 import { type Club, type HiddenChannel, isOpen, type OpenChannel, type Person, type Row } from "../../domain/chat.ts";
 import type { SentPhoto } from "../../domain/photo.ts";
+import type { LinkPreview } from "../../domain/links.ts";
 import type { PresenceState } from "../presence.ts";
 
 export type ScriptEvent =
@@ -55,6 +56,14 @@ export function guestData(): GuestData {
       .map(({ emoji, userIds }) => ({ emoji, by: userIds.filter((id) => !agents.has(id)) }))
       .filter(({ by }) => by.length > 0);
     return reactions.length > 0 ? { reactions } : {};
+  };
+
+  const previewOf = (message: object): Pick<Row, "preview"> => {
+    if (!("id" in message && "linkPreview" in message) || !message.linkPreview) return {};
+    const { title, description, siteName, image } = message.linkPreview as LinkPreview;
+    // Not where its image is from: that site would hear of every guest. Ours has a copy, named after the message.
+    const size = image && { width: image.width, height: image.height };
+    return { preview: { id: message.id as string, title, description, siteName, image: size } };
   };
 
   /** Only asked for a channel the guest is in. */
@@ -125,6 +134,7 @@ export function guestData(): GuestData {
       ...(parentId && { parentId }),
       ...reactionsOf(message),
       ...photosOf(message),
+      ...previewOf(message),
     });
   }
 

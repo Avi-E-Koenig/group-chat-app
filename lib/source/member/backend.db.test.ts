@@ -20,6 +20,7 @@ import {
 } from "../../db/messages.ts";
 import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
 import { readQuietUntil, setClubMuted, setLevel, setQuietHours } from "../../db/notify.ts";
+import { readCardFiles } from "../../db/previews.ts";
 import { readWindow, searchMessages } from "../../db/search.ts";
 import { searchWords } from "../../domain/search.ts";
 import { claimUpload, finishUpload, planUpload, readPhotoFiles } from "../../db/photos.ts";
@@ -169,6 +170,10 @@ describeChatSource("member", async () => {
             SNAPSHOT,
           ),
         fetchActivity: (from) => runAs(db.app, "cat", (tx) => readActivity(tx, from), SNAPSHOT),
+        async fetchCardImages(ids) {
+          const files = await runAs(db.app, "cat", (tx) => readCardFiles(tx, ids));
+          return "refusal" in files ? [] : files.map(({ id, key }) => ({ id, url: `https://storage.example/${key}` }));
+        },
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },

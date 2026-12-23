@@ -114,9 +114,12 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     GITHUB_CLIENT_SECRET: "test-secret",
     DISCORD_CLIENT_ID: "test-client",
     DISCORD_CLIENT_SECRET: "test-secret",
-    NODE_OPTIONS: `--import=${new URL("providers.ts", import.meta.url).href}`,
+    NODE_OPTIONS: ["providers.ts", "links.ts"]
+      .map((file) => `--import=${new URL(file, import.meta.url).href}`)
+      .join(" "),
     CRON_SECRET: secret,
     PHOTOS_ON: "true",
+    LINK_PREVIEWS_ON: "true",
     STORAGE_ENDPOINT: storage.settings.endpoint,
     STORAGE_REGION: storage.settings.region,
     STORAGE_BUCKET: storage.settings.bucket,

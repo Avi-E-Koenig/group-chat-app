@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { readImageFile } from "../../domain/image-file.ts";
 import { samplePhoto } from "./backend.ts";
@@ -59,6 +60,23 @@ it("has all the replies, each after the message it answers and in the same chann
       expect(parent?.parentId).toBeUndefined();
     }
   }
+});
+
+it("has the card of the sample's link, with an image from this site and nothing that says where it was from", () => {
+  const cards = Object.values(data.messages).flatMap((rows) =>
+    rows.flatMap(({ preview }) => (preview ? [preview] : [])),
+  );
+  expect(cards).toEqual([
+    {
+      id: "m_0172",
+      title: "Course map | Riverside Half Marathon",
+      description: expect.stringContaining("water stations"),
+      siteName: "Riverside Half",
+      image: { width: 1200, height: 630 },
+    },
+  ]);
+  for (const { id } of cards) expect(existsSync(`public/previews/${id}.jpg`), id).toBe(true);
+  expect(wire).not.toContain("images.unsplash.com");
 });
 
 it("numbers each channel's messages without gaps, in time order", () => {

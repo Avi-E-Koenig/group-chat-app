@@ -14,6 +14,7 @@ it.each([
   ["HTTP://A.example/X", ["HTTP://A.example/X"]],
   ["https://a.example/?q=1&b=2#top", ["https://a.example/?q=1&b=2#top"]],
   ["ftp://a.example javascript:alert(1) www.a.example a.example xhttps://a.example", []],
+  ["https://a.example/\u202egpj.exe", ["https://a.example/"]],
   ["https:// https://. http://[bad", []],
 ])("finds the links in %j", (text, links) => {
   expect(linksIn(text)).toEqual(links);
