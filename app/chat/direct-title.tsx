@@ -14,7 +14,12 @@ export function DirectTitle({ person }: { person: Person }) {
     <>
       <Avatar person={person} state={present.get(person.id)} className={`my-1 mr-1.5 size-8 ${BEHIND}`} />
       <span className="truncate">{person.name}</span>
-      {word && <span className="ml-2 shrink-0 font-text text-sm font-normal opacity-80">{word}</span>}
+      {/* On a phone it gives way to the name, and the avatar's dot still tells. */}
+      {word && (
+        <span className="ml-2 min-w-0 shrink-999 truncate font-text text-sm font-normal opacity-80 tablet:shrink-0">
+          {word}
+        </span>
+      )}
     </>
   );
 }

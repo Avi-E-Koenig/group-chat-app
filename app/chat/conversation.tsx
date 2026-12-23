@@ -12,7 +12,7 @@ import { ChannelDetails } from "./channel-details";
 import { Composer, LINK_BUTTON } from "./composer";
 import { ConversationHeader } from "./conversation-header";
 import { DirectTitle } from "./direct-title";
-import { LevelControl } from "./level-control";
+import { LevelControl, useLevelChoice } from "./level-control";
 import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { MessageWindow } from "./message-window";
@@ -111,6 +111,8 @@ function OpenConversation(props: Props) {
   const isPhone = !useMedia(TABLET);
   const width = isPhone ? "phone" : isOver ? "over" : "beside";
   const level = channel ? levelIn(club, channel) : (direct?.level ?? "everything");
+  const choice = useLevelChoice(source, (channel ?? direct)!.id);
+  const detailsButton = useRef<HTMLButtonElement>(null);
   const isQuiet = useQuiet(source);
   const allThreads = litThreads(useUnreadThreads(source), channel?.id ?? "", { level, isQuiet });
   const unreadThreads = [...allThreads].filter(([id]) => id !== threadId);
@@ -145,11 +147,14 @@ function OpenConversation(props: Props) {
         <ConversationHeader
           title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
           topic={channel?.topic}
+          isMuted={channel && level === "muted"}
           unreadElsewhere={unreadElsewhere}
           {...{ onBack, onList, isListOpen, onSearch }}
         >
-          {!isClosed && <LevelControl {...{ source, club, channel, direct, label }} />}
-          {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
+          {!isClosed && <LevelControl {...{ club, channel, direct, choice, label, detailsButton }} />}
+          {channel && (
+            <ChannelDetails {...{ source, club, channel, people, choice, onGone, onPerson }} button={detailsButton} />
+          )}
         </ConversationHeader>
         {channel && <MeetupRow {...{ source, club, channel, people }} />}
 
@@ -309,13 +314,13 @@ function useThreadFocus(threadId: string | undefined, width: string, onThread: (
 const ChannelTitle = ({ channel }: { channel: OpenChannel }) => (
   <>
     {channel.isPrivate ? (
-      <Lock role="img" aria-label="Private channel:" size={20} className="text-accent tablet:text-club-ink" />
+      <Lock role="img" aria-label="Private channel:" size={20} className="shrink-0 text-accent tablet:text-club-ink" />
     ) : (
       <span aria-hidden className="text-accent tablet:text-club-ink">
         #
       </span>
     )}
-    {channel.name}
+    <span className="truncate">{channel.name}</span>
   </>
 );
 
