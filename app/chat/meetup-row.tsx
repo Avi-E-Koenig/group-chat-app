@@ -6,8 +6,10 @@ import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
 import { lookAt, type Meetup, type MeetupLook } from "@/lib/domain/meetup";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
+import { GoingButton, GoingStatus, useGoing } from "./going";
 import { MeetupDetails } from "./meetup-details";
 import { PlanDialog } from "./meetup-form";
+import { useInView } from "./use-in-view";
 import { useNow, viewerZone } from "./use-now";
 
 type Props = { source: ChatSource; club: Club; channel: OpenChannel; people: ReadonlyMap<string, Person> };
@@ -23,6 +25,9 @@ export function MeetupRow({ source, club, channel, people }: Props) {
   const [open, setOpen] = useState<"plan" | "details" | null>(null);
   const row = useRef<HTMLElement>(null);
   const look = meetup && now !== null ? lookAt(meetup, now, viewerZone()) : null;
+
+  const answer = useGoing(source, meetup);
+  useInView(row, look ? meetup?.newsAt : undefined, (newsAt) => source.clubs.seeMeetups(channel.id, newsAt));
 
   /** What they pressed is often gone by then, so the focus goes to what has taken its place. */
   function done() {
@@ -70,20 +75,28 @@ export function MeetupRow({ source, club, channel, people }: Props) {
               <p className="hidden pb-1 text-xs text-ink-2 @max-[420px]:block">{look.ownTime} for you</p>
             )}
           </div>
-          <div className="flex items-center justify-end gap-3 @max-[820px]:col-start-2 @max-[820px]:row-span-2 @max-[820px]:row-start-1 @max-[820px]:flex-col @max-[820px]:items-end @max-[820px]:gap-1.5 @max-[360px]:col-span-2 @max-[360px]:col-start-1 @max-[360px]:row-span-1 @max-[360px]:row-start-3 @max-[360px]:flex-row @max-[360px]:justify-start">
+          <div className="flex items-center justify-end gap-3 [reading-flow:flex-visual] @max-[820px]:col-start-2 @max-[820px]:row-span-2 @max-[820px]:row-start-1 @max-[820px]:flex-col @max-[820px]:items-end @max-[820px]:gap-1.5 @max-[360px]:col-span-2 @max-[360px]:col-start-1 @max-[360px]:row-span-1 @max-[360px]:row-start-3 @max-[360px]:flex-row @max-[360px]:justify-between">
             {look.state !== "canceled" && (
               <Going meetup={meetup} people={people} went={look.state === "went"} onOpen={() => setOpen("details")} />
             )}
-            {(look.state === "canceled" || look.state === "went") && plan("Plan the next one")}
+            {look.state === "canceled" || look.state === "went" ? (
+              plan("Plan the next one")
+            ) : (
+              <GoingButton
+                answer={answer}
+                className="tablet:min-h-9 @max-[820px]:order-first @max-[360px]:order-none"
+              />
+            )}
           </div>
         </div>
       )}
+      {look && <GoingStatus said={answer.said} className="px-4 py-2 tablet:px-6 desktop:px-8" />}
       {open === "plan" && <PlanDialog {...{ source, club, channel }} onDone={done} onClose={() => setOpen(null)} />}
       {open === "details" && meetup && look && (
         // Another one than they were changing starts over, so nobody overwrites one they haven’t seen.
         <MeetupDetails
           key={meetup.id}
-          {...{ source, club, channel, people, meetup, look }}
+          {...{ source, club, channel, people, meetup, look, answer }}
           onDone={done}
           onClose={() => setOpen(null)}
         />

@@ -104,8 +104,8 @@ it("drops scripted events from channels the guest can't read, and fields it does
   ]);
 });
 
-it("starts with an arrival, typing, a message and a reaction", () => {
-  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message", "reaction"]);
+it("starts with an arrival, typing, a message and a reaction, and then someone is going", () => {
+  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message", "reaction", "rsvp"]);
 });
 
 it("shows reactions by people only", () => {
@@ -122,4 +122,12 @@ it("has the meet-ups of the guest's channels, with the time their clocks show", 
   const run = found.find(({ id }) => id === "mu_run_thursday_run")!;
   expect(run).toMatchObject({ startsLocal: "2026-11-05T19:00", timeZone: "Europe/London", organizerId: "u_fran" });
   expect(run.goingIds).toHaveLength(11);
+});
+
+it("lets someone say they are going, in a channel the guest is in", () => {
+  expect(data.script.filter(({ type }) => type === "rsvp")).toEqual([
+    { at: 24, type: "rsvp", meetupId: "mu_run_thursday_run", userId: "u_nell", going: true },
+  ]);
+  const event = { at: 1, type: "rsvp", meetupId: "elsewhere", userId: "u_nell", going: true } as const;
+  expect(pickEvent(event, new Set(), new Set())).toEqual([]);
 });

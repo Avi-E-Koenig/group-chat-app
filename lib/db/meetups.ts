@@ -1,7 +1,7 @@
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { Meetup, MeetupDetails, MeetupRefusal } from "../domain/meetup.ts";
 import type { Tx } from "./client.ts";
-import { meetupGoing, meetups } from "./schema.ts";
+import { meetupGoing, meetups, notifications } from "./schema.ts";
 
 /** `rev` goes up with every change. */
 export type MeetupChange = { channelId: string; id: string; rev: number } | { refusal: MeetupRefusal };
@@ -13,6 +13,17 @@ export const editMeetup = (tx: Tx, meetupId: string, details: MeetupDetails) =>
   change(tx, sql`access.edit_meetup(${meetupId}, ${values(details)})`);
 export const cancelMeetup = (tx: Tx, meetupId: string, reason: string) =>
   change(tx, sql`access.cancel_meetup(${meetupId}, ${reason})`);
+/** For the user alone, by anyone in the channel. */
+export const setGoing = (tx: Tx, meetupId: string, on: boolean) =>
+  change(tx, sql`access.set_going(${meetupId}, ${on})`);
+
+/** They have seen the changes to the channel's meet-ups up to that time. Answers with who that is. */
+export async function seeMeetups(tx: Tx, channelId: string, upTo: string): Promise<string[]> {
+  const { rows } = (await tx.execute(
+    sql`select access.see_meetups(${channelId}, ${upTo}::timestamptz), access.me() as me`,
+  )) as { rows: { me: string }[] };
+  return rows.map(({ me }) => me);
+}
 
 const values = ({ title, place, measure, startsLocal, timeZone }: MeetupDetails) =>
   sql`${title}, ${place}, ${measure}, ${startsLocal}::timestamp, ${timeZone}`;
@@ -46,10 +57,19 @@ export async function readMeetups(tx: Tx): Promise<Map<string, Meetup>> {
       )`,
       canceledReason: meetups.canceledReason,
       rev: meetups.rev,
+      // In the same query, or it could belong to a newer version than the rest. RLS leaves only their own.
+      newsAt: sql`(
+        select max(${notifications.createdAt}) from ${notifications}
+        where ${notifications.conversationId} = ${meetups.conversationId}
+          and ${notifications.meetupId} is not null and ${notifications.seenAt} is null
+      )`.mapWith(notifications.createdAt) as SQL<Date | null>,
     })
     .from(meetups)
     .where(eq(meetups.isCurrent, true));
   return new Map(
-    rows.map(({ channelId, startsAt, ...meetup }) => [channelId, { ...meetup, startsAt: startsAt.toISOString() }]),
+    rows.map(({ channelId, startsAt, newsAt, ...meetup }) => [
+      channelId,
+      { ...meetup, startsAt: startsAt.toISOString(), ...(newsAt && { newsAt: newsAt.toISOString() }) },
+    ]),
   );
 }

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import { addToChannel, deleteChannel, removeFromChannel } from "./channels.ts";
 import { deleteClub, readClubs, removeFromClub, setRole } from "./clubs.ts";
-import { cancelMeetup, editMeetup, planMeetup, readMeetups } from "./meetups.ts";
+import { cancelMeetup, editMeetup, planMeetup, readMeetups, seeMeetups, setGoing } from "./meetups.ts";
 import { meetupGoing, meetups } from "./schema.ts";
 import { createTestDb, seedTestClubs, type TestDb } from "./testing.ts";
 import { runAs } from "./with-user.ts";
@@ -261,4 +261,137 @@ it("agrees with the browser on every hour around the clock changes", async () =>
     ({ local, zone, at, skipped }) => momentOf(local, zone) !== (skipped ? null : at.getTime()),
   );
   expect(wrong).toEqual([]);
+});
+
+const go = (user: string, id: string, on = true) => runAs(db.app, user, (tx) => setGoing(tx, id, on));
+const news = async (user: string) =>
+  [...(await runAs(db.app, user, readMeetups))].filter(([, { newsAt }]) => newsAt).map(([channelId]) => channelId);
+const seen = async (user: string, channel = "open", upTo?: string) =>
+  runAs(db.app, user, (tx) => seeMeetups(tx, channel, upTo ?? new Date(Date.now() + 1000).toISOString()));
+const notified = async () =>
+  (
+    await db.owner.query(
+      "SELECT recipient_id AS to, kind, seen_at IS NOT NULL AS seen FROM notifications WHERE meetup_id IS NOT NULL ORDER BY 1",
+    )
+  ).rows;
+
+it("counts everyone's own answer once", async () => {
+  const id = await planned("ann");
+  expect(await go("cat", id)).toEqual({ channelId: "open", id, rev: 1 });
+  expect(await go("cat", id)).toMatchObject({ rev: 1 });
+  expect(await go("ben", id)).toMatchObject({ rev: 2 });
+  expect((await see("cat"))!.goingIds).toEqual(["ann", "cat", "ben"]);
+  // Whoever planned it can stay at home too.
+  expect(await go("ann", id, false)).toMatchObject({ rev: 3 });
+  expect(await go("ann", id, false)).toMatchObject({ rev: 3 });
+  expect((await see("ben"))!.goingIds).toEqual(["cat", "ben"]);
+});
+
+it("takes no answer from outside the channel, and says nothing about why", async () => {
+  const secret = await planned("ann", "secret");
+  for (const [user, id] of [
+    ["cat", secret],
+    ["dan", secret],
+    ["cat", "no-such"],
+  ] as const)
+    expect(await go(user, id), user).toBeNull();
+  expect((await db.raw.query("SELECT * FROM access.set_going($1, true)", [secret])).rows).toEqual([]);
+  await expect(
+    runAs(db.app, "ann", (tx) => tx.execute(`SELECT access.notify_going('${secret}', 'meetup_changed')`)),
+  ).rejects.toThrow();
+  expect((await see("ann", "secret"))!.goingIds).toEqual(["ann"]);
+});
+
+it("doesn't wait for a lock before turning an answer away", async () => {
+  const secret = await planned("ann", "secret");
+  const holder = await db.owner.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT FROM conversations FOR UPDATE");
+    expect(await go("cat", secret)).toBeNull();
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+  }
+});
+
+it("takes no answer once it has started, was canceled or was replaced", async () => {
+  const first = await planned("ann");
+  await start(first);
+  expect(await go("cat", first)).toEqual({ refusal: "already-started" });
+  expect(await go("ann", first, false)).toEqual({ refusal: "already-started" });
+  const second = await planned("ann");
+  expect(await go("cat", first)).toBeNull();
+  await cancel("ann", second);
+  expect(await go("cat", second)).toEqual({ refusal: "canceled" });
+});
+
+it("never leaves someone going who was removed or answered too late", async () => {
+  for (let round = 0; round < 10; round++) {
+    await db.owner.query("DELETE FROM meetups");
+    await db.owner.query(
+      "INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('open', 'cat') ON CONFLICT DO NOTHING",
+    );
+    const id = await planned("ann");
+    await Promise.all([go("cat", id), leave("cat")]);
+    expect((await see("ann"))!.goingIds).toEqual(["ann"]);
+
+    const [answer] = await Promise.all([go("ben", id), cancel("ann", id)]);
+    const isGoing = (await see("ann"))!.goingIds.includes("ben");
+    expect(isGoing).toBe("id" in answer!);
+    // Whoever was going when it was canceled hears of it.
+    expect((await notified()).length).toBe(isGoing ? 1 : 0);
+  }
+});
+
+it("tells those going about another time or place, and not about a typo", async () => {
+  const id = await planned("ann");
+  await go("cat", id);
+  await edit("ann", id, { ...inDays(3), title: "Canal loop!", measure: "8 km" });
+  expect(await notified()).toEqual([]);
+  await edit("ben", id, { ...inDays(3), place: "Lock 17" });
+  // Not whoever changed it, nor anyone who isn't going.
+  expect(await notified()).toEqual([
+    { to: "ann", kind: "meetup_changed", seen: false },
+    { to: "cat", kind: "meetup_changed", seen: false },
+  ]);
+  expect([await news("ann"), await news("ben"), await news("cat")]).toEqual([["open"], [], ["open"]]);
+
+  expect(await seen("cat", "open")).toEqual(["cat"]);
+  expect([await news("ann"), await news("cat")]).toEqual([["open"], []]);
+  // The next change is news again, in the same row.
+  await cancel("ann", id);
+  expect(await notified()).toEqual([
+    { to: "ann", kind: "meetup_changed", seen: false },
+    { to: "cat", kind: "meetup_canceled", seen: false },
+  ]);
+  expect(await news("cat")).toEqual(["open"]);
+  // Also seen when someone has planned the next one since.
+  await planned("ben");
+  await seen("cat", "open");
+  expect(await news("cat")).toEqual([]);
+});
+
+it("keeps a private channel's news from someone who left, and leaves mentions alone", async () => {
+  const id = await planned("ann", "secret");
+  await go("ben", id);
+  await edit("ann", id, { ...inDays(3), place: "Lock 17" });
+  expect(await news("ben")).toEqual(["secret"]);
+  expect(await seen("cat", "secret")).toEqual(["cat"]);
+  expect(await news("ben")).toEqual(["secret"]);
+  await leave("ben", "secret");
+  expect(await news("ben")).toEqual([]);
+  expect(await notified()).toEqual([]);
+});
+
+it("isn't seen by a look that was shown an earlier change", async () => {
+  const id = await planned("ann");
+  await go("cat", id);
+  await edit("ann", id, { ...inDays(3), place: "Lock 17" });
+  const { newsAt } = (await see("cat"))!;
+  await cancel("ann", id);
+  await seen("cat", "open", newsAt);
+  expect(await news("cat")).toEqual(["open"]);
+  await seen("cat", "open", (await see("cat"))!.newsAt);
+  expect(await news("cat")).toEqual([]);
 });

@@ -93,12 +93,22 @@ test("shows a planned meet-up to the other person, and why it was canceled, with
   await expect(row(billie)).toContainText(title);
   await expect(row(billie)).toContainText("1 going");
   await expect(billie.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  await row(billie).getByRole("button", { name: "I’m going" }).click();
+  await expect(row(avery)).toContainText("2 going");
+  await avery.reload();
+  await expect(row(avery)).toContainText("2 going");
 
   await row(avery).getByRole("button", { name: title }).click();
   await avery.getByRole("dialog").getByRole("button", { name: "Cancel the meet-up" }).click();
   await avery.getByLabel("Reason").fill("The towpath is flooded.");
   await avery.getByRole("dialog").getByRole("button", { name: "Cancel the meet-up" }).click();
-  for (const page of [avery, billie]) await expect(row(page)).toContainText("Canceled. The towpath is flooded.");
+  // Billie was going, so it's news until it has been on their screen.
+  const [seen] = await Promise.all([
+    billie.waitForResponse((response) => response.url().endsWith("/meetup/seen")),
+    expect(row(billie)).toContainText("Canceled. The towpath is flooded."),
+  ]);
+  expect(seen.ok()).toBe(true);
+  await expect(row(avery)).toContainText("Canceled. The towpath is flooded.");
 });
 
 test("counts messages in other channels, and reading in one browser clears them in the other", async ({ browser }) => {

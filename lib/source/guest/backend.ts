@@ -138,6 +138,11 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
           const row = rows.find(({ id, deleted }) => id === messageId && !deleted);
           if (row) react(channelId, row, emoji, userId, true);
         }
+        return;
+      }
+      case "rsvp": {
+        if (!guestClubs.answerAs(event.userId, event.meetupId, event.going)) return;
+        for (const listen of watchers) listen({ type: "meetup" });
       }
     }
   }

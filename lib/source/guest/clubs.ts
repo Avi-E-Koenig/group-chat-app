@@ -1,6 +1,6 @@
 import { type Club, type Home, isOpen, type OpenChannel } from "../../domain/chat.ts";
 import { type ChannelEntry, mayRemove, MAX_CLUBS } from "../../domain/club.ts";
-import { mayManage, type Meetup, type MeetupDetails, momentOf, refuseStart } from "../../domain/meetup.ts";
+import { mayManage, type Meetup, type MeetupDetails, momentOf, refuseStart, withAnswer } from "../../domain/meetup.ts";
 import { NoAccess } from "../chat-source.ts";
 import type { ClubsBackend } from "../clubs.ts";
 
@@ -15,7 +15,10 @@ type Rooms = {
 export function createGuestClubs(
   { viewerId, people, clubs: initial }: Home & { viewerId: string },
   { onNew, onGone, onJoin, onSend }: Rooms,
-): ClubsBackend & { isIn: (channelId: string) => boolean; isClosed: (channelId: string) => boolean } {
+): ClubsBackend & {
+  /** Someone from the script says whether they are going. True when that changed something. */
+  answerAs: (personId: string, meetupId: string, on: boolean) => boolean;
+} & { isIn: (channelId: string) => boolean; isClosed: (channelId: string) => boolean } {
   let clubs = initial;
   /** Public channels the guest left, to come back to. */
   const left = new Map<string, OpenChannel>();
@@ -65,13 +68,12 @@ export function createGuestClubs(
     startsAt: new Date(momentOf(details.startsLocal, details.timeZone)!).toISOString(),
   });
 
-  /** One the guest may change, and why it can't be changed any more. */
+  /** One in a channel the guest is in, and why it can't be changed any more. */
   function findMeetup(meetupId: string) {
     for (const club of clubs) {
       const channel = club.channels.filter(isOpen).find(({ meetup }) => meetup?.id === meetupId);
       if (!channel?.meetup) continue;
       const { meetup } = channel;
-      if (!mayManage(club, channel, meetup, viewerId)) break;
       const refusal: "canceled" | "already-started" | null =
         meetup.canceledReason !== null
           ? "canceled"
@@ -80,9 +82,15 @@ export function createGuestClubs(
             : null;
       const save = (changes: Partial<Meetup>) =>
         put(club.id, { ...channel, meetup: { ...meetup, ...changes, rev: meetup.rev + 1 } }) as { channelId: string };
-      return { meetup, refusal, save };
+      return { club, channel, meetup, refusal, save };
     }
     throw new NoAccess();
+  }
+
+  function findManaged(meetupId: string) {
+    const found = findMeetup(meetupId);
+    if (!mayManage(found.club, found.channel, found.meetup, viewerId)) throw new NoAccess();
+    return found;
   }
 
   const isTaken = (club: Club, name: string, exceptId?: string) =>
@@ -236,7 +244,7 @@ export function createGuestClubs(
     },
 
     async editMeetup(meetupId, details) {
-      const { meetup, refusal, save } = findMeetup(meetupId);
+      const { meetup, refusal, save } = findManaged(meetupId);
       if (refusal) return { refusal };
       const isMoved = details.startsLocal !== meetup.startsLocal || details.timeZone !== meetup.timeZone;
       const why = isMoved ? refuseStart(details, Date.now()) : null;
@@ -244,8 +252,28 @@ export function createGuestClubs(
     },
 
     async cancelMeetup(meetupId, canceledReason) {
-      const { refusal, save } = findMeetup(meetupId);
+      const { refusal, save } = findManaged(meetupId);
       return refusal ? { refusal } : save({ canceledReason });
+    },
+
+    async setGoing(meetupId, on) {
+      const { channel, meetup, refusal, save } = findMeetup(meetupId);
+      if (refusal) return { refusal };
+      const next = withAnswer(meetup, viewerId, on);
+      return next === meetup ? { channelId: channel.id } : save(next);
+    },
+    // Nobody else changes a meet-up in the guest's copy.
+    async seeMeetups() {},
+    answerAs(personId, meetupId, on) {
+      for (const channel of clubs.flatMap(({ channels }) => channels.filter(isOpen))) {
+        if (channel.meetup?.id !== meetupId || !channel.memberIds.includes(personId)) continue;
+        const { meetup, refusal, save } = findMeetup(meetupId);
+        const next = withAnswer(meetup, personId, on);
+        if (refusal || next === meetup) return false;
+        save(next);
+        return true;
+      }
+      return false;
     },
 
     async removeFromChannel(channelId, personId) {

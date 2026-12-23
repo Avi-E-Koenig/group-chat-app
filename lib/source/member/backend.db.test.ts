@@ -15,7 +15,7 @@ import {
   sendMessage,
   SNAPSHOT,
 } from "../../db/messages.ts";
-import { cancelMeetup, editMeetup, planMeetup } from "../../db/meetups.ts";
+import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
@@ -104,6 +104,8 @@ describeChatSource("member", async () => {
           planMeetup: (id, details) => change((tx) => planMeetup(tx, id, details)),
           editMeetup: (id, details) => change((tx) => editMeetup(tx, id, details)),
           cancelMeetup: (id, reason) => change((tx) => cancelMeetup(tx, id, reason)),
+          setGoing: (id, on) => change((tx) => setGoing(tx, id, on)),
+          seeMeetups: (id, upTo) => runAs(db.app, "cat", (tx) => seeMeetups(tx, id, upTo)),
           editProfile: (details) => change((tx) => editProfile(tx, details)),
         },
         fetchMessages: (id, after) =>

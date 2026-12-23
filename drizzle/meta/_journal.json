@@ -120,6 +120,13 @@
       "when": 1798039590171,
       "tag": "0016_meetups",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798040182067,
+      "tag": "0017_going",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Club, Home } from "../domain/chat.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Club, Home, OpenChannel } from "../domain/chat.ts";
 import type { ClubDetails } from "../domain/club.ts";
 import { type ClubsBackend, createClubs } from "./clubs.ts";
 
@@ -30,6 +30,8 @@ function start(home = homeOf("ann")) {
     planMeetup: vi.fn<ClubsBackend["planMeetup"]>(async () => ({ channelId: "open" })),
     editMeetup: vi.fn<ClubsBackend["editMeetup"]>(async () => ({ channelId: "open" })),
     cancelMeetup: vi.fn<ClubsBackend["cancelMeetup"]>(async () => ({ channelId: "open" })),
+    setGoing: vi.fn<ClubsBackend["setGoing"]>(async () => ({ channelId: "open" })),
+    seeMeetups: vi.fn<ClubsBackend["seeMeetups"]>(async () => {}),
     editProfile: vi.fn<ClubsBackend["editProfile"]>(async () => {}),
   };
   const onChange = vi.fn();
@@ -123,4 +125,95 @@ it("doesn't call a reset done while only the old link can be shown", async () =>
   const t = start();
   t.backend.fetchHome.mockRejectedValue(new Error("offline"));
   expect(await t.store.resetInvite("run")).toBe(false);
+});
+
+describe("saying whether you're going", () => {
+  const withMeetup = (goingIds: string[], canceledReason: string | null = null): Home => ({
+    people: [],
+    clubs: [
+      {
+        ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "slate", role: "member" },
+        ...{ ownerId: "ben", adminIds: [], unjoined: [], directMessages: [], memberIds: ["ann", "ben"] },
+        channels: [
+          {
+            ...{ id: "open", isPrivate: false, name: "open", topic: "", isMain: true, createdBy: null },
+            memberIds: ["ann", "ben"],
+            meetup: {
+              ...{ id: "m", title: "Run", place: "Bridge", measure: "8 km", organizerId: "ben", goingIds, rev: 0 },
+              ...{ startsLocal: "2030-01-01T19:00", timeZone: "UTC", startsAt: "2030-01-01T19:00:00Z", canceledReason },
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const going = (t: ReturnType<typeof start>) =>
+    (t.store.getHome().clubs[0]!.channels[0] as OpenChannel).meetup!.goingIds;
+
+  it("survives an answer from before it, and goes back when it fails", async () => {
+    const t = start(withMeetup(["ben"]));
+    t.backend.fetchHome.mockImplementation(async () => withMeetup(["cat", "ben"]));
+    let save!: () => void;
+    t.backend.setGoing.mockImplementationOnce(
+      () => new Promise((_, reject) => (save = () => reject(new Error("offline")))),
+    );
+    const done = t.store.setGoing("m", true);
+    expect(going(t)).toEqual(["ben", "ann"]);
+    await t.refresh();
+    expect(going(t)).toEqual(["cat", "ben", "ann"]);
+    save();
+    expect(await done).toBeNull();
+    expect(going(t)).toEqual(["cat", "ben"]);
+  });
+
+  it("sends one at a time, and only the last of several", async () => {
+    const t = start(withMeetup(["ben"]));
+    const saves: (() => void)[] = [];
+    t.backend.setGoing.mockImplementation(
+      () => new Promise((resolve) => saves.push(() => resolve({ channelId: "open" }))),
+    );
+    t.backend.fetchHome.mockImplementation(async () => withMeetup(["ben"]));
+    const all = [true, false, true, false].map((on) => t.store.setGoing("m", on));
+    expect(going(t)).toEqual(["ben"]);
+    saves[0]!();
+    await flush();
+    expect(t.backend.setGoing.mock.calls).toEqual([
+      ["m", true],
+      ["m", false],
+    ]);
+    saves[1]!();
+    await Promise.all(all);
+    expect(t.backend.setGoing).toHaveBeenCalledTimes(2);
+    expect(going(t)).toEqual(["ben"]);
+  });
+
+  it("stays when it was saved but we couldn't look, and isn't shown on a canceled one", async () => {
+    const t = start(withMeetup(["ben"]));
+    t.backend.fetchHome.mockRejectedValue(new Error("offline"));
+    await t.store.setGoing("m", true);
+    expect(going(t)).toEqual(["ben", "ann"]);
+
+    t.backend.fetchHome.mockImplementation(async () => withMeetup(["ben"], "Storm"));
+    t.backend.setGoing.mockImplementation(() => new Promise(() => {}));
+    await t.refresh();
+    void t.store.setGoing("m", true);
+    expect(going(t)).toEqual(["ben"]);
+  });
+
+  it("goes back to the last answer that was saved, not to the first", async () => {
+    const t = start(withMeetup(["ben"]));
+    t.backend.fetchHome.mockRejectedValue(new Error("offline"));
+    t.backend.setGoing.mockResolvedValueOnce({ channelId: "open" }).mockRejectedValueOnce(new Error("offline"));
+    const done = t.store.setGoing("m", true);
+    void t.store.setGoing("m", false);
+    expect(await done).toBeNull();
+    expect(going(t)).toEqual(["ben", "ann"]);
+  });
+
+  it("counts as saved when only the reply got lost", async () => {
+    const t = start(withMeetup(["ben"]));
+    t.backend.setGoing.mockRejectedValue(new Error("offline"));
+    t.backend.fetchHome.mockImplementation(async () => withMeetup(["ben", "ann"]));
+    expect(await t.store.setGoing("m", true)).toEqual({ channelId: "open" });
+  });
 });

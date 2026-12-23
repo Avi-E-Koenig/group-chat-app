@@ -2,12 +2,13 @@ import "server-only";
 import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
 import scriptFile from "../../../data/guest-script.json" with { type: "json" };
 import { wallTime } from "../../domain/meetup.ts";
-import type { Club, HiddenChannel, OpenChannel, Person, Row } from "../../domain/chat.ts";
+import { type Club, type HiddenChannel, isOpen, type OpenChannel, type Person, type Row } from "../../domain/chat.ts";
 
 export type ScriptEvent =
   | { at: number; type: "presence"; userId: string; presence: string }
   | { at: number; type: "typing"; channelId: string; userId: string; seconds: number }
   | { at: number; type: "reaction"; messageId: string; emoji: string; userId: string }
+  | { at: number; type: "rsvp"; meetupId: string; userId: string; going: boolean }
   | { at: number; type: "message"; message: { id: string; channelId: string; authorId: string; body: string } };
 
 export type GuestData = {
@@ -25,7 +26,7 @@ export type GuestData = {
   script: ScriptEvent[];
 };
 
-/** The arrival: someone comes online, types, and their message lands. After that, only the reactions play so far. */
+/** The arrival: someone comes online, types, and their message lands. After that, only reactions and answers play so far. */
 const SCRIPT_EVENTS = 3;
 
 /**
@@ -121,7 +122,11 @@ export function guestData(): GuestData {
   }
 
   const loaded = new Set(Object.values(messages).flatMap((rows) => rows.map(({ id }) => id)));
-  const events = (scriptFile.events as ScriptEvent[]).filter(({ type }, i) => i < SCRIPT_EVENTS || type === "reaction");
+  for (const { channels } of clubs)
+    for (const channel of channels) if (isOpen(channel) && channel.meetup) loaded.add(channel.meetup.id);
+  const events = (scriptFile.events as ScriptEvent[]).filter(
+    ({ type }, i) => i < SCRIPT_EVENTS || type === "reaction" || type === "rsvp",
+  );
 
   return {
     now: clubsFile.now,
@@ -145,7 +150,7 @@ const placeOf = (item: { channelId?: string | null; conversationId?: string | nu
 export function pickEvent(
   event: ScriptEvent,
   readable: ReadonlySet<string>,
-  /** The messages the guest can see from the start. */
+  /** The messages and meet-ups the guest can see from the start. */
   loaded: ReadonlySet<string>,
 ): ScriptEvent[] {
   const { at, type } = event;
@@ -157,6 +162,10 @@ export function pickEvent(
   if (type === "reaction") {
     const { messageId, emoji, userId } = event;
     return loaded.has(messageId) ? [{ at, type, messageId, emoji, userId }] : [];
+  }
+  if (type === "rsvp") {
+    const { meetupId, userId, going } = event;
+    return loaded.has(meetupId) ? [{ at, type, meetupId, userId, going }] : [];
   }
   if (type === "message") {
     const { id, channelId, authorId, body } = event.message;
