@@ -21,6 +21,7 @@ type Props = {
   onBack: () => void;
   onList: () => void;
   isListOpen: boolean;
+  onSearch: () => void;
   onPerson: (id: string) => void;
   /** They have written something, so the conversation will soon take this one's place. */
   onSend: () => void;
@@ -38,6 +39,7 @@ export function NewDirect({
   onBack,
   onList,
   isListOpen,
+  onSearch,
   onPerson,
   onSend,
   onDraft,
@@ -67,7 +69,7 @@ export function NewDirect({
       <ConversationHeader
         title={<DirectTitle person={person} />}
         unreadElsewhere={unreadElsewhere}
-        {...{ onBack, onList, isListOpen }}
+        {...{ onBack, onList, isListOpen, onSearch }}
       />
       <QuietUntil source={source} person={person} />
       {messages.length > 0 ? (

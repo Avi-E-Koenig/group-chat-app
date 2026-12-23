@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft, X } from "lucide-react";
-import { type RefObject, useSyncExternalStore } from "react";
+import { type RefObject, useState, useSyncExternalStore } from "react";
 import { bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
 import { MAX_PAGE, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
@@ -9,6 +9,7 @@ import type { ChatSource, ViewMessage } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
 import { Composer } from "./composer";
 import { MessageList } from "./message-list";
+import { MessageWindow } from "./message-window";
 import { StatusLine } from "./status-line";
 import { repliesLabel } from "./thread-summary";
 import { useQuiet } from "./use-quiet";
@@ -29,6 +30,11 @@ type Props = {
   frame: RefObject<HTMLElement | null>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
+  /** The message to show among its neighbors, and which visit to one this is. */
+  messageId: string | undefined;
+  visit: number;
+  /** Back to the newest replies. */
+  onLatest: () => void;
   onClose: () => void;
   onPerson: (id: string) => void;
 };
@@ -38,12 +44,31 @@ const nothing = () => {};
 /** A message and its replies, with a field to write another: a column of its own, a panel over the conversation, or on phones the whole screen. */
 export function ThreadPanel(props: Props) {
   const { source, channelId, threadId, label, people, channels, suggestFrom, isOver, frame, onClose, onPerson } = props;
+  const { messageId, visit } = props;
+  /** They came back from an earlier reply, with a button that is gone now. */
+  const [isBack, setIsBack] = useState(false);
+  function toLatest(takesFocus: boolean) {
+    setIsBack(takesFocus);
+    props.onLatest();
+  }
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const thread = source.thread(channelId, threadId);
   const view = useSyncExternalStore(thread.subscribe, thread.getView, thread.getView);
   const isQuiet = useQuiet(source);
   const parent = view.messages[0] ?? (view.status === "loading" ? props.parent : undefined);
   const quote = parent && (parent.deleted ? "Message deleted" : bodyText(parseBody(parent.body, people, channels)));
+
+  const shared = {
+    viewerId: source.viewerId,
+    ...{ people, channels, onPerson, suggestFrom },
+    mayDeleteAny: props.mayDeleteAny,
+    repliesLabel: view.hasEarlier
+      ? `The latest ${MAX_PAGE} replies`
+      : view.count > 0
+        ? repliesLabel(view.count)
+        : // Theirs is on its way.
+          "Replies",
+  };
 
   return (
     <section
@@ -84,12 +109,17 @@ export function ThreadPanel(props: Props) {
           <X aria-hidden size={20} strokeWidth={1.75} />
         </button>
       </header>
-      {view.status === "ready" ? (
+      {messageId !== undefined ? (
+        <MessageWindow
+          key={`${messageId} ${visit}`}
+          {...shared}
+          {...{ source, channelId, threadId, messageId }}
+          onLatest={() => (view.status === "no-access" ? onClose() : toLatest(true))}
+        />
+      ) : view.status === "ready" ? (
         <MessageList
+          {...shared}
           messages={view.messages}
-          viewerId={source.viewerId}
-          people={people}
-          channels={channels}
           older="none"
           onOlder={nothing}
           unread={view.unread}
@@ -102,17 +132,7 @@ export function ThreadPanel(props: Props) {
           onEdit={thread.edit}
           onDelete={thread.remove}
           onReact={thread.react}
-          mayDeleteAny={props.mayDeleteAny}
-          onPerson={onPerson}
-          suggestFrom={suggestFrom}
-          repliesLabel={
-            view.hasEarlier
-              ? `The latest ${MAX_PAGE} replies`
-              : view.count > 0
-                ? repliesLabel(view.count)
-                : // Theirs is on its way.
-                  "Replies"
-          }
+          takesFocus={isBack}
         />
       ) : (
         <p className="flex-1 px-4 py-6 text-base text-ink-2 tablet:px-6">
@@ -127,7 +147,10 @@ export function ThreadPanel(props: Props) {
       {view.status !== "no-access" && (
         <Composer
           suggestFrom={suggestFrom}
-          onSend={thread.send}
+          onSend={(body) => {
+            thread.send(body);
+            if (messageId !== undefined) toLatest(false);
+          }}
           onTyped={thread.typed}
           isWaiting={view.status === "loading"}
         />

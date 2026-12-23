@@ -61,6 +61,10 @@ function open(
     fetchThread: vi.fn<Backend["fetchThread"]>(async () => {
       throw new NoAccess();
     }),
+    fetchWindow: vi.fn<Backend["fetchWindow"]>(async () => {
+      throw new NoAccess();
+    }),
+    searchMessages: vi.fn<Backend["searchMessages"]>(async () => ({ hits: [], hasMore: false })),
     markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),

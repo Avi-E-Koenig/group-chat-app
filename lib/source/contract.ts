@@ -1,6 +1,8 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, MAX_PAGE, PAGE_SIZE } from "../domain/chat.ts";
 import { type Club, isOpen } from "../domain/chat.ts";
+import { SEARCH_PAGE } from "../domain/search.ts";
+import { WINDOW_SIDE } from "../domain/window.ts";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
@@ -703,6 +705,178 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       onTestFinished(setup.source.unread.subscribe(() => {}));
       await setup.mutesElsewhere();
       await expect.poll(() => settingsOf(setup).level).toBe("muted");
+    });
+
+    /** Searches the viewer's first club, and waits for the answer. */
+    async function find({ source }: ContractSetup, text: string) {
+      const { search } = source;
+      const stop = search.subscribe(() => {});
+      onTestFinished(stop);
+      search.look(source.clubs.getHome().clubs[0]!.id, text);
+      await expect.poll(() => search.getView().status).toBe("ready");
+      return search.getView().hits.map(({ row }) => row.body);
+    }
+
+    it("finds the messages in which every word starts a word, the newest first", async () => {
+      const setup = await setUp();
+      await setup.otherPosts("Running late, sorry", { silently: true });
+      await setup.otherPosts("who RUNS on Friday? Not in the tunnel.", { silently: true });
+      expect(await find(setup, "run")).toEqual(["who RUNS on Friday? Not in the tunnel.", "Running late, sorry"]);
+      expect(await find(setup, "fri run")).toEqual(["who RUNS on Friday? Not in the tunnel."]);
+      expect(await find(setup, "unning")).toEqual([]);
+      expect(await find(setup, "run nothing")).toEqual([]);
+      // Nothing in it means anything but itself.
+      expect(await find(setup, "late' | 'friday:* & !(")).toEqual([]);
+      setup.source.search.look("run", " ?! ");
+      expect(setup.source.search.getView()).toMatchObject({ status: "idle", hits: [] });
+      expect(await find(setup, "sorry")).toHaveLength(1);
+      setup.source.search.look("no-such-club", "sorry");
+      await expect.poll(() => setup.source.search.getView()).toMatchObject({ status: "ready", hits: [] });
+    });
+
+    it("finds a page at a time, without repeating or skipping any", async () => {
+      const setup = await setUp();
+      const bodies = Array.from({ length: SEARCH_PAGE + 5 }, (_, i) => `parkrun ${i}`);
+      for (const body of bodies) await setup.otherPosts(body, { silently: true });
+      expect(await find(setup, "parkrun")).toEqual(bodies.toReversed().slice(0, SEARCH_PAGE));
+      const { search } = setup.source;
+      expect(search.getView().hasMore).toBe(true);
+      search.loadMore();
+      search.loadMore();
+      await expect.poll(() => search.getView().more).toBe("idle");
+      expect(search.getView().hits.map(({ row }) => row.body)).toEqual(bodies.toReversed());
+      expect(search.getView().hasMore).toBe(false);
+    });
+
+    it("finds a mention by the name it shows, never by its token or a name they can't see", async () => {
+      const setup = await setUp();
+      const { channelId, forbiddenId } = setup;
+      await setup.otherPosts("ask <@ann> about it", { silently: true });
+      await setup.otherPosts(`moved to <#${channelId}>`, { silently: true });
+      await setup.otherPosts(`no, to <#${forbiddenId}>`, { silently: true });
+      await setup.otherPosts("and <@gone-1> knows", { silently: true });
+      expect(await find(setup, "ann ask")).toEqual(["ask <@ann> about it"]);
+      expect(await find(setup, "open moved")).toEqual([`moved to <#${channelId}>`]);
+      for (const secret of [forbiddenId, "gone"]) expect(await find(setup, secret)).toEqual([]);
+      expect(await find(setup, "no to")).toHaveLength(1);
+    });
+
+    it("finds replies as what they are, and nothing that was deleted", async () => {
+      const setup = await setUp();
+      const { channel, question, id } = await ask(setup, "any umbrellas?");
+      const { key } = question();
+      await setup.otherReplies("any umbrellas?", "one umbrella here");
+      expect(await find(setup, "umbrella")).toEqual(["one umbrella here", "any umbrellas?"]);
+      expect(setup.source.search.getView().hits).toMatchObject([
+        { channelId: setup.channelId, row: { parentId: id } },
+        { channelId: setup.channelId, row: { id } },
+      ]);
+      expect(await channel.edit(key, "any raincoats?")).toBe(true);
+      expect(await find(setup, "umbrella")).toEqual(["one umbrella here"]);
+      expect(await channel.remove(key)).toBe(true);
+      expect(await find(setup, "raincoat")).toEqual([]);
+    });
+
+    async function openWindow(setup: ContractSetup, messageId: string, threadId?: string) {
+      const window = setup.source.window(setup.channelId, messageId, threadId);
+      onTestFinished(window.subscribe(() => {}));
+      await expect.poll(() => window.getView().status).not.toBe("loading");
+      return { window, texts: () => window.getView().messages.map(({ body }) => body) };
+    }
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `message ${from + i}`);
+
+    it("opens an old message among its neighbors, and leaves the channel and what was read as they were", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      for (let i = 1; i <= 160; i++) await setup.otherPosts(`message ${i}`, { silently: true });
+      setup.resync();
+      await expect.poll(unread).toBe(COUNT_LIMIT);
+      await find(setup, "message 60");
+      const { id } = setup.source.search.getView().hits[0]!.row;
+      const { channel } = await open(setup);
+      const before = channel.getView();
+
+      const { window, texts } = await openWindow(setup, id);
+      expect(texts()).toEqual(range(60 - WINDOW_SIDE, 60 + WINDOW_SIDE));
+      expect(window.getView()).toMatchObject({ older: "more", newer: "more", target: id });
+      window.loadNewer();
+      expect(window.getView().newer).toBe("loading");
+      await expect.poll(() => texts().at(-1)).toBe(`message ${60 + WINDOW_SIDE + PAGE_SIZE}`);
+      window.loadOlder();
+      await expect.poll(() => window.getView().older).toBe("none");
+      window.loadNewer();
+      await expect.poll(() => window.getView().newer).toBe("none");
+      expect(texts().slice(-160)).toEqual(range(1, 160));
+      expect(new Set(texts()).size).toBe(texts().length);
+
+      expect(channel.getView().messages).toEqual(before.messages);
+      expect(channel.getView().unread).toBe(before.unread);
+      expect(unread()).toBe(COUNT_LIMIT);
+      // At the end it goes on with what comes in.
+      await setup.otherPosts("just now");
+      await expect.poll(() => texts().at(-1)).toBe("just now");
+    });
+
+    it("changes a message in the window like anywhere else, and says what its thread adds up to", async () => {
+      const setup = await setUp();
+      const { channel, id } = await ask(setup);
+      await setup.otherReplies("anyone in?", "me");
+      const { window } = await openWindow(setup, id);
+      const target = () => window.getView().messages.find((message) => message.id === id)!;
+      expect(target()).toMatchObject({ body: "anyone in?", thread: { count: 1, authorIds: ["ann"] } });
+      expect(window.getView().target).toBe(target().key);
+      await setup.otherReplies("anyone in?", "and Ben");
+      await expect.poll(() => target().thread?.count).toBe(2);
+      expect(await window.edit(target().key, "anyone at all?")).toBe(true);
+      expect(target()).toMatchObject({ body: "anyone at all?", thread: { count: 2 } });
+      expect(bodies(channel.getView())).toContain("anyone at all?");
+      await setup.otherReacts("anyone at all?", "🔥");
+      await expect.poll(() => target().reactions).toEqual([{ emoji: "🔥", by: ["ann"] }]);
+    });
+
+    it("opens a reply in its thread, and only there", async () => {
+      const setup = await setUp();
+      const { id } = await ask(setup);
+      for (let i = 1; i <= 40; i++) await setup.otherReplies("anyone in?", `message ${i}`, { silently: true });
+      await find(setup, "message 40");
+      const { row } = setup.source.search.getView().hits[0]!;
+      const { window, texts } = await openWindow(setup, row.id, id);
+      expect(texts()).toEqual(range(40 - WINDOW_SIDE, 40));
+      window.loadOlder();
+      await expect.poll(() => window.getView().older).toBe("none");
+      expect(texts()).toEqual(["anyone in?", ...range(1, 40)]);
+      expect((await openWindow(setup, row.id)).window.getView().status).toBe("missing");
+      expect((await openWindow(setup, id, row.id)).window.getView().status).toBe("missing");
+    });
+
+    it("says the same of a message that is deleted, somewhere else or was never there", async () => {
+      const setup = await setUp();
+      const { channel, question, id } = await ask(setup);
+      await setup.otherReplies("anyone in?", "me");
+      await channel.remove(question().key);
+      const elsewhere = setup.source.window(setup.forbiddenId, id);
+      onTestFinished(elsewhere.subscribe(() => {}));
+      await expect.poll(() => elsewhere.getView().status).not.toBe("loading");
+      const views = [
+        elsewhere.getView(),
+        (await openWindow(setup, id)).window.getView(),
+        (await openWindow(setup, "no-such-message")).window.getView(),
+      ];
+      const missing = { status: "missing", messages: [], target: null, older: "none", newer: "none" };
+      expect(views).toEqual([missing, missing, missing]);
+    });
+
+    it("clears the results and the window of a channel they have left", async () => {
+      const setup = await setUp();
+      const { id } = await ask(setup);
+      expect(await find(setup, "anyone")).toEqual(["anyone in?"]);
+      const { window } = await openWindow(setup, id);
+      expect(window.getView().status).toBe("ready");
+      await setup.source.clubs.removeFromChannel(setup.channelId, setup.source.viewerId);
+      expect(setup.source.search.getView().hits).toEqual([]);
+      expect(window.getView()).toMatchObject({ status: "missing", messages: [] });
+      // It is public, so they still see its name in the list, but not what is said there.
+      expect(await find(setup, "anyone")).toEqual([]);
     });
 
     it("forgets a channel once they have left it", async () => {

@@ -18,11 +18,12 @@ import { DirectMessages } from "./direct-messages";
 import { JumpDialog } from "./jump-dialog";
 import { sortChannels } from "./list-order";
 import { MutedMark } from "./level-control";
+import { NO_MESSAGE, NO_MESSAGE_WHY } from "./message-window";
 import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
 import { PersonCard } from "./person-card";
-import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments } from "./place";
+import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useMessageId, useSegments } from "./place";
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
@@ -48,6 +49,9 @@ type Props = {
 export function ClubsView({ source, base, start, join, account, settings }: Props) {
   const { clubs, people } = useHome(source);
   const segments = useSegments(base);
+  const messageId = useMessageId();
+  /** Counts the visits to messages, so that choosing the same one again leads back to it. */
+  const [visit, setVisit] = useState(0);
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
   const isSettings = segments.length === 1 && segments[0] === SETTINGS;
@@ -93,7 +97,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   // Once the conversation with someone exists it has an address of its own, which outlasts their membership.
   const settled = segments[1]?.startsWith("@") && place?.direct?.id ? `${place.club.id}/${place.direct.id}` : null;
   useEffect(() => {
-    if (settled) window.history.replaceState(null, "", `${base}/${settled}`);
+    if (settled) window.history.replaceState(null, "", `${base}/${settled}${window.location.search}`);
   }, [settled, base]);
   function openClub(clubId: string) {
     focusNext.current = clubId;
@@ -111,7 +115,11 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   }, []);
   function jump(path: string) {
     if (!path.includes("/")) return openClub(path);
-    focusNext.current = path;
+    if (path.includes("?")) {
+      // The message takes the focus once it is there.
+      setVisit((visit) => visit + 1);
+      if (`${window.location.pathname}${window.location.search}` === `${base}/${path}`) return;
+    } else focusNext.current = path;
     window.history.pushState(null, "", `${base}/${path}`);
   }
   /** Off to the club, or without one to starting one. Not if they have gone elsewhere since, with Back for example. */
@@ -137,7 +145,8 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
           settings
         ) : place ? (
           <ClubView
-            {...{ source, place, people, base, account, badges, isQuiet, moved, unreadOnly }}
+            {...{ source, place, people, base, account, badges, isQuiet, moved, unreadOnly, visit }}
+            messageId={segments.length > 1 ? messageId : undefined}
             onUnreadOnly={setUnreadOnly}
             onJump={() => setJumping(true)}
             onLeave={leave}
@@ -147,7 +156,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
             {isStart ? (
               <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
             ) : (
-              <NothingHere base={base} />
+              <NothingHere base={base} isMessage={messageId !== undefined} />
             )}
             {account && (
               <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
@@ -168,11 +177,12 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   );
 }
 
-const NothingHere = ({ base }: { base: string }) => (
+const NothingHere = ({ base, isMessage }: { base: string; isMessage: boolean }) => (
   <div className="flex flex-col items-start gap-3">
-    <h1 className="font-display text-display-md">There’s nothing here for you</h1>
+    <h1 className="font-display text-display-md">{isMessage ? NO_MESSAGE : "There’s nothing here for you"}</h1>
     <p className="text-base text-ink-2">
-      The club or channel may be gone, or you’re not in it. If someone sent you here, ask them.
+      {isMessage ? NO_MESSAGE_WHY : "The club or channel may be gone, or you’re not in it."} If someone sent you here,
+      ask them.
     </p>
     <a {...linkTo(base)} className="focus-ring rounded-xs py-2 text-base underline underline-offset-4">
       Go to your clubs
@@ -189,6 +199,9 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   unreadOnly: boolean;
   onUnreadOnly: (on: boolean) => void;
   onJump: () => void;
+  /** The message to open in the conversation, and which visit to one this is. */
+  messageId: string | undefined;
+  visit: number;
   /** They left this club or channel, or deleted it. `left` is what comes after `base`. */
   onLeave: (left: string, clubId?: string) => void;
 };
@@ -198,6 +211,7 @@ const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 function ClubView(props: ClubViewProps) {
   const { source, place, people, base, account, badges, isQuiet, moved, unreadOnly, onUnreadOnly, onJump, onLeave } =
     props;
+  const { messageId, visit } = props;
   const { club, channel, direct, threadId, isListOnPhone } = place;
   const threads = useUnreadThreads(source);
   const [card, setCard] = useState<string | null>(null);
@@ -230,6 +244,7 @@ function ClubView(props: ClubViewProps) {
     onPerson: setCard,
     onList: openList,
     isListOpen,
+    onSearch: onJump,
   };
   const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
@@ -353,7 +368,7 @@ function ClubView(props: ClubViewProps) {
             people={byId}
             autoFocus={Boolean(isWritingTo)}
             initial={unsent?.draft}
-            threadId={threadId}
+            {...{ threadId, messageId, visit }}
             onThread={(id) => openChannel(id === null ? currentId : `${currentId}/${encodeURIComponent(id)}`)}
             onGone={() => onLeave(`${club.id}/${currentId}`, club.id)}
           />

@@ -1,7 +1,7 @@
 "use client";
 
 import { Lock } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { litThreads, type Tally } from "@/lib/domain/badge";
 import type { Club, DirectMessage, OpenChannel, Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
@@ -15,6 +15,7 @@ import { DirectTitle } from "./direct-title";
 import { LevelControl } from "./level-control";
 import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
+import { MessageWindow } from "./message-window";
 import { FORMER_MEMBER } from "./people-list";
 import { StatusLine } from "./status-line";
 import { ThreadPanel } from "./thread-panel";
@@ -37,6 +38,7 @@ type Props = {
   onBack: () => void;
   onList: () => void;
   isListOpen: boolean;
+  onSearch: () => void;
   /** They left the channel, or it's deleted. */
   onGone: () => void;
   onPerson: (id: string) => void;
@@ -46,6 +48,9 @@ type Props = {
   initial?: Draft;
   /** The message whose thread is open. */
   threadId?: string;
+  /** An earlier message to show among its neighbors, in the thread if one is open. `visit` changes with every choice. */
+  messageId?: string;
+  visit: number;
   /** Opens a thread, or closes it. */
   onThread: (threadId: string | null) => void;
 };
@@ -61,11 +66,14 @@ export function Conversation(props: Props) {
     onBack,
     onList,
     isListOpen,
+    onSearch,
     onGone,
     onPerson,
     autoFocus,
     initial,
     threadId,
+    messageId,
+    visit,
     onThread,
   } = props;
   const [view, opened] = useChannel(source, (channel ?? direct)!.id);
@@ -93,7 +101,25 @@ export function Conversation(props: Props) {
   const isQuiet = useQuiet(source);
   const allThreads = litThreads(useUnreadThreads(source), channel?.id ?? "", { level, isQuiet });
   const unreadThreads = [...allThreads].filter(([id]) => id !== threadId);
+  /** They came back from an earlier message, with a button that is gone now. */
+  const [isBack, setIsBack] = useState(false);
+  const isAway = messageId !== undefined && !hasThread;
+  function toLatest(takesFocus: boolean) {
+    setIsBack(takesFocus);
+    onThread(null);
+  }
   const { frame, thread, openThread } = useThreadFocus(hasThread ? threadId : undefined, width, onThread);
+
+  const shared = {
+    viewerId: source.viewerId,
+    people,
+    channels: mentionable,
+    mayDeleteAny: channel !== undefined && club.role !== "member",
+    onPerson,
+    isClosed,
+    suggestFrom,
+    threads: channel && { unread: allThreads, onOpen: openThread },
+  };
 
   return (
     <div ref={frame} className="relative isolate flex min-h-0 min-w-0 flex-1">
@@ -106,7 +132,7 @@ export function Conversation(props: Props) {
           title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
           topic={channel?.topic}
           unreadElsewhere={unreadElsewhere}
-          {...{ onBack, onList, isListOpen }}
+          {...{ onBack, onList, isListOpen, onSearch }}
         >
           {!isClosed && <LevelControl {...{ source, club, channel, direct, label }} />}
           {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
@@ -128,13 +154,19 @@ export function Conversation(props: Props) {
           </p>
         )}
 
-        {view.status === "ready" ? (
+        {isAway && view.status !== "no-access" ? (
+          <MessageWindow
+            key={`${messageId} ${visit}`}
+            {...shared}
+            {...{ source, messageId }}
+            channelId={(channel ?? direct)!.id}
+            onLatest={() => toLatest(true)}
+          />
+        ) : view.status === "ready" ? (
           view.messages.length > 0 ? (
             <MessageList
+              {...shared}
               messages={view.messages}
-              viewerId={source.viewerId}
-              people={people}
-              channels={mentionable}
               older={view.older}
               onOlder={opened.loadOlder}
               unread={view.unread}
@@ -147,11 +179,7 @@ export function Conversation(props: Props) {
               onEdit={opened.edit}
               onDelete={opened.remove}
               onReact={opened.react}
-              mayDeleteAny={channel !== undefined && club.role !== "member"}
-              onPerson={onPerson}
-              isClosed={isClosed}
-              suggestFrom={suggestFrom}
-              threads={channel && { unread: allThreads, onOpen: openThread }}
+              takesFocus={isBack}
               isCovered={hasThread && isOver}
             />
           ) : (
@@ -185,7 +213,10 @@ export function Conversation(props: Props) {
             <Composer
               to={label}
               suggestFrom={suggestFrom}
-              onSend={opened.send}
+              onSend={(body) => {
+                opened.send(body);
+                if (isAway) toLatest(false);
+              }}
               onTyped={opened.typed}
               autoFocus={autoFocus}
               initial={initial}
@@ -202,7 +233,8 @@ export function Conversation(props: Props) {
           />
           <ThreadPanel
             key={threadId}
-            {...{ source, threadId, label, people, suggestFrom, isOver, onPerson }}
+            {...{ source, threadId, label, people, suggestFrom, isOver, onPerson, messageId, visit }}
+            onLatest={() => onThread(threadId)}
             channelId={channel.id}
             parent={view.messages.find(({ id }) => id === threadId)}
             channels={mentionable}

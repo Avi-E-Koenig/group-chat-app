@@ -22,7 +22,7 @@ import { conversations, messageReactions, messages, threadMembers } from "./sche
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
 
-const columns = {
+export const columns = {
   id: messages.id,
   seq: messages.seq,
   authorId: messages.authorId,
@@ -36,7 +36,7 @@ const columns = {
 };
 
 type Stored = Omit<Row, "createdAt" | "parentId"> & { createdAt: Date; parentId: string | null };
-const toRow = ({ createdAt, parentId, ...stored }: Stored): Row => ({
+export const toRow = ({ createdAt, parentId, ...stored }: Stored): Row => ({
   ...stored,
   createdAt: createdAt.toISOString(),
   ...(parentId !== null && { parentId }),
@@ -121,7 +121,7 @@ async function written(tx: Tx, call: SQL): Promise<Written> {
  * What a message shows besides its own row. Every answer needs it: the browser replaces the whole message. A change
  * holds the conversation's lock until its answer is ready, so nothing can come between the row and this.
  */
-async function complete(tx: Tx, conversationId: string, rows: Row[]): Promise<Row[]> {
+export async function complete(tx: Tx, conversationId: string, rows: Row[]): Promise<Row[]> {
   const marked = await markHidden(tx, conversationId, rows);
   if (rows.length === 0) return marked;
   const found = await tx
@@ -253,7 +253,7 @@ export async function readThread(tx: Tx, conversationId: string, threadId: strin
 }
 
 /** Throws for a non-member, so an empty answer always means there is nothing there. */
-async function latestSeqOf(tx: Tx, conversationId: string): Promise<number> {
+export async function latestSeqOf(tx: Tx, conversationId: string): Promise<number> {
   const [conversation] = await tx
     .select({ lastSeq: conversations.lastSeq, joined: sql<boolean>`access.in_conversation(${conversations.id})` })
     .from(conversations)

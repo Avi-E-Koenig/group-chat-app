@@ -73,6 +73,15 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
     fetchOlder: (channelId, before, from) =>
       get(`${pathOf(channelId)}/messages?before=${before}${from === null ? "" : `&from=${from}`}`),
     fetchThread: (channelId, threadId) => get(threadPath(channelId, threadId)),
+    fetchWindow(channelId, threadId, at) {
+      const query = new URLSearchParams({ ...at, ...(threadId !== undefined && { thread: threadId }) } as Record<
+        string,
+        string
+      >);
+      return get(`${pathOf(channelId)}/window?${query}`);
+    },
+    searchMessages: (clubId, text, from) =>
+      write("POST", `/api/clubs/${encodeURIComponent(clubId)}/search`, { text, from }),
     fetchUnread: () => get("/api/unread"),
     async markRead(channelId, seq) {
       // Reading the last message and closing the tab still counts.

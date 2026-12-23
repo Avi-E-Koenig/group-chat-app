@@ -19,6 +19,8 @@ import {
 } from "../../db/messages.ts";
 import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
 import { readQuietUntil, setClubMuted, setLevel, setQuietHours } from "../../db/notify.ts";
+import { readWindow, searchMessages } from "../../db/search.ts";
+import { searchWords } from "../../domain/search.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, reply, seedTestClubs, type TestDb } from "../../db/testing.ts";
@@ -127,6 +129,12 @@ describeChatSource("member", async () => {
           runAs(db.app, "cat", (tx) => readThread(tx, id, threadId), SNAPSHOT).catch((error: unknown) => {
             throw error instanceof NotAMember ? new NoAccess() : error;
           }),
+        fetchWindow: (id, threadId, at) =>
+          runAs(db.app, "cat", (tx) => readWindow(tx, id, threadId ?? null, at), SNAPSHOT).catch((error: unknown) => {
+            throw error instanceof NotAMember ? new NoAccess() : error;
+          }),
+        searchMessages: (clubId, text, from) =>
+          runAs(db.app, "cat", (tx) => searchMessages(tx, "cat", { clubId, words: searchWords(text), from }), SNAPSHOT),
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },

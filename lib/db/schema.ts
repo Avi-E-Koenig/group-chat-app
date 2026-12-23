@@ -191,6 +191,10 @@ export const messages = pgTable(
     index("messages_in_thread")
       .on(table.parentId, table.seq)
       .where(sql`${table.parentId} is not null`),
+    // What `access.search_messages` looks through.
+    index("messages_by_word")
+      .using("gin", sql`access.search_words(${table.body})`)
+      .where(sql`${table.deletedAt} is null`),
   ],
 );
 

@@ -14,6 +14,9 @@ import {
 } from "../../domain/chat.ts";
 import { wallTime } from "../../domain/meetup.ts";
 import { setReaction } from "../../domain/reactions.ts";
+import { fits, namedChannels, SEARCH_PAGE, searchWords, wantedIn, withoutOthers } from "../../domain/search.ts";
+import { summarizeThreads } from "../../domain/threads.ts";
+import { WINDOW_SIDE } from "../../domain/window.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import type { Present, PresenceState } from "../presence.ts";
 import { createGuestClubs } from "./clubs.ts";
@@ -244,6 +247,63 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
         latestSeq: rowsOf(channelId).length,
         readSeq: threadRead.get(threadId) ?? null,
       };
+    },
+
+    async fetchWindow(channelId, threadId, at) {
+      const all = rowsOf(channelId);
+      if (threadId !== undefined && guestClubs.isDirect(channelId)) throw new NoAccess();
+      const isParent = ({ id, parentId }: Row) => id === threadId && !parentId;
+      const rows = all.filter((row) =>
+        threadId === undefined ? !row.parentId : isParent(row) || row.parentId === threadId,
+      );
+      if (threadId !== undefined && !rows.some(isParent)) throw new NoAccess();
+      let [start, end] = [0, rows.length];
+      if ("around" in at) {
+        const index = rows.findIndex(({ id, deleted }) => id === at.around && !deleted);
+        if (index === -1) throw new NoAccess();
+        [start, end] = [index - WINDOW_SIDE, index + WINDOW_SIDE + 1];
+      } else if ("before" in at) {
+        end = rows.filter(({ seq }) => seq < at.before).length;
+        start = end - PAGE_SIZE;
+      } else {
+        const { after, upTo = Infinity } = at;
+        start = rows.filter(({ seq }) => seq <= after).length;
+        rows.length = rows.filter(({ seq }) => seq <= upTo).length;
+        end = start + PAGE_SIZE;
+      }
+      const summaries = threadId === undefined ? summarizeThreads(all) : new Map();
+      return {
+        rows: rows.slice(Math.max(0, start), end).map((row) => ({ ...row, thread: summaries.get(row.id) })),
+        hasOlder: start > 0,
+        hasNewer: end < rows.length,
+        latestSeq: all.length,
+      };
+    },
+
+    async searchMessages(clubId, text, from) {
+      const { clubs, people } = await guestClubs.fetchHome();
+      const club = clubs.find(({ id }) => id === clubId);
+      const words = searchWords(text);
+      if (!club || words.length === 0) return { hits: [], hasMore: false };
+      // Whoever has left has no name in here any more.
+      const inClub = people.filter(({ id }) => id === data.viewerId || club.memberIds.includes(id));
+      const wanted = wantedIn(words, inClub, namedChannels(club));
+      const found = [...club.channels, ...club.directMessages]
+        .map(({ id }) => id)
+        .filter(guestClubs.isIn)
+        .flatMap((channelId) => {
+          const named = guestClubs.isClosed(channelId) ? withoutOthers(wanted, data.viewerId) : wanted;
+          return (
+            rowsOf(channelId)
+              // The last one of the page before stays, to go on from, even if it has changed since.
+              .filter((row) => row.id === from?.id || (!row.deleted && fits(row.body, named)))
+              .map((row) => ({ channelId, row }))
+          );
+        })
+        .toSorted((a, b) => b.row.createdAt.localeCompare(a.row.createdAt) || b.row.seq - a.row.seq);
+      const start = from ? found.findIndex(({ row }) => row.id === from.id) + 1 : 0;
+      const end = start + SEARCH_PAGE;
+      return { hits: found.slice(start, end), hasMore: found.length > end };
     },
 
     fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),
