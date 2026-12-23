@@ -12,6 +12,11 @@
       "schedule": "*/30 * * * *",
       "path": "/api/cron/revocations",
       "requestMethod": "GET"
+    },
+    "storage": {
+      "schedule": "*/30 * * * *",
+      "path": "/api/cron/storage",
+      "requestMethod": "GET"
     }
   }
 }

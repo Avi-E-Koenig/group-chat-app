@@ -2,7 +2,7 @@ import { configDefaults, defineConfig } from "vitest/config";
 
 const alias = { "@": import.meta.dirname };
 
-/** `unit` needs nothing running. `db` needs Postgres: `pnpm db:up`. `live` needs that and Ably. */
+/** `unit` needs nothing running. `db` needs Postgres and the storage: `pnpm db:up`. `live` needs that and Ably. */
 export default defineConfig({
   test: {
     projects: [

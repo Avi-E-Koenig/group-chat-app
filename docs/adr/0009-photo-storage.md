@@ -1,6 +1,6 @@
 # 0009. Photos: Neon Object Storage, validated uploads, short-lived signed reads
 
-- **Status:** accepted, 2026-12-20 (Avi: "I approve").
+- **Status:** accepted, 2026-12-20 (Avi: "I approve"). [Amended](#amended-2026-12-23) 2026-12-23.
 - **Decided by:** Avi chose Neon Object Storage over Backblaze B2 ([provisioning](../plan/provisioning.md)). He accepted the rules below.
 - **Drafted by:** Claude Code. **Reviewed by:** GPT ([ADR review](../ai/reviews/2026-12-20-adrs-gpt.md)).
 - **Evidence:** the [spike](../spikes/2026-12-20-backend-proof.md), check 3.
@@ -17,6 +17,17 @@ Photos in a private channel are private content. The spec wants uploads with pro
 - **Read:** photos resolve through an authorized attachment row. The server signs a GET valid **60 seconds** after a membership check, with `Content-Type` forced to the stored type, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`. The client asks again when the link expires.
 - **Preview images** (ADR 0005) go through the same confirm step.
 - **Branches:** PR preview branches are created from a **seed branch with synthetic data**, never from production. Copy-on-write would otherwise hand production's private photos, and database rows, to every preview.
+
+## Amended (2026-12-23)
+
+Avi approved the first two with the stage 5 spec. They replace what the decision above says about confirming and reading.
+
+- **The copy is checked, not the staged file.** The signed PUT works for five minutes, so between the check and the copy someone could upload another file to the staging key, and that one would be copied unchecked. Now the server copies first and checks the copy, which no browser can write to: its size, magic bytes and dimensions, and that it doesn't say where the photo was taken. A copy that fails is deleted.
+- **No `nosniff`.** A signed S3 link can override only a fixed set of response headers, and that isn't one of them. The checked bytes and the forced image type do that job.
+- **Found while building:** every attempt to confirm copies to new keys, noted in the database first. With the same keys for all, a copy from an attempt that was given up could still arrive after a later one was checked, and replace it.
+- **Found while building:** the staged files are deleted twice, right after the confirmation and an hour after the upload was asked for, because the PUT could bring them back in between.
+- **After GPT's review:** signing links costs nothing, so one person could have used up the month's traffic for everyone. Each person has 200 MB a day, for links and for checking their uploads, and an upload can be checked five times.
+- **After GPT's review:** a JPEG, PNG or WebP with any XMP is refused, because a redrawn photo needs none and XMP can hide a place in many ways. Exif is read instead, as Safari writes some. A GIF can't be redrawn, so its XMP is searched for the names that say where.
 
 ## Consequences
 

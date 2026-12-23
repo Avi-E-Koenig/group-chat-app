@@ -11,6 +11,7 @@ describe("classify", () => {
     ["the workflow itself", [".github/workflows/ci.yml"], { static: true, db: true, e2e: true }],
     ["a migration", ["drizzle/0001_access.sql"], { static: true, db: true, e2e: true }],
     ["a database test", ["lib/db/access.db.test.ts"], { static: true, db: true, e2e: false }],
+    ["the photo storage", ["lib/storage/s3.ts"], { static: true, db: true, e2e: true }],
     ["an unknown file", ["something.new"], { static: true, db: false, e2e: true }],
   ])("%s", (_name, files, expected) => {
     expect(classify(files)).toEqual(expected);

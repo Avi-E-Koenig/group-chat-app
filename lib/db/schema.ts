@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -331,6 +333,139 @@ export const meetupGoing = pgTable(
   },
   (table) => [primaryKey({ columns: [table.meetupId, table.profileId] }), index().on(table.profileId)],
 );
+
+/**
+ * A photo on its way into the storage (ADR 0009), in two versions. The browser may write to the `incoming` keys for
+ * five minutes. The others are ours: whoever claims the upload gets new ones, noted here before anything is copied.
+ * Written only by the `access` functions, and the app can't read it.
+ */
+export const uploads = pgTable(
+  "uploads",
+  {
+    id: id(),
+    uploaderId: text("uploader_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    fullType: text("full_type").notNull(),
+    fullBytes: integer("full_bytes").notNull(),
+    incomingFullKey: text("incoming_full_key").notNull(),
+    fullKey: text("full_key"),
+    previewType: text("preview_type").notNull(),
+    previewBytes: integer("preview_bytes").notNull(),
+    incomingPreviewKey: text("incoming_preview_key").notNull(),
+    previewKey: text("preview_key"),
+    claimedAt: moment("claimed_at"),
+    /** Every check reads both files, so there are only so many. */
+    claims: integer("claims").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    check("full_type", sql`${table.fullType} in ('image/jpeg', 'image/png', 'image/webp', 'image/gif')`),
+    check("full_bytes", sql`${table.fullBytes} between 1 and 10485760`),
+    check("preview_type", sql`${table.previewType} in ('image/jpeg', 'image/png', 'image/webp')`),
+    check("preview_bytes", sql`${table.previewBytes} between 1 and 3145728`),
+    index().on(table.uploaderId),
+    index().on(table.conversationId),
+    index().on(table.createdAt),
+  ],
+);
+
+/**
+ * A checked photo, with the id its upload had. It belongs to nobody but its uploader until a message takes it. Deleting
+ * the row, also by cascade, queues its files. The app can't select the keys: links come from `access.photo_links`.
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: text("id").primaryKey(),
+    uploaderId: text("uploader_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    /** Null until it is sent. */
+    messageId: text("message_id"),
+    /** Its place among the message's photos, from 0. */
+    position: integer("position"),
+    description: text("description"),
+    /** Of the full size, in pixels. */
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    fullType: text("full_type").notNull(),
+    fullBytes: integer("full_bytes").notNull(),
+    fullKey: text("full_key").notNull(),
+    previewType: text("preview_type").notNull(),
+    previewBytes: integer("preview_bytes").notNull(),
+    previewKey: text("preview_key").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // With the conversation, so a photo can't end up in a message somewhere else.
+    foreignKey({
+      name: "message_in_same_conversation",
+      columns: [table.conversationId, table.messageId],
+      foreignColumns: [messages.conversationId, messages.id],
+    }).onDelete("cascade"),
+    check("sent_photos_have_a_position", sql`(${table.messageId} is null) = (${table.position} is null)`),
+    check("photo_position", sql`${table.position} between 0 and 3`),
+    check("photo_description_length", sql`length(${table.description}) between 1 and 500`),
+    unique().on(table.messageId, table.position),
+    index().on(table.conversationId, table.messageId),
+    index().on(table.uploaderId),
+    index("unsent_attachments")
+      .on(table.createdAt)
+      .where(sql`${table.messageId} is null`),
+  ],
+);
+
+/** Outbox for files to delete, written by triggers in the same transaction. A row goes once its file is gone for good. */
+export const storageJobs = pgTable(
+  "storage_jobs",
+  {
+    id: id(),
+    key: text("key").notNull(),
+    /** They take up space until then. */
+    bytes: integer("bytes").notNull(),
+    /** Cut off, because rounding could put it just after the run that follows at once. */
+    dueAt: moment("due_at")
+      .notNull()
+      .default(sql`date_trunc('milliseconds', now())`),
+    /** Until then something may still write the file again, so it is deleted a second time afterwards. */
+    writableUntil: moment("writable_until"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+  },
+  (table) => [index().on(table.dueAt)],
+);
+
+/**
+ * What each person has asked to upload on a day (UTC), and their part of the traffic. Deleting a photo doesn't give
+ * anything back.
+ */
+export const photoDays = pgTable(
+  "photo_days",
+  {
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    photos: integer("photos").notNull().default(0),
+    bytes: integer("bytes").notNull().default(0),
+    traffic: integer("traffic").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.profileId, table.day] })],
+);
+
+/** The bytes we signed links for or read ourselves, by month (UTC). An estimate: a link can be used more than once. */
+export const storageTraffic = pgTable("storage_traffic", {
+  month: date("month").primaryKey(),
+  bytes: bigint("bytes", { mode: "number" }).notNull(),
+});
 
 /** Outbox for Ably work that must survive a crash after commit (ADR 0007). */
 export const realtimeJobs = pgTable(

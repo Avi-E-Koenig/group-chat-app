@@ -1,7 +1,7 @@
 "use client";
 
 import { Lock, SendHorizontal } from "lucide-react";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { MAX_BODY } from "@/lib/domain/chat";
 import {
   type Draft,
@@ -27,7 +27,7 @@ type Props = {
   suggestFrom: SuggestFrom;
   onSend: (body: string) => void;
   onTyped?: () => void;
-  /** Where it goes is still loading, so what they write waits in the field. */
+  /** Where it goes is still loading. What they send meanwhile stays in the field, and goes once it is there. */
   isWaiting?: boolean;
   autoFocus?: boolean;
   /** What they had already written in the field that this one replaces. */
@@ -60,6 +60,8 @@ export function Composer({
   /** Where the "@" is whose suggestions they closed. */
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  /** They pressed Send while it was loading, and changed nothing since. */
+  const isQueued = useRef(false);
   /** Where the caret goes after a name was filled in. */
   const nextCaret = useRef<number | null>(initial.text.length || null);
 
@@ -97,12 +99,14 @@ export function Composer({
   }
 
   function change(next: Draft) {
+    isQueued.current = false;
     setDraft(next);
     onDraft?.(next);
   }
 
   function send() {
-    if (body === "" || left < 0 || saving === "saving" || isWaiting) return;
+    if (body === "" || left < 0 || saving === "saving") return;
+    if (isWaiting) return void (isQueued.current = true);
     if (editing) return void save(editing);
     onSend(body);
     change(EMPTY_DRAFT);
@@ -110,6 +114,14 @@ export function Composer({
     setClosedAt(null);
     field.current?.focus();
   }
+
+  const sendQueued = useEffectEvent(() => {
+    if (isQueued.current) send();
+    isQueued.current = false;
+  });
+  useEffect(() => {
+    if (!isWaiting) sendQueued();
+  }, [isWaiting]);
 
   function pick(suggestion: Suggestion) {
     const picked = pickSuggestion(draft, search!, suggestion);
@@ -228,7 +240,6 @@ export function Composer({
           <button
             type="submit"
             aria-label="Send"
-            aria-disabled={isWaiting || undefined}
             className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
           >
             <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />

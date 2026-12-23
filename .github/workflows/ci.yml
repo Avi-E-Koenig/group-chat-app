@@ -72,6 +72,18 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports: ["54329:5432"]
         options: --health-cmd pg_isready --health-interval 1s --health-retries 30
+      # As in compose.yaml.
+      storage:
+        image: ghcr.io/versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY: test-only
+          ROOT_SECRET_KEY: test-only-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+          VGW_CORS_ALLOW_ORIGIN: "*"
+          VGW_HEALTH: /health
+        ports: ["54390:7070"]
+        options: --health-cmd "wget -qO- http://127.0.0.1:7070/health" --health-interval 1s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +113,18 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports: ["54329:5432"]
         options: --health-cmd pg_isready --health-interval 1s --health-retries 30
+      # As in compose.yaml.
+      storage:
+        image: ghcr.io/versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY: test-only
+          ROOT_SECRET_KEY: test-only-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+          VGW_CORS_ALLOW_ORIGIN: "*"
+          VGW_HEALTH: /health
+        ports: ["54390:7070"]
+        options: --health-cmd "wget -qO- http://127.0.0.1:7070/health" --health-interval 1s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

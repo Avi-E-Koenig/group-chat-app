@@ -332,9 +332,20 @@ test("a reply and typing go to the other person's thread, and reading it clears 
   const [question, answer, thanks] = [unique("Anyone driving"), unique("I have two seats"), unique("One for me")];
   await messageField(avery).fill(question);
   await avery.keyboard.press("Enter");
+  // Sent before the thread has loaded, it waits in the field and goes by itself.
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await billie.route("**/threads/*", async (route) => {
+    await held;
+    await route.continue();
+  });
   await replyTo(message(billie, question));
   await field(billie).fill(answer);
   await billie.keyboard.press("Enter");
+  await expect(field(billie)).toHaveValue(answer);
+  arrive();
+  await expect(field(billie)).toHaveValue("");
+  await billie.unroute("**/threads/*");
 
   // The channel shows that there is a reply, and Avery is in the thread because it's their message.
   await expect(message(avery, question).getByRole("button", { name: /^1 reply/ })).toBeVisible();

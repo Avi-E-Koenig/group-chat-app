@@ -37,7 +37,16 @@ const eslintConfig = defineConfig([
     rules: {
       "no-restricted-imports": [
         "error",
-        { patterns: [{ group: ["@ably/*", "ably"], message: "See TEST_USERS in lib/realtime/testing.ts." }] },
+        {
+          patterns: [
+            { group: ["@ably/*", "ably"], message: "See TEST_USERS in lib/realtime/testing.ts." },
+            {
+              // Its parts take another network for tests. Only the index puts them together with the real one.
+              group: ["**/previews/*", "!**/previews/index*"],
+              message: "Use fetchPreview from @/lib/previews.",
+            },
+          ],
+        },
       ],
     },
   },
