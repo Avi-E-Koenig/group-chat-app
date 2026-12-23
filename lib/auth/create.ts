@@ -1,6 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
 import type { Database } from "../db/client.ts";
 import { takeAllowance } from "./allowance.ts";
 import { passwordLinks } from "./links.ts";
@@ -47,6 +48,7 @@ const after = createAuthMiddleware(async (ctx) => {
     const accounts = await ctx.context.internalAdapter.findAccounts(user.id);
     if (accounts.some(({ providerId }) => providerId === ctx.params?.id)) return;
     await ctx.context.internalAdapter.deleteSession(session.token);
+    deleteSessionCookie(ctx);
     ctx.context.newSession = null;
     throw ctx.redirect("/sign-in?error=account_not_linked");
   }

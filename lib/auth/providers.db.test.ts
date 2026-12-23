@@ -331,7 +331,11 @@ describe("Discord, which runs no addresses itself", () => {
       blocker.release();
     }
     expect(await chosen).toBe(200);
-    expect(goesTo(await late)).toContain("error=account_not_linked");
+    const refused = await late;
+    expect(goesTo(refused)).toContain("error=account_not_linked");
+    // The last word on the session's cookie is that it goes.
+    const cookies = refused.headers.getSetCookie().filter((cookie) => cookie.includes("session_token="));
+    expect(cookies.at(-1)).toMatch(/session_token=;.*Max-Age=0/i);
     expect(await count("auth.session")).toBe(0);
   });
 });

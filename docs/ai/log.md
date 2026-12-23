@@ -143,3 +143,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Avi** tried it on localhost with a real Google account, and it worked: confirmed address, no tokens or picture kept. He then made the Discord app.
 - **Claude** built signing in with Discord (#30) on the same code. Discord runs no mailboxes, so an address it confirmed can belong to someone else by now. Choosing a new password through the emailed link therefore ends signing in with Discord, and the email says so.
 - **Claude** found that its claim about the log in the pull request before (#66) was only partly true: an unexpected database error was still printed with its values. Fixed, with a test.
+- **GPT** reviewed it ([review](reviews/2026-12-23-discord-sign-in-gpt.md)). One small finding fixed: a cookie left over after a refused sign-in.
