@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Club, Person } from "@/lib/domain/chat";
 import { Avatar } from "./avatar";
+import { presenceWord, usePresent } from "./use-presence";
 
 /** Scrolls on its own, so that what belongs to the whole dialog stays in view. */
 export function PeopleList({ label, children }: { label: string; children: ReactNode }) {
@@ -15,19 +16,19 @@ type PersonRowProps = {
   person: Person;
   club: Club;
   viewerId: string;
-  /** Left out where only some of the people could be shown as online. */
-  online?: string[];
   /** Makes the person themselves a button. */
   onOpen?: () => void;
   children?: ReactNode;
 };
 
-export function PersonRow({ person, club, viewerId, online = [], onOpen, children }: PersonRowProps) {
-  const isOnline = online.includes(person.id);
-  const notes = [roleOf(club, person.id), isOnline && "Online"].filter(Boolean);
+export function PersonRow({ person, club, viewerId, onOpen, children }: PersonRowProps) {
+  const present = usePresent();
+  // Someone who left can still be on a list. Whether they are around is no longer this club's to know.
+  const isHere = person.id === viewerId || club.memberIds.includes(person.id);
+  const notes = [roleOf(club, person.id), isHere && presenceWord(present, person.id)].filter(Boolean);
   const who = (
     <>
-      <Avatar person={person} online={isOnline} />
+      <Avatar person={person} state={isHere ? present.get(person.id) : undefined} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm-strong">
           {person.name}
@@ -43,7 +44,7 @@ export function PersonRow({ person, club, viewerId, online = [], onOpen, childre
         <button
           type="button"
           onClick={onOpen}
-          className="focus-ring -ml-1.5 flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-1.5 text-left hover:bg-card"
+          className="focus-ring -ml-1.5 flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-md px-1.5 text-left hover:bg-card hover:[--edge:var(--card)]"
         >
           {who}
         </button>

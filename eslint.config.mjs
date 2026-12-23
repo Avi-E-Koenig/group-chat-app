@@ -28,7 +28,12 @@ const eslintConfig = defineConfig([
   {
     // Whoever connects to Ably is counted and paid for, so tests go through the few users of lib/realtime/testing.ts.
     files: ["**/*.{ts,tsx,mjs}"],
-    ignores: ["lib/realtime/server/ably.ts", "lib/source/member/live.ts", "lib/realtime/server/ably.live.test.ts"],
+    ignores: [
+      "lib/realtime/server/ably.ts",
+      "lib/source/member/live.ts",
+      "lib/realtime/server/ably.live.test.ts",
+      "lib/source/member/live.live.test.ts",
+    ],
     rules: {
       "no-restricted-imports": [
         "error",

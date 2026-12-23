@@ -20,9 +20,9 @@ Postgres is the truth (unchanged from plan v3). An event says only _that_ someth
 ### Channels and who may publish
 
 - `ch:{channelId}`: durable hints. **Only the server publishes** (`@ably/pubsub-server`, API key). Clients may subscribe only, so they can't forge hints.
-- `ch:{channelId}:live`: typing and presence. Members may publish and enter presence here. A typing payload is just the user ID, and clients ignore IDs that aren't members.
+- `ch:{channelId}:live`: typing. Members may publish here. A typing payload is just the user ID, and clients ignore IDs that aren't members.
 - `user:{userId}`: the user's notifications, membership changes and re-auth prompts.
-- Presence is scoped to the active club.
+- `club:{clubId}`: presence. See the amendment of 2026-12-23.
 
 ### Tokens
 
@@ -71,3 +71,14 @@ A token endpoint can read memberships just before a removal commits, and hand ou
 - **A hint that's lost after a successful publish is invisible** until the next event, reconnect or focus. Accepted: hints are an optimization, and correctness comes from catch-up.
 - Revocation by clientId drops _all_ the user's connections for ~3 s. Catch-up covers the gap.
 - Delivery to the right people is now our code: the capability builder, and the outbox jobs for leave, removal, a channel going private, club removal and sign-out. Each gets an integration test against real Ably in CI.
+
+## Amendment, 2026-12-23: presence per club
+
+Presence was on each open channel's `:live` channel, so nobody could see who was around in a club or among their direct messages. Avi chose to be online in all your clubs while the app is open, and to listen only to the one on screen ([#62](https://github.com/Avi-E-Koenig/group-chat-app/issues/62)).
+
+- Each club has a channel, `club:{clubId}`. A token lets members enter and listen, and nobody publish. The browser enters all of its clubs, and asks Ably for the others' comings and goings only in the club on screen.
+- What it enters with is `{ away }`, after five minutes without input. With several tabs or devices, being active in one is enough.
+- Someone who is gone stays for 15 seconds more, on top of the 15 that Ably waits after a dropped connection, so a reload doesn't show.
+- Without a connection the last known state stays.
+- **Losing a club queues a revocation**, as losing a channel does. Before, someone who had left every channel first would have kept a token that now shows the club's presence, for up to an hour.
+- The token goes on allowing presence on `:live` for one release, for tabs opened before it.

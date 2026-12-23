@@ -5,6 +5,7 @@ import { createAuth } from "../../lib/auth/create.ts";
 import { catchMail } from "../../lib/auth/mail-catcher.ts";
 import { seedDemo } from "../../lib/db/demo.ts";
 import { createTestDb } from "../../lib/db/testing.ts";
+import { issueToken } from "../../lib/realtime/server/token.ts";
 import { TEST_USERS } from "../../lib/realtime/testing.ts";
 
 const port = process.argv[2] ?? "3210";
@@ -29,15 +30,32 @@ await owner.query(`
       RETURN NEW;
     END $$;
   CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user();
-  ALTER FUNCTION access.lock_live_access(text) RENAME TO lock_live_access_of_anyone;
-  CREATE FUNCTION access.lock_live_access(session_id text) RETURNS TABLE (ms_left bigint, conversation_ids text[])
+  ALTER FUNCTION access.lock_live_scope(text) RENAME TO lock_live_scope_of_anyone;
+  CREATE FUNCTION access.lock_live_scope(session_id text)
+    RETURNS TABLE (ms_left bigint, club_ids text[], conversation_ids text[])
     LANGUAGE plpgsql SECURITY DEFINER AS $$
     BEGIN
       IF access.me() <> ALL ('{${TEST_USERS.join()}}') THEN
         RAISE EXCEPTION '% is not in TEST_USERS, and Ably would count it as a new user', access.me();
       END IF;
-      RETURN QUERY SELECT * FROM access.lock_live_access_of_anyone(session_id);
+      RETURN QUERY SELECT * FROM access.lock_live_scope_of_anyone(session_id);
     END $$`);
+// The app may come to use another function than the one above. So try it, before anything can reach Ably.
+await owner.query(`
+  ALTER TABLE auth."user" DISABLE TRIGGER USER;
+  ALTER TABLE auth.session DISABLE TRIGGER USER;
+  INSERT INTO auth."user" (id, name, email) VALUES ('stranger', 'Stranger', 'stranger@usuals.example');
+  INSERT INTO auth.session (id, token, user_id, expires_at)
+    VALUES ('stranger', 'stranger', 'stranger', now() + interval '1 day')`);
+const refusal = await issueToken(db.app, { id: "stranger", userId: "stranger" }, async () => "token").then(
+  (token) => `nothing, but gave ${token}`,
+  (error: { cause?: unknown }) => String(error.cause ?? error),
+);
+if (!refusal.includes("TEST_USERS")) throw new Error(`A stranger could reach Ably. The guard said: ${refusal}`);
+await owner.query(`
+  DELETE FROM auth."user" WHERE id = 'stranger';
+  ALTER TABLE auth.session ENABLE TRIGGER USER;
+  ALTER TABLE auth."user" ENABLE TRIGGER USER`);
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
 // A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.
 await owner.query(`

@@ -11,6 +11,7 @@ import {
 import { wallTime } from "../../domain/meetup.ts";
 import { setReaction } from "../../domain/reactions.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
+import type { Present, PresenceState } from "../presence.ts";
 import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
@@ -31,8 +32,10 @@ export function meetupsFromNow(data: GuestData): GuestData {
   return { ...data, clubs };
 }
 
+type WatchIdle = (onChange: (isAway: boolean) => void) => () => void;
+
 /** Everything lives in this closure: a reload starts over, and nothing reaches a server. */
-export function createGuestBackend(data: GuestData, visibility: Visibility): Backend {
+export function createGuestBackend(data: GuestData, visibility: Visibility, watchIdle: WatchIdle): Backend {
   const shift = Date.now() - Date.parse(data.now);
   const messages = new Map(
     Object.entries(data.messages).map(([channelId, rows]) => [
@@ -41,8 +44,9 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
     ]),
   );
   const connections = new Map<(event: BackendEvent) => void, string>();
-  // Newest first, so someone who just arrived is seen.
-  let online = [data.viewerId, ...data.online.filter((id) => id !== data.viewerId)];
+  /** Newest first, so someone who just arrived is seen. */
+  let present = new Map<string, PresenceState>([[data.viewerId, "online"], ...Object.entries(data.present)]);
+  const presenceWatchers = new Set<() => void>();
   let started = false;
   const read = new Map(Object.entries(data.read));
   const watchers = new Set<(event: WatchEvent) => void>();
@@ -122,9 +126,10 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
   function play(event: ScriptEvent) {
     switch (event.type) {
       case "presence":
-        online = online.filter((id) => id !== event.userId);
-        if (event.presence === "online") online = [event.userId, ...online];
-        return tell({ type: "online", ids: online });
+        present.delete(event.userId);
+        if (event.presence !== "offline") present = new Map([[event.userId, event.presence], ...present]);
+        for (const report of presenceWatchers) report();
+        return;
       case "typing":
         return tell({ type: "typing", userId: event.userId, seconds: event.seconds }, event.channelId);
       case "message": {
@@ -192,13 +197,32 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
 
     connect(channelId, listen) {
       connections.set(listen, channelId);
-      listen({ type: "online", ids: online });
       if (!started) {
         // Once per visit, and it carries on when the guest moves to another channel.
         started = true;
         playScript(data.script, play, visibility);
       }
       return () => connections.delete(listen);
+    },
+
+    watchPresence(listen: (clubId: string, present: Present) => void) {
+      let shown: string | null = null;
+      const report = () => shown !== null && listen(shown, new Map(present));
+      presenceWatchers.add(report);
+      const stopIdle = watchIdle((isAway) => {
+        present.set(data.viewerId, isAway ? "away" : "online");
+        report();
+      });
+      return {
+        follow(_clubIds, clubId) {
+          shown = clubId;
+          report();
+        },
+        stop() {
+          stopIdle();
+          presenceWatchers.delete(report);
+        },
+      };
     },
 
     sendTyping() {},

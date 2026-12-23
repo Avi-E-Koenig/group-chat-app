@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
 import { onlyTestUsers, type TestUser } from "../testing.ts";
-import { hintsChannel, liveChannel, userChannel } from "../contracts/channels.ts";
+import { clubChannel, hintsChannel, liveChannel, userChannel } from "../contracts/channels.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken } from "./token.ts";
@@ -11,6 +11,7 @@ import { issueToken } from "./token.ts";
 // The Ably app is shared, so every channel is unique to this run. The people are not: Ably counts them.
 const run = randomUUID().slice(0, 8);
 const [open, secret] = [`open-${run}`, `secret-${run}`];
+const [club, other] = [`club-${run}`, `other-${run}`];
 const [ann, ben] = ["test-ann", "test-ben"] satisfies [TestUser, TestUser];
 
 let db: TestDb;
@@ -25,10 +26,11 @@ beforeAll(async () => {
     INSERT INTO auth."user" (id, name, email) VALUES ('${ann}', 'Ann', 'a'), ('${ben}', 'Ben', 'b');
     INSERT INTO auth.session (id, token, user_id, expires_at)
       SELECT id, id, id, now() + interval '1 day' FROM auth."user";
-    INSERT INTO clubs (id, name, crest, color_pair) VALUES ('club', 'Club', 'run', 'towpath');
-    INSERT INTO club_members (club_id, profile_id, role) VALUES ('club', '${ann}', 'owner'), ('club', '${ben}', 'member');
+    INSERT INTO clubs (id, name, crest, color_pair) VALUES ('${club}', 'Club', 'run', 'towpath'), ('${other}', 'Other', 'run', 'towpath');
+    INSERT INTO club_members (club_id, profile_id, role) VALUES
+      ('${club}', '${ann}', 'owner'), ('${club}', '${ben}', 'member'), ('${other}', '${ann}', 'owner');
     INSERT INTO conversations (id, club_id, kind, name) VALUES
-      ('${open}', 'club', 'public', 'open'), ('${secret}', 'club', 'private', 'secret');
+      ('${open}', '${club}', 'public', 'open'), ('${secret}', '${club}', 'private', 'secret');
     INSERT INTO conversation_members (conversation_id, profile_id) VALUES
       ('${open}', '${ann}'), ('${open}', '${ben}'), ('${secret}', '${ann}');
   `);
@@ -36,7 +38,7 @@ beforeAll(async () => {
 afterAll(() => db?.drop());
 
 /** Connects the way the browser does: a token from our own code, and a new one whenever Ably asks. */
-async function connect(userId: TestUser) {
+function signIn(userId: TestUser) {
   const client = createClient({
     clientId: userId,
     disconnectedRetryTimeout: 2000,
@@ -50,6 +52,10 @@ async function connect(userId: TestUser) {
     },
   });
   onTestFinished(() => client.close());
+  return client;
+}
+async function connect(userId: TestUser) {
+  const client = signIn(userId);
   const hints: number[] = [];
   await client.channels.get(hintsChannel(open)).subscribe((message) => hints.push(message.data.seq));
   return { client, hints };
@@ -116,4 +122,19 @@ it("tells several people at once that their clubs changed, and cuts several off 
   for (const { client } of [a, b]) {
     await expect.poll(() => client.channels.get(hintsChannel(open)).state, { timeout: 10_000 }).toBe("failed");
   }
+});
+
+it("shows who is around to the club only, and cuts off someone who had left its channels before", async () => {
+  // Nobody is in a channel any more, as the test before left it.
+  const client = signIn(ben);
+  await expect(client.channels.get(clubChannel(other)).attach()).rejects.toMatchObject({ code: 40160 });
+  const around = client.channels.get(clubChannel(club));
+  await around.presence.enter({ away: false });
+  expect((await around.presence.get()).map(({ clientId }) => clientId)).toEqual([ben]);
+  await expect(around.publish("hint", null)).rejects.toMatchObject({ code: 40160 });
+  await expect(around.presence.enterClient(ann)).rejects.toThrow();
+
+  await db.owner.query("DELETE FROM club_members WHERE profile_id = $1", [ben]);
+  expect(await runRevocations(db.app, ably.revoke)).toEqual({ done: 1, failed: 0 });
+  await expect.poll(() => around.state, { timeout: 10_000 }).toBe("failed");
 });

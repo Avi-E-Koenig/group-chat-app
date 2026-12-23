@@ -4,7 +4,13 @@ import { planMeetup } from "./actions";
 
 // As a guest, who has the same screens and needs no account. The sample's run is always 45 minutes away.
 const row = (page: Page) => page.getByRole("region", { name: "Next meet-up" });
-const axe = async (page: Page) => expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+const axe = async (page: Page) => {
+  // Halfway through changing its color, a button has too little contrast.
+  await expect
+    .poll(() => page.evaluate(() => document.getAnimations().filter((item) => item instanceof CSSTransition).length))
+    .toBe(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+};
 const open = async (page: Page, channel = "ch_run_thursday_run") => {
   await page.goto(`/guest/club_run/${channel}`);
   await expect(page.getByRole("article").last()).toBeVisible();

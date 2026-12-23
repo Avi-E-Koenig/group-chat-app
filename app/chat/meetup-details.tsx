@@ -80,7 +80,7 @@ export function MeetupDetails({ source, club, channel, people, meetup, look, ans
           {going.length > 0 && (
             <PeopleList label={went ? "Went" : "Going"}>
               {going.map((person) => (
-                <PersonRow key={person.id} person={person} club={club} viewerId={viewerId} online={[]} />
+                <PersonRow key={person.id} person={person} club={club} viewerId={viewerId} />
               ))}
             </PeopleList>
           )}

@@ -18,6 +18,15 @@ test("shows the club coming alive", async ({ page }) => {
   await expect(page.locator("[aria-live=polite]")).toHaveText(/Head torch charged/);
 });
 
+test("says who is online, away and offline", async ({ page }) => {
+  await page.goto("/guest");
+  await page.getByRole("button", { name: /^Channel details/ }).click();
+  const rows = page.getByRole("dialog").getByRole("listitem");
+  for (const word of ["Online", "Away", "Offline"]) await expect(rows.filter({ hasText: word }).first()).toBeAttached();
+  await expect(rows.filter({ hasText: "Away" }).first().locator("[data-presence=away]")).toBeAttached();
+  await expect(rows.filter({ hasText: "Offline" }).first().locator("[data-presence]")).toHaveCount(0);
+});
+
 test("sends with Enter, adds a line with Shift+Enter, and saves nothing", async ({ page }) => {
   const calls: string[] = [];
   page.on("request", (request) => request.method() !== "GET" && calls.push(request.url()));

@@ -14,7 +14,9 @@ import { DirectTitle } from "./direct-title";
 import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { FORMER_MEMBER } from "./people-list";
+import { typingText } from "./typing-text";
 import { useChannel } from "./use-channel";
+import { usePresent } from "./use-presence";
 
 type Props = {
   source: ChatSource;
@@ -61,8 +63,9 @@ export function Conversation(props: Props) {
     [isClosed, props.people, source.viewerId],
   );
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
-  // In a direct message it would only say who has it open. Stage 4 brings who is around at all.
-  const online = channel ? view.online.filter((id) => id === source.viewerId || club.memberIds.includes(id)) : [];
+  const present = usePresent();
+  const inChannel = new Set(channel && [source.viewerId, ...channel.memberIds]);
+  const online = [...present].flatMap(([id, state]) => (state === "online" && inChannel.has(id) ? [id] : []));
   const mentionable = useMemo(() => [...club.channels, ...club.unjoined], [club]);
   const memberIds = channel ? channel.memberIds : [source.viewerId, other.id];
   const suggestFrom = { people, memberIds, viewerId: source.viewerId, channels: mentionable };
@@ -76,7 +79,7 @@ export function Conversation(props: Props) {
         unreadElsewhere={unreadElsewhere}
         {...{ onBack, onList, isListOpen }}
       >
-        {channel && <ChannelDetails {...{ source, club, channel, people, online, onGone, onPerson }} />}
+        {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
       </ConversationHeader>
       {channel && <MeetupRow {...{ source, club, channel, people }} />}
 
@@ -98,7 +101,6 @@ export function Conversation(props: Props) {
             viewerId={source.viewerId}
             people={people}
             channels={mentionable}
-            online={online}
             older={view.older}
             onOlder={opened.loadOlder}
             unread={view.unread}
@@ -181,9 +183,3 @@ const ChannelTitle = ({ channel }: { channel: OpenChannel }) => (
     {channel.name}
   </>
 );
-
-function typingText(names: string[]): string {
-  if (names.length === 1) return `${names[0]} is typing…`;
-  if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
-  return "Several people are typing…";
-}

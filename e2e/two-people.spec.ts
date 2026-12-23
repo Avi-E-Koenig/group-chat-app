@@ -42,6 +42,30 @@ test("shows the sample conversation, and who is here", async () => {
   await expect(billie.getByTestId("online")).toContainText("Avery");
 });
 
+test("says who is around on every avatar, and doesn't show a reload as leaving", async () => {
+  const dialog = (page: Page) => page.getByRole("dialog");
+  await avery.getByRole("button", { name: /^\d+ members$/ }).click();
+  const row = dialog(avery).getByRole("listitem").filter({ hasText: "Billie Demo" });
+  await expect(row).toContainText("Online");
+  await expect(dialog(avery).getByRole("listitem").filter({ hasText: "Offline" }).first()).toBeAttached();
+  // Noted as it happens, because a check now and then could miss a flash.
+  await row.evaluate((element) => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => seen.push(element.textContent)).observe(element, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await billie.reload();
+  await expect(billie.getByTestId("online")).toContainText("Avery");
+  await avery.waitForTimeout(3000);
+  await expect(row).toContainText("Online");
+  expect(await avery.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual([]);
+  await avery.keyboard.press("Escape");
+});
+
 test("carries typing and a message to the other person without a refresh", async () => {
   const text = unique("See you at the bridge");
   await messageField(avery).pressSequentially(text, { delay: 20 });
@@ -809,7 +833,7 @@ test("cuts the page off when the session ends", async () => {
   await other.getByRole("button", { name: "Sign out" }).click();
   await expect(other).toHaveURL("/sign-in");
   await expect(billie).toHaveURL("/sign-in", { timeout: 15_000 });
-  await expect(avery.getByTestId("online")).not.toContainText("Billie", { timeout: 20_000 });
+  await expect(avery.getByTestId("online")).not.toContainText("Billie", { timeout: 40_000 });
 
   // An invite opened now still leads there, after signing in.
   await avery.getByRole("button", { name: "Invite" }).click();
