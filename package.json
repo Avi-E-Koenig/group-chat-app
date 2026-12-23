@@ -29,6 +29,7 @@
     "@dicebear/core": "^9.4.3",
     "@dicebear/notionists": "^9.4.3",
     "@neondatabase/serverless": "^1.2.2",
+    "aws4fetch": "^1.0.20",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.94.0",

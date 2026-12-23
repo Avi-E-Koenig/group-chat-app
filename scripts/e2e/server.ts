@@ -6,11 +6,13 @@ import { catchMail } from "../../lib/auth/mail-catcher.ts";
 import { seedDemo } from "../../lib/db/demo.ts";
 import { createTestDb } from "../../lib/db/testing.ts";
 import { issueToken } from "../../lib/realtime/server/token.ts";
+import { createTestStorage } from "../../lib/storage/testing.ts";
 import { TEST_USERS } from "../../lib/realtime/testing.ts";
 
 const port = process.argv[2] ?? "3210";
 const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
+const storage = await createTestStorage();
 const owner = await db.owner.connect();
 // The same ids in every run, and live access for `TEST_USERS` only (it says why). The first three are the demo accounts,
 // and "Live" is the only new account that connects. A retry of its test starts it over. For anyone else the app fails to
@@ -114,6 +116,12 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     DISCORD_CLIENT_SECRET: "test-secret",
     NODE_OPTIONS: `--import=${new URL("providers.ts", import.meta.url).href}`,
     CRON_SECRET: secret,
+    PHOTOS_ON: "true",
+    STORAGE_ENDPOINT: storage.settings.endpoint,
+    STORAGE_REGION: storage.settings.region,
+    STORAGE_BUCKET: storage.settings.bucket,
+    STORAGE_ACCESS_KEY_ID: storage.settings.accessKeyId,
+    STORAGE_SECRET_ACCESS_KEY: storage.settings.secretAccessKey,
     SMTP_HOST: "127.0.0.1",
     SMTP_PORT: String(catcher.port),
     SMTP_USER: "",
@@ -126,6 +134,6 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => ne
 next.on("exit", async (code) => {
   mailbox.close();
   await catcher.close();
-  await db.drop();
+  await Promise.all([db.drop(), storage.drop()]);
   process.exit(code ?? 0);
 });

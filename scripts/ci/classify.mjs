@@ -8,7 +8,7 @@ const DOCS = [/^docs\//, /\.md$/];
 const NOT_IN_APP = [/^spike\//, /\.test\.(ts|tsx|mjs)$/];
 // What the database tests cover, and what they run on.
 const DB = [
-  /^lib\/(db|auth|realtime)\//,
+  /^lib\/(db|auth|realtime|storage)\//,
   /^(drizzle|scripts\/(ci|db)|\.github)\//,
   /^(package\.json|pnpm-lock\.yaml|vitest\.config\.mts|compose\.yaml|\.nvmrc)$/,
 ];

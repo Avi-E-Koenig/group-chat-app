@@ -1,0 +1,72 @@
+import "server-only";
+import { dbWithoutUser, withUser } from "@/lib/db";
+import { planUpload, readPhotoFiles, sweepPhotos } from "@/lib/db/photos";
+import type { PlannedPhoto, Version } from "@/lib/domain/photo";
+import { confirmUpload } from "./confirm.ts";
+import { runDeletions } from "./outbox.ts";
+import { createStorage, type PhotoStorage } from "./s3.ts";
+import { readStorageSettings } from "./settings.ts";
+
+let ready: { photosOn: boolean; storage: PhotoStorage | null } | undefined;
+
+function getReady() {
+  if (!ready) {
+    const { photosOn, storage } = readStorageSettings(process.env);
+    ready = { photosOn, storage: storage && createStorage(storage) };
+  }
+  return ready;
+}
+
+/** Null while photos are switched off. */
+export function photosOf(userId: string) {
+  const { photosOn, storage } = getReady();
+  if (!photosOn || !storage) return null;
+  return {
+    /** Where to PUT both files, with the type as `content-type`, within five minutes. */
+    async plan(channelId: string, photo: PlannedPhoto) {
+      const planned = await withUser(userId, (tx) => planUpload(tx, channelId, photo));
+      if (!planned || "refusal" in planned) return planned;
+      const { uploadId, incoming } = planned;
+      const [full, preview] = await Promise.all([
+        storage.signPut(incoming.full, photo.full),
+        storage.signPut(incoming.preview, photo.preview),
+      ]);
+      return { uploadId, full, preview };
+    },
+
+    confirm: (uploadId: string) => confirmUpload((work) => withUser(userId, work), storage, uploadId),
+
+    /** Links that work for a minute. Photos they can't see are left out. */
+    links: (ids: string[], version: Version) =>
+      withUser(userId, async (tx) => {
+        const files = await readPhotoFiles(tx, ids, version);
+        if ("refusal" in files) return files;
+        // Before the transaction ends, because a removal waits for it.
+        const links = files.map(async ({ id, key, type }) => ({ id, url: await storage.signGet(key, type) }));
+        return { links: await Promise.all(links) };
+      }),
+  };
+}
+
+/** Never throws: the files stay in the outbox, and the next run tries again. */
+export async function deleteWaitingFiles(): Promise<{ done: number; failed: number }> {
+  try {
+    const { storage } = getReady();
+    // Also with photos switched off: what someone deletes has to go.
+    return storage ? await runDeletions(dbWithoutUser(), storage.remove) : { done: 0, failed: 0 };
+  } catch (error) {
+    console.error("Files not deleted", error);
+    return { done: 0, failed: 1 };
+  }
+}
+
+/** Ends what was never finished or sent, and deletes everything that waits. */
+export async function sweepStorage(): Promise<{ done: number; failed: number }> {
+  try {
+    if (getReady().storage) await sweepPhotos(dbWithoutUser());
+  } catch (error) {
+    console.error("Photos not swept", error);
+    return { done: 0, failed: 1 };
+  }
+  return deleteWaitingFiles();
+}

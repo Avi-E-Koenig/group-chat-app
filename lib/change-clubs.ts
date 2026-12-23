@@ -5,6 +5,7 @@ import type { Tx } from "./db/client";
 import { readMemberIds } from "./db/clubs";
 import type { MeetupChange } from "./db/meetups";
 import { announceClubs, hint, revokeWaiting } from "./realtime/server";
+import { deleteWaitingFiles } from "./storage";
 
 /** `tell` is everyone whose clubs or channels look different now. It never leaves the server. */
 export type Change = { refusal: string } | { tell: string[]; [answer: string]: unknown };
@@ -18,7 +19,7 @@ export type Change = { refusal: string } | { tell: string[]; [answer: string]: u
  */
 export const changeClubs = (request: Request, prepare: Prepare<Change>): Promise<Response> =>
   change(request, prepare, ({ tell, ...result }) => {
-    after(() => Promise.all([revokeWaiting(), announceClubs(tell)]));
+    after(() => Promise.all([revokeWaiting(), announceClubs(tell), deleteWaitingFiles()]));
     return result;
   });
 

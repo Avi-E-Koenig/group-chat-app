@@ -223,12 +223,12 @@ sequenceDiagram
 
 ### Photos ([ADR 0009](../adr/0009-photo-storage.md))
 
-A photo is uploaded to a staging key, checked, then copied to a key only the server writes, so a replayed upload can never replace a validated photo.
+A photo is uploaded to a staging key, copied to a key only the server writes, and checked there, so a replayed upload can never replace a validated photo.
 
 ```mermaid
 sequenceDiagram
   accTitle: Uploading a photo
-  accDescr: A photo is uploaded to a staging key, checked, then copied to a key only the server writes, so a replayed upload can never replace a validated photo.
+  accDescr: A photo is uploaded to a staging key, copied to a key only the server writes, and checked there, so a replayed upload can never replace a validated photo.
 
   participant browser as Browser
   participant action as Server action
@@ -240,17 +240,18 @@ sequenceDiagram
   browser->>bucket: PUT, signed length + content-type
   bucket-->>browser: progress events, 200
   browser->>action: confirm(uploadId)
-  action->>bucket: read first bytes: magic number
-  action->>bucket: copy to c/{channelId}/{uuid}, delete staging
+  action->>bucket: copy to c/{channelId}/{uuid}
+  action->>bucket: read the copy: size, type, dimensions, location
+  action->>bucket: delete staging
   action-->>browser: attachment id
 ```
 
 - Resized in the browser (2048 px), uploaded straight to the bucket with `XMLHttpRequest` for a progress bar (Vercel caps request bodies at 4.5 MB).
 - **Intent:** an `uploads` row binds uploader, channel and staging key. Only JPEG, PNG, WebP and GIF, at most 10 MB, within a per-user daily quota.
 - The signature covers the length **and** the content type. Without that, the spike stored an HTML file through a JPEG link.
-- **Confirm:** rechecks membership, then the magic-byte check and the server-side copy.
-- **Reads:** through an authorized attachment row. A 60-second signed GET after a membership check, with the stored content type forced, `nosniff` and `Cache-Control: private, no-store`. The client asks again when it expires.
-- **Sweeps:** a cron sweep deletes unconfirmed staging uploads.
+- **Confirm:** rechecks membership, copies on the server, then checks the copy.
+- **Reads:** through an authorized attachment row. A 60-second signed GET after a membership check, with the stored content type forced and `Cache-Control: private, no-store`. The client asks again when it expires.
+- **Sweeps:** every 30 minutes, uploads older than an hour and photos not sent within a day are deleted, and failed deletions are repeated.
 
 ### Threads, navigation, notifications and roles
 
@@ -428,7 +429,7 @@ Every stage works at 375 px, is keyboard-checked against `guidance/accessibility
 - Ordering: a per-channel seq, for catch-up and history ([ADR 0003](../adr/0003-message-ordering.md)).
 - Live events: content-free Ably hints, scoped tokens minted under a row lock, revocation through an outbox, catch-up by invalidation ([ADR 0007](../adr/0007-live-events-ably.md), supersedes [0004](../adr/0004-live-events-postgres-changes.md)).
 - Database access: `withUser` with a transaction-local user, three roles, a CI check against the session form ([ADR 0008](../adr/0008-database-access-rls.md)).
-- Photos: staged upload, magic-byte check, server copy, 60 s signed reads ([ADR 0009](../adr/0009-photo-storage.md)).
+- Photos: staged upload, server copy, check of the copy, 60 s signed reads ([ADR 0009](../adr/0009-photo-storage.md)).
 - Preview images: copied to our storage with the same address checks and a 1 MB cap ([ADR 0005](../adr/0005-preview-images-copied.md)).
 - Threads: side threads, shared channel seq, participants-only unread ([ADR 0010](../adr/0010-side-threads.md)).
 - Notifications: three levels, club mute, quiet hours, Activity list ([ADR 0011](../adr/0011-notifications.md)).

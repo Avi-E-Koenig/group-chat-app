@@ -16,7 +16,7 @@ test("a member can sign in, read, connect and sign out", async ({ page }) => {
   await expect(page).toHaveURL("/sign-in");
 });
 
-test("the scheduled job has its secret, and wants it", async ({ request }) => {
-  // It answers 500 when the secret isn't set up.
-  expect((await request.get("/api/cron/revocations")).status()).toBe(401);
+test("the scheduled jobs have their secret, and want it", async ({ request }) => {
+  // They answer 500 when the secret isn't set up.
+  for (const job of ["revocations", "storage"]) expect((await request.get(`/api/cron/${job}`)).status()).toBe(401);
 });
