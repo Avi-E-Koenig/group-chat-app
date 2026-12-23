@@ -31,7 +31,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 async function trial(n) {
   const run = Math.random().toString(36).slice(2, 8)
   const channelName = `spike:club-${run}`
-  const userId = `user-b-${run}`
+  const userId = 'test-ben' // Ably counts every new id as a user
   const members = new Set([userId]) // stands in for the DB membership table
   const events = []
   let t0 = 0

@@ -2,7 +2,7 @@ import { createClient } from "@ably/pubsub-device";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
-import { testUser } from "../testing.ts";
+import { onlyTestUsers, type TestUser } from "../testing.ts";
 import { hintsChannel, liveChannel, userChannel } from "../contracts/channels.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
@@ -11,7 +11,7 @@ import { issueToken } from "./token.ts";
 // The Ably app is shared, so every channel is unique to this run. The people are not: Ably counts them.
 const run = randomUUID().slice(0, 8);
 const [open, secret] = [`open-${run}`, `secret-${run}`];
-const [ann, ben] = [testUser("ann"), testUser("ben")];
+const [ann, ben] = ["test-ann", "test-ben"] satisfies [TestUser, TestUser];
 
 let db: TestDb;
 let ably: ReturnType<typeof createAbly>;
@@ -36,13 +36,13 @@ beforeAll(async () => {
 afterAll(() => db?.drop());
 
 /** Connects the way the browser does: a token from our own code, and a new one whenever Ably asks. */
-async function connect(userId: string) {
+async function connect(userId: TestUser) {
   const client = createClient({
     clientId: userId,
     disconnectedRetryTimeout: 2000,
     logLevel: 0,
     authCallback: (_params, done) => {
-      issueToken(db.app, { id: userId, userId }, ably.mint).then(
+      issueToken(db.app, { id: userId, userId }, onlyTestUsers(ably.mint)).then(
         (token) =>
           token ? done(null, token) : done({ name: "", message: "Signed out", code: 40300, statusCode: 403 }, null),
         (error) => done(String(error), null),

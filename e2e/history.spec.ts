@@ -1,9 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import { stayOffline } from "./offline";
 
-test.skip(
-  Boolean(process.env.E2E_BASE_URL) || !process.env.ABLY_API_KEY,
-  "needs the long channel of the test database",
-);
+test.skip(Boolean(process.env.E2E_BASE_URL), "needs the long channel of the test database");
+// Everything here comes from the server, not from live events.
+test.beforeEach(({ context }) => stayOffline(context));
 
 const lap = (page: Page, n: number) =>
   page.getByRole("article").filter({ has: page.getByText(`Lap ${n}`, { exact: true }) });
@@ -45,13 +45,6 @@ test("older messages load while scrolling up, and what you're reading stays put"
     await expect(page.getByRole("article")).toHaveCount(count);
   }
   await expect(page.getByRole("button", { name: "Load older messages" })).toBeHidden();
-
-  // Being offline shows, and coming back clears it.
-  await page.context().setOffline(true);
-  await expect(page.getByText("You’re offline. New messages will wait.")).toBeVisible();
-  await page.context().setOffline(false);
-  await expect(page.getByText("You’re offline. New messages will wait.")).toBeHidden();
-  await expect(page.getByText("Reconnecting…")).toBeHidden({ timeout: 15_000 });
 });
 
 // Reading changes the account's counts, so each of these has an account and a screen size to itself.

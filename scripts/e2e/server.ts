@@ -5,25 +5,39 @@ import { createAuth } from "../../lib/auth/create.ts";
 import { catchMail } from "../../lib/auth/mail-catcher.ts";
 import { seedDemo } from "../../lib/db/demo.ts";
 import { createTestDb } from "../../lib/db/testing.ts";
-import { testUser } from "../../lib/realtime/testing.ts";
+import { TEST_USERS } from "../../lib/realtime/testing.ts";
 
 const port = process.argv[2] ?? "3210";
 const secret = "only-for-tests-only-for-tests-only-for-tests";
 const db = await createTestDb();
 const owner = await db.owner.connect();
-// The same ids in every run (`testUser` says why): numbers, and by name for the new accounts that ask for a token.
+// The same ids in every run, and live access for `TEST_USERS` only (it says why). The first three are the demo accounts,
+// and "Live" is the only new account that connects. A retry of its test starts it over. For anyone else the app fails to
+// make a token before it asks Ably, so a test that forgets to stay offline can't add a user.
 await owner.query(`
   CREATE SEQUENCE auth.test_user;
   GRANT USAGE ON SEQUENCE auth.test_user TO usuals_auth;
-  CREATE FUNCTION auth.number_user() RETURNS trigger LANGUAGE plpgsql AS $$
+  CREATE FUNCTION auth.number_user() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
     BEGIN
-      NEW.id := '${testUser("")}' || lower(NEW.name);
-      IF NEW.name NOT IN ('Live', 'Cara', 'Dan') OR EXISTS (SELECT FROM auth."user" WHERE id = NEW.id) THEN
-        NEW.id := '${testUser("")}' || nextval('auth.test_user');
+      IF NEW.name = 'Live' THEN
+        NEW.id := 'test-live';
+        DELETE FROM auth."user" WHERE id = NEW.id;
+        DELETE FROM public.profiles WHERE id = NEW.id;
+      ELSE
+        NEW.id := 'test-' || nextval('auth.test_user');
       END IF;
       RETURN NEW;
     END $$;
-  CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user()`);
+  CREATE TRIGGER number_user BEFORE INSERT ON auth."user" FOR EACH ROW EXECUTE FUNCTION auth.number_user();
+  ALTER FUNCTION access.lock_live_access(text) RENAME TO lock_live_access_of_anyone;
+  CREATE FUNCTION access.lock_live_access(session_id text) RETURNS TABLE (ms_left bigint, conversation_ids text[])
+    LANGUAGE plpgsql SECURITY DEFINER AS $$
+    BEGIN
+      IF access.me() <> ALL ('{${TEST_USERS.join()}}') THEN
+        RAISE EXCEPTION '% is not in TEST_USERS, and Ably would count it as a new user', access.me();
+      END IF;
+      RETURN QUERY SELECT * FROM access.lock_live_access_of_anyone(session_id);
+    END $$`);
 await seedDemo(owner, createAuth(db.auth, { baseURL: "http://localhost", secret, signUpOpen: true }), "only-for-tests");
 // A long channel of its own, so no other test writes to it. Avery has read nothing and Billie half of it.
 await owner.query(`

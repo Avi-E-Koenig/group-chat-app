@@ -1,15 +1,18 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { stayOffline } from "./offline";
 
 test.skip(Boolean(process.env.E2E_BASE_URL), "renames an account");
 
 const DESK = { width: 1280, height: 800 };
 const PHONE = { width: 375, height: 740 };
 
-async function signIn(browser: Browser, email: string, path: string, viewport = DESK): Promise<Page> {
+async function signIn(browser: Browser, email: string, path: string, { viewport = DESK, live = true } = {}) {
   // An address of its own, because the whole run together is near the sign-in limit.
   const extraHTTPHeaders = { "x-forwarded-for": `10.8.${Math.floor(Math.random() * 254)}.7` };
-  const page = await (await browser.newContext({ viewport, extraHTTPHeaders })).newPage();
+  const context = await browser.newContext({ viewport, extraHTTPHeaders });
+  if (!live) await stayOffline(context);
+  const page = await context.newPage();
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("only-for-tests");
@@ -32,8 +35,8 @@ test("a new name and avatar show in every open tab of yours, and for others once
   const email = "smoke@avi-koenig.dev";
   const name = `Robin ${crypto.randomUUID().slice(0, 8)}`;
   const desk = await signIn(browser, email, "/app");
-  const phone = await signIn(browser, email, "/app/settings", PHONE);
-  const avery = await signIn(browser, "avery@usuals.example", "/app");
+  const phone = await signIn(browser, email, "/app/settings", { viewport: PHONE });
+  const avery = await signIn(browser, "avery@usuals.example", "/app", { live: false });
   const members = async () => {
     await avery.getByRole("button", { name: /^\d+ members$/ }).click();
     return avery.getByRole("dialog");

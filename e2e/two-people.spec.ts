@@ -264,6 +264,8 @@ test("changes missed while offline show up after reconnecting", async () => {
 
   await avery.context().setOffline(false);
   await expect(message(avery, `${text}, please`)).toContainText("(edited)", { timeout: 15_000 });
+  await expect(avery.getByText("You’re offline. New messages will wait.")).toBeHidden();
+  await expect(avery.getByText("Reconnecting…")).toBeHidden({ timeout: 15_000 });
 });
 
 test("is accessible, and never scrolls sideways", async () => {
@@ -607,7 +609,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   }
   expect(hidden[0]).toEqual(hidden[1]);
   expect(hidden[0]![0]).toBe(404);
-  expect(await (await cara.get("/api/ably/token")).text()).not.toContain(channelId);
 
   // From a message's author, the same conversation.
   await avery.getByRole("link", { name: "general" }).click();
@@ -711,8 +712,8 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
   expect(await write("POST", `/api/clubs/${club}/channels`, { name: "mine", topic: "", isPrivate: true })).toBe(404);
   expect(await write("POST", "/api/clubs", { ...details, crest: "skull" })).toBe(400);
   expect(await (await ask(dan, "/api/clubs", danId)).json()).toMatchObject({ clubs: [] });
-  const token = await (await ask(dan, "/api/ably/token", danId)).json();
-  expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
+  // The test server gives live access to nobody outside TEST_USERS, because Ably would count them.
+  expect((await ask(dan, "/api/ably/token", danId)).status()).toBe(500);
   // A page opened by someone else, whose browser Dan has since signed in with.
   expect((await ask(dan, "/api/ably/token", "someone-else")).status()).toBe(401);
   await dan.dispose();

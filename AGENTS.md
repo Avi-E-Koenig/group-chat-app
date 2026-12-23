@@ -55,6 +55,7 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
   - `pnpm db:preview`: prepares the database that previews are copied from, with made-up data (see `scripts/db/preview.ts`). CI runs it after a merge
   - `pnpm db:check`: checks isolation through the pooler at `APP_DATABASE_URL`
   - Tests that connect to Ably reuse the ids from `lib/realtime/testing.ts`, never random ones: the plan covers 500 users a month. Without `ABLY_API_KEY` they skip.
+  - Ably charges for every user id it sees in a month. Tests connect only as the ids in `TEST_USERS` (`lib/realtime/testing.ts`); anyone else gets no token. A browser test that isn't about live events uses `stayOffline`. Ask before adding an id
   - `pnpm check:session`: rejects session-level Postgres settings (ADR 0008)
 - **Styles:** `app/globals.css` imports `starter/tailwind.css` and points its font tokens at `next/font`. The starter files stay as provided.
 - **CI:** a new job needs an answer in `scripts/ci/classify.mjs` and a place in `all-checks`' `needs`, or the gate fails.
