@@ -66,7 +66,7 @@ export default function PrivacyPage() {
         <Section title="Who can see it">
           <p>
             Your clubs see your name, your picture and what you write in channels they’re in. A private channel is only
-            for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address
+            for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address,
             how far you’ve read or what you’ve muted. During your quiet hours they see when those end.
           </p>
           <p>
