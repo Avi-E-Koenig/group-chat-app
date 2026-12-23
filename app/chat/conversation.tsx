@@ -3,6 +3,7 @@
 import { Lock, WifiOff } from "lucide-react";
 import { useMemo } from "react";
 import type { Club, DirectMessage, OpenChannel, Person } from "@/lib/domain/chat";
+import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
 import { ChannelDetails } from "./channel-details";
@@ -30,12 +31,26 @@ type Props = {
   onPerson: (id: string) => void;
   /** They were writing when this opened. */
   autoFocus?: boolean;
+  /** Written before the conversation existed, and not sent yet. */
+  initial?: Draft;
 };
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
 export function Conversation(props: Props) {
-  const { source, channel, direct, club, unreadElsewhere, onBack, onList, isListOpen, onGone, onPerson, autoFocus } =
-    props;
+  const {
+    source,
+    channel,
+    direct,
+    club,
+    unreadElsewhere,
+    onBack,
+    onList,
+    isListOpen,
+    onGone,
+    onPerson,
+    autoFocus,
+    initial,
+  } = props;
   const [view, opened] = useChannel(source, (channel ?? direct)!.id);
   const other = (direct?.personId && props.people.get(direct.personId)) || FORMER_MEMBER;
   const isClosed = direct?.personId === null;
@@ -144,6 +159,7 @@ export function Conversation(props: Props) {
             onSend={opened.send}
             onTyped={opened.typed}
             autoFocus={autoFocus}
+            initial={initial}
           />
         )
       )}
