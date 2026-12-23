@@ -117,6 +117,8 @@ test("quiet hours show no count over a conversation, and still know where they w
   await toList(page);
   await channel(page, "thursday-run").click();
   const messages = page.getByRole("list", { name: "Messages", exact: true });
+  // Only once it has gone to the latest by itself.
+  await expect(messages.getByRole("article").last()).toBeInViewport();
   await messages.getByRole("article").first().focus();
   await page.keyboard.press("Home");
   const jump = page.getByRole("button", { name: "Jump to latest" });
