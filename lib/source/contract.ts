@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, MAX_PAGE, PAGE_SIZE } from "../domain/chat.ts";
 import { type Club, isOpen } from "../domain/chat.ts";
+import { ACTIVITY_PAGE } from "../domain/activity.ts";
 import { SEARCH_PAGE } from "../domain/search.ts";
 import { WINDOW_SIDE } from "../domain/window.ts";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
@@ -291,6 +292,98 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await setup.otherReplies("anyone in?", "one more");
       await expect.poll(counts).toEqual({ count: 0, mentions: 0, replies: 1 });
       await expect.poll(() => thread.getView().messages.at(-1)?.body).toBe("one more");
+    });
+
+    /** Activity as it is on screen, without what was there before. */
+    async function watchActivity({ source, channelId }: ContractSetup) {
+      const { activity, unread } = source;
+      onTestFinished(unread.subscribe(() => {}));
+      onTestFinished(activity.subscribe(() => {}));
+      await expect.poll(() => activity.getView().status).toBe("ready");
+      const before = new Set(activity.getView().items.map(({ id }) => id));
+      const items = () =>
+        activity.getView().items.filter((item) => item.channelId === channelId && !before.has(item.id));
+      return () => items().map((item) => ("row" in item ? [item.kind, item.row.body, item.isNew] : [item.kind]));
+    }
+
+    it("lists mentions and replies in their threads, the newest first, and new until they are read there", async () => {
+      const setup = await setUp();
+      const { unread, viewerId } = setup.source;
+      await count(setup);
+      const { channel, id } = await ask(setup);
+      channel.looked(true);
+      const activity = await watchActivity(setup);
+      const mention = `<@${viewerId}> hello`;
+      await setup.otherPosts("not about you");
+      await setup.otherPosts(mention);
+      await setup.otherReplies("anyone in?", "me");
+      await expect.poll(activity).toEqual([
+        ["reply", "me", true],
+        ["mention", mention, true],
+      ]);
+      expect(unread.getActivity()).toBe(2);
+      channel.looked(true);
+      await expect.poll(activity).toEqual([
+        ["reply", "me", true],
+        ["mention", mention, false],
+      ]);
+      const { thread } = await openThread(setup, id);
+      thread.looked(true);
+      await expect.poll(activity).toEqual([
+        ["reply", "me", false],
+        ["mention", mention, false],
+      ]);
+      expect(unread.getActivity()).toBe(0);
+    });
+
+    it("keeps replies in a muted channel out of Activity for good, but not a mention", async () => {
+      const setup = await setUp();
+      const { clubs, unread, viewerId } = setup.source;
+      await count(setup);
+      await ask(setup);
+      const activity = await watchActivity(setup);
+      expect(await clubs.setLevel(setup.channelId, "muted")).toBe(true);
+      await setup.otherReplies("anyone in?", "me");
+      await setup.otherReplies("anyone in?", `<@${viewerId}> and you?`);
+      await expect.poll(activity).toEqual([["mention", `<@${viewerId}> and you?`, true]]);
+      expect(await clubs.setLevel(setup.channelId, "everything")).toBe(true);
+      setup.resync();
+      await expect.poll(() => unread.getCounts().get(setup.channelId)?.replies).toBe(2);
+      expect(activity()).toHaveLength(1);
+      expect(unread.getActivity()).toBe(1);
+    });
+
+    it("loads Activity 30 at a time", async () => {
+      const setup = await setUp();
+      const { activity } = setup.source;
+      for (let i = 1; i <= ACTIVITY_PAGE + 5; i++)
+        await setup.otherPosts(`<@${setup.source.viewerId}> ${i}`, { silently: true });
+      const shown = await watchActivity(setup);
+      expect(shown()).toEqual([]);
+      expect(activity.getView().items).toHaveLength(ACTIVITY_PAGE);
+      expect(activity.getView().hasMore).toBe(true);
+      activity.loadMore();
+      expect(activity.getView().more).toBe("loading");
+      await expect.poll(() => activity.getView().hasMore).toBe(false);
+      const { items } = activity.getView();
+      expect(items.length).toBeGreaterThanOrEqual(ACTIVITY_PAGE + 5);
+      expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+      expect(items[0]).toMatchObject({ row: { body: `<@${setup.source.viewerId}> ${ACTIVITY_PAGE + 5}` } });
+    });
+
+    it("takes everything of a channel they leave out of Activity at once, and coming back doesn't restore it", async () => {
+      const setup = await setUp();
+      const { activity, clubs, viewerId } = setup.source;
+      await setup.otherPosts(`<@${viewerId}> before`);
+      onTestFinished(setup.source.unread.subscribe(() => {}));
+      onTestFinished(activity.subscribe(() => {}));
+      const here = () => activity.getView().items.filter(({ channelId }) => channelId === setup.channelId).length;
+      await expect.poll(here).toBeGreaterThan(0);
+      expect(await clubs.removeFromChannel(setup.channelId, viewerId)).toBeTruthy();
+      expect(here()).toBe(0);
+      expect(await clubs.addToChannel(setup.channelId, viewerId)).toBeTruthy();
+      await setup.otherPosts(`<@${viewerId}> after`);
+      await expect.poll(here).toBe(1);
     });
 
     it("clears a thread that was read on another device, but not the channel with it", async () => {

@@ -281,6 +281,8 @@ export const notifications = pgTable(
     check("messages_have_a_seq", sql`(${table.messageId} is null) = (${table.seq} is null)`),
     index().on(table.meetupId),
     index().on(table.recipientId, table.conversationId, table.seq),
+    // Their Activity, the newest first.
+    index().on(table.recipientId, table.createdAt, table.id),
     index().on(table.messageId),
   ],
 );

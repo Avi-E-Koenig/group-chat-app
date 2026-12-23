@@ -21,6 +21,7 @@ import {
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
+import { type ActivityBackend, type ActivityStore, createActivity } from "./activity.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { NoAccess } from "./no-access.ts";
@@ -66,7 +67,8 @@ export type WatchEvent =
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = PresenceBackend &
   SearchBackend &
-  PhotosBackend & {
+  PhotosBackend &
+  ActivityBackend & {
     viewerId: string;
     clubs: ClubsBackend;
     /**
@@ -182,6 +184,8 @@ export type ChatSource = {
   window: (channelId: string, messageId: string, threadId?: string) => OpenedWindow;
   search: SearchStore;
   photos: PhotoStore;
+  /** What was about the viewer, from all of their clubs. */
+  activity: ActivityStore;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -198,6 +202,10 @@ const openIds = ({ clubs }: Home) =>
       [...channels.filter(isOpen), ...directMessages].map(({ id }) => id),
     ),
   );
+
+/** They saw it here a moment ago, which the server may not know yet. */
+const hasNews = ({ clubs }: Home, channelId: string) =>
+  clubs.some(({ channels }) => channels.some((item) => item.id === channelId && isOpen(item) && item.meetup?.news));
 
 /** The one with someone who is still in the club. */
 const directWith = ({ clubs }: Home, clubId: string, personId: string) =>
@@ -218,6 +226,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     const now = clubs.store.getHome();
     settleDrafts(now);
     presence.follow();
+    activity.look();
     const [had, has] = [openIds(before), openIds(now)];
     const closed = [...has].filter((id) => isClosedIn(now, id) && !isClosedIn(before, id));
     if (closed.length === 0 && had.size === has.size && [...had].every((id) => has.has(id))) return;
@@ -238,16 +247,30 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       unread.drop(id);
       search.drop(id);
       photos.drop(id);
+      activity.drop(id);
     }
-    for (const id of has) if (!had.has(id)) search.settle(id);
+    for (const id of has) if (!had.has(id)) settle(id);
   });
-  const search = createSearch(backend, (channelId) => openIds(clubs.store.getHome()).has(channelId));
+  const isIn = (channelId: string) => openIds(clubs.store.getHome()).has(channelId);
+  const search = createSearch(backend, isIn);
   const photos = createPhotos(backend);
+  const activity = createActivity(backend, {
+    isIn,
+    isNew: (item) =>
+      "row" in item
+        ? unread.isNew(item.channelId, item.row)
+        : !item.seen && hasNews(clubs.store.getHome(), item.channelId),
+  });
+  function settle(channelId: string) {
+    search.settle(channelId);
+    activity.settle(channelId);
+  }
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onThreadRead: (channelId, threadId, seq) => threads.get(channelId)?.get(threadId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
+    onAny: () => activity.look(),
     isClosed: (channelId) => isClosedIn(clubs.store.getHome(), channelId),
   });
 
@@ -262,12 +285,13 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           unread,
           photos,
           (rows) => {
-            search.settle(channelId);
+            settle(channelId);
             clubs.meet(channelId, rows);
           },
           () => {
             search.drop(channelId);
-            void clubs.refresh().then((isFresh) => isFresh && search.settle(channelId));
+            activity.drop(channelId);
+            void clubs.refresh().then((isFresh) => isFresh && settle(channelId));
           },
           () => isClosedIn(clubs.store.getHome(), channelId),
         )),
@@ -323,6 +347,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     window: windowView,
     search: search.store,
     photos: photos.store,
+    activity: activity.store,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);

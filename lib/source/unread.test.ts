@@ -22,7 +22,7 @@ function start(first = at(5, 3)) {
   const onRead = vi.fn();
   const onThreadRead = vi.fn();
   const onClubs = vi.fn();
-  const listeners = { onRead, onThreadRead, onClubs, isClosed: (id: string) => id === "closed" };
+  const listeners = { onRead, onThreadRead, onClubs, onAny: () => {}, isClosed: (id: string) => id === "closed" };
   const unread = createUnread(backend, listeners);
   const leave = unread.store.subscribe(() => {});
   return {
@@ -196,6 +196,7 @@ it("listens to every channel except closed conversations", async () => {
     onRead() {},
     onThreadRead() {},
     onClubs() {},
+    onAny() {},
     isClosed: (id) => id === "closed",
   });
   onTestFinished(unread.store.subscribe(() => {}));
@@ -204,7 +205,7 @@ it("listens to every channel except closed conversations", async () => {
 });
 
 const inThread = (latestSeq: number, readSeq: number, count: number, mentions = 0) => [
-  { ...at(9, 9)[0]!, threads: [{ id: "t", latestSeq, readSeq, count, mentions }] },
+  { ...at(9, 9)[0]!, threads: [{ id: "t", latestSeq, readSeq, count, mentions, activity: count }] },
 ];
 
 it("counts a thread's replies apart, also a mention in a channel that is read to the end", async () => {

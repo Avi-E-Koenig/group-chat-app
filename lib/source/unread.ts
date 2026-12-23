@@ -1,4 +1,4 @@
-import type { Unread } from "../domain/chat.ts";
+import type { Row, Unread } from "../domain/chat.ts";
 import type { Backend } from "./chat-source.ts";
 
 type Watched = Pick<Backend, "fetchUnread" | "markRead" | "markThreadRead" | "watch">;
@@ -21,6 +21,8 @@ export type UnreadStore = {
   getThreads: () => ReadonlyMap<string, ThreadCounts>;
   /** Where something was sent since the page was opened, anyone's. A higher number is later. */
   getMoved: () => ReadonlyMap<string, number>;
+  /** How many messages in Activity they haven't read, where those are. */
+  getActivity: () => number;
   /** Watches every channel they are in from the first listener until the last one leaves. */
   subscribe: (listener: () => void) => () => void;
 };
@@ -37,14 +39,17 @@ type Listeners = {
   onThreadRead: (channelId: string, threadId: string, seq: number) => void;
   /** Their clubs or channels may have changed, or a meet-up in them, or what may interrupt them. */
   onClubs: () => void;
+  /** Anything at all may have changed in one of their channels, or how far they have read there. */
+  onAny: () => void;
   /** Nothing new can come into this one. */
   isClosed: (channelId: string) => boolean;
 };
 
-export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, isClosed }: Listeners) {
+export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, onAny, isClosed }: Listeners) {
   let rows: Unread[] = [];
   let counts = NONE;
   let threads = NO_THREADS;
+  let activity = 0;
   let moved = NOTHING_MOVED;
   let moves = 0;
   const latest = new Map<string, number>();
@@ -83,20 +88,25 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
   function changed() {
     const next = new Map<string, Counts>();
     const nextThreads = new Map<string, ThreadCounts>();
+    let nextActivity = 0;
     for (const row of rows) {
       const { channelId } = row;
       const sum = left(row, readUpTo(channelId));
       let replies = 0;
+      nextActivity += sum.mentions;
       for (const thread of row.threads ?? []) {
         const { count, mentions } = left(thread, threadReadUpTo(thread.id));
         if (count === 0) continue;
         nextThreads.set(thread.id, { channelId, count, mentions });
+        nextActivity += Math.min(thread.activity, count);
         replies += count;
         sum.mentions += mentions;
       }
       if (sum.count + replies > 0) next.set(channelId, replies > 0 ? { ...sum, replies } : sum);
     }
-    if (isSame(next, counts) && isSame(nextThreads, threads)) return;
+    onAny();
+    if (isSame(next, counts) && isSame(nextThreads, threads) && nextActivity === activity) return;
+    activity = nextActivity;
     counts = next;
     threads = nextThreads;
     for (const listener of listeners) listener();
@@ -226,6 +236,7 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
     getCounts: () => counts,
     getThreads: () => threads,
     getMoved: () => moved,
+    getActivity: () => activity,
     subscribe(listener) {
       listeners.add(listener);
       if (!watch) {
@@ -270,6 +281,12 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
     store,
     readUpTo,
     threadReadUpTo,
+    /** Whether they have yet to read this, in the channel or in its thread. */
+    isNew(channelId: string, { seq, parentId }: Pick<Row, "seq" | "parentId">): boolean {
+      const row = rows.find((row) => row.channelId === channelId);
+      if (!parentId) return row !== undefined && seq > readUpTo(channelId);
+      return Boolean(row?.threads?.some(({ id }) => id === parentId)) && seq > threadReadUpTo(parentId);
+    },
     /** There may be channels it doesn't know of yet. */
     look: () => void load(),
     /** They were turned away from this channel, so its count goes at once. */

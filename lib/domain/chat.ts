@@ -130,7 +130,11 @@ export type Unread = Position & {
   threads?: ThreadUnread[];
 };
 /** The same for a thread. `id` is the message it hangs from, and `latestSeq` the newest reply that counts. */
-export type ThreadUnread = Position & { id: string };
+export type ThreadUnread = Position & {
+  id: string;
+  /** How many of them are in Activity. Not those that came while the channel was muted, unless they mention them. */
+  activity: number;
+};
 
 /** The most rows one request returns. */
 export const MAX_PAGE = 500;

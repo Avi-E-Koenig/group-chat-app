@@ -2,12 +2,13 @@
 
 import { Check, Lock, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Badge, badgesOf, isLit, sumBadges, threadBadge } from "@/lib/domain/badge";
+import { type Badge, badgesOf, isLit, newActivity, sumBadges, threadBadge } from "@/lib/domain/badge";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
 import { type Level, levelIn } from "@/lib/domain/notify";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { ThreadCounts } from "@/lib/source/unread";
+import { ActivityPage } from "./activity-page";
 import { ClubActions } from "./club-actions";
 import { ClubMembers } from "./club-members";
 import { ClubSwitcher } from "./club-switcher";
@@ -23,8 +24,9 @@ import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
 import { PersonCard } from "./person-card";
-import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useMessageId, useSegments } from "./place";
+import { ACTIVITY, findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useMessageId, useSegments } from "./place";
 import { StartClub } from "./start-club";
+import { useNewActivity } from "./use-activity";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
 import { PresenceProvider } from "./use-presence";
@@ -55,12 +57,14 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
   const isSettings = segments.length === 1 && segments[0] === SETTINGS;
+  const isActivity = segments.length === 1 && segments[0] === ACTIVITY;
   /** Noted when they leave a club. While they are in it, its own address stays what it was, or Back would do nothing. */
   const [last, setLast] = useState<Record<string, string>>({});
   /** The conversations they had open, the latest first. */
   const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState<{ clubId: string; id: string } | null>(null);
-  const place = isStart || isSettings ? null : findPlace(clubs, segments, { viewerId: source.viewerId, start, last });
+  const isOwnPage = isStart || isSettings || isActivity;
+  const place = isOwnPage ? null : findPlace(clubs, segments, { viewerId: source.viewerId, start, last });
   const openId = place?.channel?.id ?? place?.direct?.id;
   if (open && open.clubId !== place?.club.id) {
     setLast({ ...last, [open.clubId]: open.id });
@@ -74,6 +78,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const isQuiet = useQuiet(source);
   /** Everything below shows these, and never the counts themselves. */
   const badges = useMemo(() => badgesOf(clubs, unread, isQuiet), [clubs, unread, isQuiet]);
+  const news = newActivity(useNewActivity(source), clubs, isQuiet);
   const moved = useMoved(source);
   /** Off again after a reload, so nobody wonders where their channels went. */
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -138,11 +143,13 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
           clubs={clubs}
           currentId={place?.club.id}
           base={base}
-          badges={badges}
+          {...{ badges, news, isActivity }}
           className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
         />
         {isSettings ? (
           settings
+        ) : isActivity ? (
+          <ActivityPage {...{ source, base }} onGo={jump} />
         ) : place ? (
           <ClubView
             {...{ source, place, people, base, account, badges, isQuiet, moved, unreadOnly, visit }}

@@ -67,6 +67,7 @@ function open(
       throw new NoAccess();
     }),
     searchMessages: vi.fn<Backend["searchMessages"]>(async () => ({ hits: [], hasMore: false })),
+    fetchActivity: vi.fn<Backend["fetchActivity"]>(async () => ({ items: [], hasMore: false })),
     markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     photos: null,
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),

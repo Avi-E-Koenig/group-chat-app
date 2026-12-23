@@ -89,9 +89,13 @@ describe("thread positions", () => {
     await reply(db, "ben", "in open", "one");
     await reply(db, "ben", "in open", "two <@cat>");
     // Ann was answered, Ben wrote both, and Cat came in with the second one.
-    expect((await unread("ann"))?.threads).toEqual([{ id: "m_open", latestSeq: 3, readSeq: 1, count: 2, mentions: 0 }]);
+    expect((await unread("ann"))?.threads).toEqual([
+      { id: "m_open", latestSeq: 3, readSeq: 1, count: 2, mentions: 0, activity: 2 },
+    ]);
     expect((await unread("ben"))?.threads).toBeUndefined();
-    expect((await unread("cat"))?.threads).toEqual([{ id: "m_open", latestSeq: 3, readSeq: 2, count: 1, mentions: 1 }]);
+    expect((await unread("cat"))?.threads).toEqual([
+      { id: "m_open", latestSeq: 3, readSeq: 2, count: 1, mentions: 1, activity: 1 },
+    ]);
   });
 
   it("stay apart from the channel's, both ways", async () => {

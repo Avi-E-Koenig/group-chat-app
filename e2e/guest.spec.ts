@@ -50,8 +50,8 @@ test("shows all four clubs, each at its own address", async ({ page }) => {
   const isPhone = page.viewportSize()!.width < 760;
   if (isPhone) await page.getByRole("button", { name: "Back to channels" }).click();
   const clubs = page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link");
-  // And a last tile to start another.
-  await expect(clubs).toHaveCount(5);
+  // With Activity above them, and a last tile to start another.
+  await expect(clubs).toHaveCount(6);
   const colors = new Set<string>();
   for (const name of ["The Couch Co-op", "The Late Returns", "Back Row"]) {
     await clubs.filter({ hasText: name }).click();

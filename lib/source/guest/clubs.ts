@@ -1,7 +1,7 @@
 import { type Club, type Home, isOpen, type OpenChannel } from "../../domain/chat.ts";
 import { type ChannelEntry, mayRemove, MAX_CLUBS } from "../../domain/club.ts";
 import { mayManage, type Meetup, type MeetupDetails, momentOf, refuseStart, withAnswer } from "../../domain/meetup.ts";
-import { withLevel, withMute } from "../../domain/notify.ts";
+import { levelIn, withLevel, withMute } from "../../domain/notify.ts";
 import { NoAccess } from "../chat-source.ts";
 import type { ClubsBackend } from "../clubs.ts";
 
@@ -23,6 +23,7 @@ export function createGuestClubs(
   isIn: (channelId: string) => boolean;
   isDirect: (channelId: string) => boolean;
   isClosed: (channelId: string) => boolean;
+  isMuted: (channelId: string) => boolean;
 } {
   let clubs = initial;
   let quietHours = initialHours;
@@ -116,6 +117,11 @@ export function createGuestClubs(
     /** The other person has left. */
     isClosed: (channelId) =>
       clubs.some(({ directMessages }) => directMessages.some(({ id, personId }) => id === channelId && !personId)),
+    isMuted: (channelId) =>
+      clubs.some((club) => {
+        const channel = openIn(club, channelId);
+        return channel !== undefined && levelIn(club, channel) === "muted";
+      }),
     fetchHome: async () => ({ clubs, people, ...(quietHours && { quietHours }) }),
 
     async create(details) {

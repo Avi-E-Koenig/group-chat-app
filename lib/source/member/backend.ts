@@ -170,6 +170,8 @@ export function createMemberBackend({ viewerId, onSignedOut, photosOn }: Options
     searchMessages: (clubId, text, from) =>
       write("POST", `/api/clubs/${encodeURIComponent(clubId)}/search`, { text, from }),
     fetchUnread: () => get("/api/unread"),
+    fetchActivity: (from) =>
+      get(`/api/activity${from ? `?${new URLSearchParams({ before: from.createdAt, id: from.id })}` : ""}`),
     async markRead(channelId, seq) {
       // Reading the last message and closing the tab still counts.
       await request(`${pathOf(channelId)}/read`, { method: "POST", body: JSON.stringify({ seq }), keepalive: true });

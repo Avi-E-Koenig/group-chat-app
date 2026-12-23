@@ -183,6 +183,13 @@
       "when": 1798052183781,
       "tag": "0025_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798052200567,
+      "tag": "0026_activity",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { readActivity } from "../../db/activity.ts";
 import { addToChannel, createChannel, deleteChannel, editChannel, removeFromChannel } from "../../db/channels.ts";
 import type { Tx } from "../../db/client.ts";
 import { createClub, deleteClub, editClub, readClubs, resetInvite, removeFromClub, setRole } from "../../db/clubs.ts";
@@ -167,6 +168,7 @@ describeChatSource("member", async () => {
             (tx) => searchMessages(tx, "cat", { clubId, words: searchWords(text)!, from }),
             SNAPSHOT,
           ),
+        fetchActivity: (from) => runAs(db.app, "cat", (tx) => readActivity(tx, from), SNAPSHOT),
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },

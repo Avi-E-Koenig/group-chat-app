@@ -1,3 +1,4 @@
+import { type Activity, ACTIVITY_PAGE } from "../../domain/activity.ts";
 import {
   COUNT_LIMIT,
   isOpen,
@@ -68,6 +69,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   const read = new Map(Object.entries(data.read));
   /** The threads the guest is in, by the message they hang from, with how far they have read. */
   const threadRead = new Map<string, number>();
+  /** What is in Activity, by message. It only says where to look, as in the database. */
+  const told = new Map<string, { kind: "mention" | "reply"; channelId: string; createdAt: string }>();
   const watchers = new Set<(event: WatchEvent) => void>();
   /** The guest's own, which stay in this tab. */
   const ownPhotos = new Map<string, Photo & { channelId: string } & Pick<NewPhoto, Version>>();
@@ -79,13 +82,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   const guestClubs = createGuestClubs(data, {
     onNew: (channelId) => messages.set(channelId, []),
     onGone(channelId) {
-      leaveThreads(channelId);
+      forget(channelId);
       messages.delete(channelId);
       for (const [id, photo] of ownPhotos) if (photo.channelId === channelId) ownPhotos.delete(id);
     },
     onJoin(channelId) {
       // Coming back doesn't bring old marks back.
-      leaveThreads(channelId);
+      forget(channelId);
       read.set(channelId, messages.get(channelId)?.length ?? 0);
     },
     onSend: (message) => void send(message),
@@ -97,8 +100,11 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     return rows;
   }
 
-  function leaveThreads(channelId: string) {
-    for (const { id } of messages.get(channelId) ?? []) threadRead.delete(id);
+  function forget(channelId: string) {
+    for (const { id } of messages.get(channelId) ?? []) {
+      threadRead.delete(id);
+      told.delete(id);
+    }
   }
 
   /** As in the database: whoever is answered, answers or is mentioned is in the thread, from that reply on. */
@@ -108,6 +114,15 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     if (isAnswered || authorId === data.viewerId || mentionsGuest(body)) threadRead.set(parentId, seq - 1);
   }
   const mentionsGuest = (body: string) => body.includes(`<@${data.viewerId}>`);
+
+  /** As in the database: a mention says enough, and of a muted channel only those come through. */
+  function tellGuest(channelId: string, { id, parentId, authorId, body, createdAt, deleted }: Row) {
+    if (authorId === data.viewerId || deleted || !guestClubs.isIn(channelId)) return;
+    const isReply = parentId !== undefined && threadRead.has(parentId) && !guestClubs.isMuted(channelId);
+    const kind = mentionsGuest(body) ? "mention" : isReply ? "reply" : null;
+    if (kind) told.set(id, { kind, channelId, createdAt });
+  }
+  for (const [channelId, rows] of messages) for (const row of rows) tellGuest(channelId, row);
 
   type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId" | "photos">;
   function store(channelId: string, message: NewMessage): Row {
@@ -124,6 +139,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     };
     rows.push(row);
     joinThread(channelId, row);
+    tellGuest(channelId, row);
     for (const listen of watchers) listen({ type: "changed" });
     return row;
   }
@@ -163,6 +179,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   function replace(channelId: string, row: Row, changes: Partial<Row>): Row {
     const next = { ...row, ...changes, rev: row.rev + 1 };
     messages.get(channelId)![row.seq - 1] = next;
+    if (next.deleted) told.delete(row.id);
     tell({ type: "change", seq: next.seq }, channelId);
     for (const listen of watchers) listen({ type: "changed" });
     return next;
@@ -185,7 +202,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
           seq > after && parentId === threadId && authorId !== data.viewerId && !deleted,
       );
       const mentions = found.filter(({ body }) => mentionsGuest(body)).length;
-      return { latestSeq: found.at(-1)?.seq ?? 0, count: Math.min(found.length, COUNT_LIMIT), mentions };
+      const activity = found.filter(({ id }) => told.has(id)).length;
+      return { latestSeq: found.at(-1)?.seq ?? 0, count: Math.min(found.length, COUNT_LIMIT), mentions, activity };
     };
     const threads = rows
       .flatMap(({ id }): ThreadUnread[] => {
@@ -194,7 +212,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       })
       .filter(({ count }) => count > 0)
       .toSorted((a, b) => b.latestSeq - a.latestSeq);
-    const own = { channelId, readSeq, ...newIn(undefined, readSeq), latestSeq: rows.length };
+    const { count, mentions } = newIn(undefined, readSeq);
+    const own = { channelId, readSeq, count, mentions, latestSeq: rows.length };
     return threads.length > 0 ? { ...own, threads } : own;
   }
 
@@ -340,6 +359,18 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
         })
         .toSorted((a, b) => newestFirst(a.row, b.row));
       return { hits: found.slice(0, SEARCH_PAGE), hasMore: found.length > SEARCH_PAGE };
+    },
+
+    async fetchActivity(from) {
+      const found = [...told]
+        .map(([id, item]) => ({ id, ...item }))
+        .filter((item) => guestClubs.isIn(item.channelId) && (!from || newestFirst(from, item) < 0))
+        .toSorted(newestFirst);
+      const items = found.slice(0, ACTIVITY_PAGE).flatMap((item): Activity[] => {
+        const row = rowsOf(item.channelId).find(({ id }) => id === item.id);
+        return row ? [{ ...item, row }] : [];
+      });
+      return { items, hasMore: found.length > ACTIVITY_PAGE };
     },
 
     fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),

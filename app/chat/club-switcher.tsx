@@ -1,10 +1,11 @@
-import { Plus } from "lucide-react";
+import { Inbox, Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import { type Badge, isLit, sumBadges } from "@/lib/domain/badge";
-import type { Club } from "@/lib/domain/chat";
+import { type Club, countLabel } from "@/lib/domain/chat";
 import { lookAt, nextMeetup } from "@/lib/domain/meetup";
 import { countText, loudLabel } from "./count-badge";
 import { Crest } from "./crest";
-import { linkTo, NEW } from "./place";
+import { ACTIVITY, linkTo, NEW } from "./place";
 import { useNow, viewerZone } from "./use-now";
 
 type Props = {
@@ -12,11 +13,14 @@ type Props = {
   currentId: string | undefined;
   base: string;
   badges: ReadonlyMap<string, Badge>;
+  /** What is new in Activity. */
+  news: number;
+  isActivity: boolean;
   className: string;
 };
 
 /** A column of crests, and on phones a row above the channel list. */
-export function ClubSwitcher({ clubs, currentId, base, badges, className }: Props) {
+export function ClubSwitcher({ clubs, currentId, base, badges, news, isActivity, className }: Props) {
   const now = useNow((now) => {
     const looks = clubs.flatMap((club) => nextMeetup(club, now) ?? []).map((next) => lookAt(next, now, viewerZone()));
     return Math.min(...looks.map(({ lookAgainAt }) => lookAgainAt ?? Infinity));
@@ -27,6 +31,19 @@ export function ClubSwitcher({ clubs, currentId, base, badges, className }: Prop
       className={`${className} shrink-0 overflow-auto bg-shell p-2.5 text-shell-text [--focus-color:white]`}
     >
       <ul className="flex gap-2.5 tablet:flex-col">
+        <li data-club="neutral" className="relative shrink-0">
+          {isActivity && <CurrentBar />}
+          <a
+            {...linkTo(`${base}/${ACTIVITY}`)}
+            aria-current={isActivity ? "page" : undefined}
+            title="Activity"
+            className="focus-ring grid size-11 place-items-center rounded-md bg-shell-line text-shell-text"
+          >
+            <Inbox aria-hidden size={22} strokeWidth={1.75} />
+            <span className="sr-only">Activity{news > 0 && `, ${countLabel(news)} new`}</span>
+          </a>
+          {news > 0 && <LoudBadge>{countLabel(news)}</LoudBadge>}
+        </li>
         {clubs.map((club) => {
           const badge = sumBadges(club, badges);
           const current = club.id === currentId;
@@ -34,12 +51,7 @@ export function ClubSwitcher({ clubs, currentId, base, badges, className }: Prop
           const look = meetup && lookAt(meetup, now!, viewerZone());
           return (
             <li key={club.id} data-club={club.colorPair} className="relative shrink-0">
-              {current && (
-                <span
-                  aria-hidden
-                  className="absolute inset-x-2 -bottom-2.5 h-1 rounded-xs bg-white tablet:inset-x-auto tablet:inset-y-2 tablet:-left-2.5 tablet:h-auto tablet:w-1"
-                />
-              )}
+              {current && <CurrentBar />}
               <a
                 {...linkTo(`${base}/${club.id}`)}
                 aria-current={current ? "true" : undefined}
@@ -65,12 +77,7 @@ export function ClubSwitcher({ clubs, currentId, base, badges, className }: Prop
                 </span>
               )}
               {loudLabel(badge) ? (
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-6 place-items-center rounded-full bg-accent px-1 text-xs-strong text-on-accent ring-2 ring-shell"
-                >
-                  {loudLabel(badge)}
-                </span>
+                <LoudBadge>{loudLabel(badge)}</LoudBadge>
               ) : (
                 isLit(badge) && (
                   <span
@@ -96,3 +103,19 @@ export function ClubSwitcher({ clubs, currentId, base, badges, className }: Prop
     </nav>
   );
 }
+
+const CurrentBar = () => (
+  <span
+    aria-hidden
+    className="absolute inset-x-2 -bottom-2.5 h-1 rounded-xs bg-white tablet:inset-x-auto tablet:inset-y-2 tablet:-left-2.5 tablet:h-auto tablet:w-1"
+  />
+);
+
+const LoudBadge = ({ children }: { children: ReactNode }) => (
+  <span
+    aria-hidden
+    className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-6 place-items-center rounded-full bg-accent px-1 text-xs-strong text-on-accent ring-2 ring-shell"
+  >
+    {children}
+  </span>
+);
