@@ -187,6 +187,8 @@ test("Back to another club leaves nothing of the first one's results", async ({ 
   await field(page).fill("thursday-run");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(RUN);
+  // The address changes first, and the dialog starts over with the club.
+  await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
   await openSearch(page);
   await field(page).fill("fleece");
   await expect(found(page)).toHaveCount(1);
