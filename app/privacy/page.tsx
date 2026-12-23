@@ -31,6 +31,10 @@ export default function PrivacyPage() {
               turned back into it.
             </li>
             <li>
+              <strong>If you continue with Google:</strong> your name, your email address and the number Google knows
+              you by. We don’t keep your Google picture, and we can’t get into your Google account.
+            </li>
+            <li>
               <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), and how far
               you’ve read.
             </li>
@@ -72,11 +76,18 @@ export default function PrivacyPage() {
               <strong>Forward Email</strong> delivers our emails. We only write when someone signs up with your address
               or asks for a new password.
             </li>
+            <li>
+              <strong>Google</strong> only if you continue with Google. It then knows that you use Usuals, but not what
+              you do here.
+            </li>
           </ul>
         </Section>
 
         <Section title="Cookies">
-          <p>One, which keeps you signed in. That’s why there is no cookie banner.</p>
+          <p>
+            One, which keeps you signed in. Continuing with Google needs a second one for a few minutes, to know that
+            it’s still you who comes back. That’s why there is no cookie banner.
+          </p>
         </Section>
 
         <Section title="Seeing or deleting your data">
@@ -90,7 +101,7 @@ export default function PrivacyPage() {
           </p>
         </Section>
 
-        <p className="text-sm text-ink-2">Last changed on 22 December 2026.</p>
+        <p className="text-sm text-ink-2">Last changed on 23 December 2026.</p>
       </div>
     </main>
   );

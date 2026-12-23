@@ -28,6 +28,17 @@ describe("readAuthSettings", () => {
     }
   });
 
+  it("has Google only with both keys", () => {
+    const [GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET] = ["id", "secret"];
+    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET }).google).toEqual({
+      clientId: "id",
+      clientSecret: "secret",
+    });
+    expect(readAuthSettings(complete).google).toBeNull();
+    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID }).google).toBeNull();
+    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET }).google).toBeNull();
+  });
+
   it("names everything that is missing, blank ones too", () => {
     expect(() => readAuthSettings({ BETTER_AUTH_URL: "" })).toThrow(
       /Missing: AUTH_DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL$/,

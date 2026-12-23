@@ -1,3 +1,4 @@
+import { readGoogleKeys } from "./google.ts";
 import { readSenderSettings } from "./sender.ts";
 
 const MIN_SECRET = 32;
@@ -30,6 +31,7 @@ export function readAuthSettings(env: Env) {
     baseURL,
     trustedOrigins: VERCEL_BRANCH_URL ? [`https://${VERCEL_BRANCH_URL}`] : [],
     sender,
+    google: readGoogleKeys(env),
     // Without the emailed link nobody could finish signing up.
     signUpOpen: env.SIGN_UP_OPEN === "true" && sender !== null,
   };

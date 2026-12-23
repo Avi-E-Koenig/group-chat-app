@@ -51,6 +51,10 @@ export function Failure({ of, children }: { of: object; children: ReactNode }) {
   );
 }
 
+export const Title = ({ children }: { children: ReactNode }) => (
+  <h1 className="font-display text-display-lg">{children}</h1>
+);
+
 /** The heading of what replaced a form. It takes the focus, because the button that had it is gone. */
 export function NextStep({ children }: { children: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);

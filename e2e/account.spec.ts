@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { backFromGoogle, type GoogleClaims } from "../lib/auth/google-fake";
 import { linkFrom, newEmail, PASSWORD, signUp } from "./mailbox";
 import { stayOffline } from "./offline";
 
@@ -26,6 +27,8 @@ async function signIn(page: Page, email: string, password: string) {
 test("signs up, out and in again with only the keyboard", async ({ page }) => {
   const email = newEmail();
   await page.goto("/sign-up");
+  // Focusing doesn't wait for it to be shown, and the form follows the title.
+  await expect(page.getByLabel("Your name")).toBeVisible();
   await page.getByLabel("Your name").focus();
   await page.keyboard.type("Ann Example");
   await page.keyboard.press("Tab");
@@ -51,6 +54,64 @@ test("signs up, out and in again with only the keyboard", async ({ page }) => {
   await expect(page).toHaveURL("/sign-in");
   await signIn(page, email, PASSWORD);
   await expect(page.getByText("Signed in as Ann Example")).toBeVisible();
+});
+
+/** Google's page, with the two things someone can do there. The app under test has a fake Google to ask as well. */
+async function pretendToBeGoogle(page: Page, claims: GoogleClaims) {
+  await page.route("https://accounts.google.com/**", (route) => {
+    const asked = route.request().url();
+    const { searchParams } = new URL(asked);
+    const cancel = new URLSearchParams({ error: "access_denied", state: searchParams.get("state")! });
+    const link = (href: string, text: string) => `<a href="${href.replaceAll("&", "&amp;")}">${text}</a>`;
+    return route.fulfill({
+      contentType: "text/html",
+      body:
+        link(backFromGoogle(asked, claims), "Allow") + link(`${searchParams.get("redirect_uri")}?${cancel}`, "Cancel"),
+    });
+  });
+}
+
+test("continues with Google, signs out, and finds the account again", async ({ page }) => {
+  const claims = { sub: crypto.randomUUID(), email: newEmail(), email_verified: true, name: "Gail Example" };
+  await pretendToBeGoogle(page, claims);
+  await page.goto("/sign-up");
+  for (let i = 0; i < 2; i++) {
+    const button = page.getByRole("button", { name: "Continue with Google" });
+    await expect(button).toBeVisible();
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "Allow" }).click();
+    await expect(page).toHaveURL(/\/app/);
+    await expect(page.getByText("Signed in as Gail Example")).toBeVisible();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL("/sign-in");
+  }
+});
+
+test("comes back from Google with the reason and the invite when it doesn't work", async ({ page, context }) => {
+  const { email } = await signUp(context.request, "Ann Example");
+  await context.clearCookies();
+  await pretendToBeGoogle(page, { sub: crypto.randomUUID(), email, email_verified: true, name: "Ann" });
+  const invite = `/join/${"0".repeat(32)}`;
+  const button = page.getByRole("button", { name: "Continue with Google" });
+  await page.goto(`/sign-in?${new URLSearchParams({ next: invite })}`);
+  await button.click();
+  await page.getByRole("link", { name: "Cancel" }).click();
+  await expect(page.getByText("You didn’t finish signing in with Google")).toBeFocused();
+  await button.click();
+  await page.getByRole("link", { name: "Allow" }).click();
+  await expect(page.getByText("already has an account")).toBeFocused();
+  await signIn(page, email, PASSWORD);
+  await expect(page).toHaveURL(invite);
+});
+
+test("never shows words from the address, or a bare error", async ({ page }) => {
+  await page.goto("/sign-in?error=Call+this+number&error_description=Call+this+number");
+  await expect(page.getByText("Signing in with Google didn’t work.")).toBeFocused();
+  await expect(page.getByText("Call this number")).toHaveCount(0);
+  for (let i = 0; i < 11; i++) await page.goto("/api/auth/callback/google?state=x");
+  await expect(page).toHaveURL("/sign-in?error=too_many_attempts");
+  await expect(page.getByText("Too many attempts.")).toBeFocused();
 });
 
 test("signs up from an invite and lands on it", async ({ page, playwright, baseURL, context }) => {
@@ -167,6 +228,7 @@ test("explains a failed sign-in, keeps the email and moves focus to the message"
 
 for (const path of [
   "/sign-in",
+  "/sign-in?error=account_not_linked",
   "/sign-up",
   "/forgot-password",
   "/choose-password#token=a",
@@ -175,6 +237,8 @@ for (const path of [
 ]) {
   test(`${path} is accessible and never scrolls sideways`, async ({ page }) => {
     await page.goto(path);
+    // These two know about Google only once they are asked for, so the form follows the title.
+    if (path.startsWith("/sign-")) await expect(page.getByLabel("Email")).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
