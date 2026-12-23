@@ -425,7 +425,7 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       const setup = await setUp();
       const { channel } = await open(setup);
       await setup.source.clubs.removeFromChannel(setup.channelId, setup.source.viewerId);
-      expect(channel.getView()).toMatchObject({ status: "no-access", messages: [], online: [] });
+      expect(channel.getView()).toMatchObject({ status: "no-access", messages: [] });
       expect(setup.source.unread.getCounts().has(setup.channelId)).toBe(false);
       await setup.source.clubs.addToChannel(setup.channelId, setup.source.viewerId);
       const again = await open(setup);

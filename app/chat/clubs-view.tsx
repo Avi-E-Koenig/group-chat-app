@@ -23,6 +23,7 @@ import { findPlace, linkTo, NEW, type Place, SETTINGS, type Start, useSegments }
 import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
+import { PresenceProvider } from "./use-presence";
 import { useMoved, useUnread } from "./use-unread";
 
 type Props = {
@@ -116,45 +117,47 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   }
 
   return (
-    <div ref={frame} className="flex min-h-0 flex-1 flex-col tablet:flex-row">
-      <ClubSwitcher
-        clubs={clubs}
-        currentId={place?.club.id}
-        base={base}
-        unread={unread}
-        className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
-      />
-      {isSettings ? (
-        settings
-      ) : place ? (
-        <ClubView
-          {...{ source, place, people, base, account, unread, moved, unreadOnly }}
-          onUnreadOnly={setUnreadOnly}
-          onJump={() => setJumping(true)}
-          onLeave={leave}
+    <PresenceProvider source={source} clubId={place?.club.id}>
+      <div ref={frame} className="flex min-h-0 flex-1 flex-col tablet:flex-row">
+        <ClubSwitcher
+          clubs={clubs}
+          currentId={place?.club.id}
+          base={base}
+          unread={unread}
+          className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
         />
-      ) : (
-        <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
-          {isStart ? (
-            <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
-          ) : (
-            <NothingHere base={base} />
-          )}
-          {account && (
-            <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
-          )}
-        </main>
-      )}
-      {jumping && (
-        <JumpDialog
-          {...{ source, unread, recent }}
-          clubId={place?.club.id}
-          currentId={openId}
-          onGo={jump}
-          onClose={() => setJumping(false)}
-        />
-      )}
-    </div>
+        {isSettings ? (
+          settings
+        ) : place ? (
+          <ClubView
+            {...{ source, place, people, base, account, unread, moved, unreadOnly }}
+            onUnreadOnly={setUnreadOnly}
+            onJump={() => setJumping(true)}
+            onLeave={leave}
+          />
+        ) : (
+          <main className="flex min-h-0 flex-1 flex-col items-start gap-10 overflow-y-auto px-4 py-10 tablet:px-8">
+            {isStart ? (
+              <StartClub clubs={source.clubs} isFirst={clubs.length === 0} onCreated={openClub} join={join} />
+            ) : (
+              <NothingHere base={base} />
+            )}
+            {account && (
+              <div className="w-full max-w-105 rounded-md bg-club p-3 [--focus-color:var(--accent)]">{account}</div>
+            )}
+          </main>
+        )}
+        {jumping && (
+          <JumpDialog
+            {...{ source, unread, recent }}
+            clubId={place?.club.id}
+            currentId={openId}
+            onGo={jump}
+            onClose={() => setJumping(false)}
+          />
+        )}
+      </div>
+    </PresenceProvider>
   );
 }
 

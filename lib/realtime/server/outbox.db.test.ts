@@ -38,17 +38,23 @@ describe("issueToken", () => {
       clientId: "cat",
       capability: {
         "user:cat": ["subscribe"],
+        "club:run": ["subscribe", "presence"],
         "ch:open": ["subscribe"],
         "ch:open:live": ["subscribe", "publish", "presence"],
       },
     });
-    expect(Object.keys(mint.mock.calls[0]![0].capability)).toHaveLength(3);
+    expect(Object.keys(mint.mock.calls[0]![0].capability)).toHaveLength(4);
   });
 
   it("leaves out conversations of a club the user is no longer in", async () => {
     await db.owner.query("INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('secret', 'dan')");
     await issue("dan");
-    expect(Object.keys(mint.mock.calls[0]![0].capability)).toEqual(["user:dan", "ch:films", "ch:films:live"]);
+    expect(Object.keys(mint.mock.calls[0]![0].capability)).toEqual([
+      "user:dan",
+      "club:film",
+      "ch:films",
+      "ch:films:live",
+    ]);
   });
 
   it("refuses a session that ended, expired or belongs to someone else", async () => {
@@ -105,8 +111,28 @@ describe("issueToken", () => {
 });
 
 it("refuses to build a capability that would match every channel", () => {
-  expect(() => capabilityFor("ann", ["*"])).toThrow();
-  expect(() => capabilityFor("ann:*", [])).toThrow();
+  expect(() => capabilityFor("ann", ["*"], [])).toThrow();
+  expect(() => capabilityFor("ann", [], ["*"])).toThrow();
+  expect(() => capabilityFor("ann:*", [], [])).toThrow();
+});
+
+describe("losing a club", () => {
+  const waiting = async () => (await jobs()).map(({ profile_id }) => profile_id).toSorted();
+
+  it.each([
+    ["leaving it", "DELETE FROM club_members WHERE profile_id = 'cat'", ["cat"]],
+    ["deleting it", "DELETE FROM clubs WHERE id = 'run'", ["ann", "ben", "cat"]],
+  ])("cuts off people who had left every channel first: %s", async (_name, removal, expected) => {
+    await db.owner.query("DELETE FROM conversation_members");
+    await db.owner.query("TRUNCATE realtime_jobs");
+    await db.owner.query(removal);
+    expect(await waiting()).toEqual(expected);
+  });
+
+  it("asks once for someone who loses their channels with it", async () => {
+    await db.owner.query("DELETE FROM club_members WHERE profile_id = 'ben'");
+    expect(await waiting()).toEqual(["ben"]);
+  });
 });
 
 const everyone = async (userIds: string[]) => userIds.map(() => null);

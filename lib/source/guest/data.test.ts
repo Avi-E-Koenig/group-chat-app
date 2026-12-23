@@ -104,8 +104,21 @@ it("drops scripted events from channels the guest can't read, and fields it does
   ]);
 });
 
-it("starts with an arrival, typing, a message and a reaction, and then someone is going", () => {
-  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message", "reaction", "rsvp"]);
+it("plays the whole script, but for the agent, the photo and the thread", () => {
+  expect(data.script.slice(0, 5).map(({ type }) => type)).toEqual([
+    "presence",
+    "typing",
+    "message",
+    "reaction",
+    "rsvp",
+  ]);
+  const said = data.script.flatMap((event) => (event.type === "message" ? [event.message.id] : []));
+  expect(said).toEqual(["gs_01", "gs_03", "gs_04", "gs_08", "gs_09", "gs_10", "gs_11", "gs_12", "gs_13"]);
+  // Every reaction in it is to something that is there by then.
+  const there = new Set([...allMessages.map(({ id }) => id), ...said]);
+  const reactedTo = data.script.flatMap((event) => (event.type === "reaction" ? [event.messageId] : []));
+  expect(reactedTo).toEqual(["m_0033", "gs_03", "gs_03", "gs_10", "gs_13"]);
+  expect(reactedTo.filter((id) => !there.has(id))).toEqual([]);
 });
 
 it("shows reactions by people only", () => {

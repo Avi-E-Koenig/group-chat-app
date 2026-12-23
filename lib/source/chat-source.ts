@@ -11,6 +11,7 @@ import {
 } from "../realtime/reconcile/channel.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
+import { createPresence, type PresenceBackend, type PresenceStore } from "./presence.ts";
 import { createUnread, type UnreadStore } from "./unread.ts";
 
 /** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
@@ -24,7 +25,6 @@ export type BackendEvent =
   /** Something may have been missed: just attached, reconnected, or back in view. */
   | { type: "resync" }
   | { type: "connection"; state: Connection }
-  | { type: "online"; ids: string[] }
   | { type: "typing"; userId: string; seconds?: number };
 
 /** What happens in any of their channels, open or not. */
@@ -39,7 +39,7 @@ export type WatchEvent =
   | { type: "read"; channelId: string; seq: number };
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
-export type Backend = {
+export type Backend = PresenceBackend & {
   viewerId: string;
   clubs: ClubsBackend;
   /**
@@ -93,7 +93,6 @@ export type ChannelView = {
   /** Where the "New" line goes. It stays after they have read on. A null key means it's further back than what's loaded. */
   newFrom: { key: string | null; count: number } | null;
   connection: Connection;
-  online: string[];
   typing: string[];
 };
 
@@ -128,6 +127,7 @@ export type ChatSource = {
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
+  presence: PresenceStore;
 };
 
 const TYPING_SECONDS = 4;
@@ -155,6 +155,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
   const clubs = createClubs(backend.viewerId, backend.clubs, home, (before) => {
     const now = clubs.store.getHome();
     settleDrafts(now);
+    presence.follow();
     const [had, has] = [openIds(before), openIds(now)];
     const closed = [...has].filter((id) => isClosedIn(now, id) && !isClosedIn(before, id));
     if (closed.length === 0 && had.size === has.size && [...had].every((id) => has.has(id))) return;
@@ -170,6 +171,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     }
     for (const id of had) if (!has.has(id)) unread.drop(id);
   });
+  const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
@@ -207,6 +209,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
   return {
     viewerId: backend.viewerId,
     unread: unread.store,
+    presence: presence.store,
     clubs: clubs.store,
     channel: (channelId) => channelView(channelId).opened,
     draft(clubId, personId) {
@@ -239,7 +242,6 @@ function openChannelView(
   let readSeq: number | null = null;
   /** The "New" line comes after this seq. */
   let line: { after: number; count: number } | null = null;
-  let online: string[] = [];
   let pending: ViewMessage[] = [];
   /** Reactions on their way, by message and emoji: how the viewer wants theirs to be. */
   const wishes = new Map<string, Wish>();
@@ -298,7 +300,6 @@ function openChannelView(
       unread: readSeq === null ? 0 : newAfter(readSeq).length,
       newFrom: findLine(),
       connection,
-      online,
       typing: [...typing.keys()],
     };
   }
@@ -421,7 +422,6 @@ function openChannelView(
     reads.drop(channelId);
     pending = [];
     wishes.clear();
-    online = [];
     for (const userId of [...typing.keys()]) stopTyping(userId);
     changed();
   }
@@ -453,9 +453,6 @@ function openChannelView(
         return changed();
       case "connection":
         connection = event.state;
-        return changed();
-      case "online":
-        online = event.ids;
         return changed();
       case "typing":
         if (event.userId === backend.viewerId) return;
@@ -564,7 +561,6 @@ function openChannelView(
         // Start fresh next time: access may be gone by then, and old messages would show until we knew.
         visit++;
         forget();
-        online = [];
         view = buildView();
       };
     },
@@ -657,7 +653,6 @@ function openChannelView(
       if (!disconnect) return;
       disconnect();
       disconnect = () => {};
-      online = [];
       connection = "connected";
       for (const userId of [...typing.keys()]) stopTyping(userId);
       hear({ type: "resync" });

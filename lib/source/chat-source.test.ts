@@ -57,6 +57,7 @@ function open(
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),
+    watchPresence: vi.fn<Backend["watchPresence"]>(() => ({ follow() {}, stop() {} })),
     sendTyping: vi.fn<Backend["sendTyping"]>(),
     connect: vi.fn<Backend["connect"]>((_id, next) => {
       listen = next;
@@ -176,7 +177,6 @@ it("stays empty when a send is confirmed after access was lost", async () => {
   await flush();
   channel.send("too late");
   hear({ type: "typing", userId: "ben" });
-  hear({ type: "online", ids: ["ben"] });
   backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
   hear({ type: "resync" });
   await flush();
@@ -189,7 +189,6 @@ it("stays empty when a send is confirmed after access was lost", async () => {
     unread: 0,
     newFrom: null,
     typing: [],
-    online: [],
     connection: "connected",
   });
 });
@@ -224,11 +223,10 @@ it("shows nothing that happens in a channel after access is lost", async () => {
   backend.fetchMessages.mockRejectedValueOnce(new NoAccess());
   hear({ type: "resync" });
   await flush();
-  hear({ type: "online", ids: ["ben"] });
   hear({ type: "typing", userId: "ben" });
   hear({ type: "hint", seq: 5 });
   await flush();
-  expect(channel.getView()).toMatchObject({ status: "no-access", online: [], typing: [], messages: [] });
+  expect(channel.getView()).toMatchObject({ status: "no-access", typing: [], messages: [] });
 });
 
 it("doesn't show a send that is confirmed while the channel is closed, until it is loaded again", async () => {

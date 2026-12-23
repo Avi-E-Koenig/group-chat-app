@@ -1,7 +1,9 @@
 import { createClient, type PresenceMessage, type RealtimeChannel } from "@ably/pubsub-device";
-import { hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
+import { clubChannel, hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
 import { type Hint, parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
 import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
+import type { PresenceState } from "../presence.ts";
+import { watchIdle } from "../idle.ts";
 
 type Options = Exclude<Parameters<typeof createClient>[0], string>;
 type Token = Parameters<Parameters<NonNullable<Options["authCallback"]>>[1]>[1];
@@ -13,7 +15,7 @@ const LINGER_MS = 5000;
 export function createLive(
   viewerId: string,
   { getToken }: { getToken: () => Promise<Token> },
-): Pick<Backend, "connect" | "sendTyping" | "watch"> {
+): Pick<Backend, "connect" | "sendTyping" | "watch" | "watchPresence"> {
   let client: ReturnType<typeof createClient> | undefined;
   let users = 0;
   let closing: ReturnType<typeof setTimeout> | undefined;
@@ -180,22 +182,11 @@ export function createLive(
         onGap: resync,
       });
 
-      // The name on a message or presence comes from Ably, which checked it against the token.
+      // The name on a message comes from Ably, which checked it against the token.
       const onTyping = ({ clientId }: { clientId?: string }) => {
         if (clientId) listen({ type: "typing", userId: clientId });
       };
-      const onPresence = async () => {
-        const present = await live.presence.get().catch((): PresenceMessage[] => []);
-        const newestFirst = present.toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
-        listen({ type: "online", ids: [...new Set(newestFirst.map(({ clientId }) => clientId))] });
-      };
-      const enter = () => void live.presence.enter().catch(ignore);
-      const listenLive = () => {
-        live.subscribe("typing", onTyping).catch(ignore);
-        live.presence.subscribe(onPresence).catch(ignore);
-      };
-      const stopTrying = join(ably, live, listenLive, enter);
-      enter();
+      const stopTrying = join(ably, live, () => void live.subscribe("typing", onTyping).catch(ignore));
 
       const stopWaking = onWake(() => {
         onConnection();
@@ -211,8 +202,6 @@ export function createLive(
         ably.connection.off(onConnection);
         stopHints();
         live.unsubscribe("typing", onTyping);
-        live.presence.unsubscribe(onPresence);
-        // Detaching also takes them out of the presence list.
         live.detach().catch(ignore);
         release();
       };
@@ -263,10 +252,130 @@ export function createLive(
       };
     },
 
+    watchPresence(listen) {
+      const { ably, release } = hold();
+      const clubs = new Map<string, ReturnType<typeof enterClub>>();
+      let isAway = false;
+
+      function enterClub(clubId: string) {
+        const channel = ably.channels.get(clubChannel(clubId));
+        let isShown = false;
+        let stopped = false;
+        /** Counts up with everything that makes an answer from before out of date. */
+        let latest = 0;
+        /** What Ably has confirmed. */
+        let entered: boolean | null = null;
+
+        // Entering again only updates it.
+        async function enter() {
+          const away = isAway;
+          entered = null;
+          await channel.presence.update({ away });
+          entered = away;
+        }
+        const tryEnter = () => void enter().catch(ignore);
+        async function report() {
+          // Asking attaches the channel, also one that was just left.
+          if (!isShown || stopped) return;
+          const asked = ++latest;
+          const present = await channel.presence.get().catch(() => null);
+          // Without a connection this is what Ably said last, or nothing. Neither says that anyone left.
+          if (!present || asked !== latest || ably.connection.state !== "connected") return;
+          listen(clubId, stateOf(present, viewerId, isAway));
+        }
+        const onPresence = () => void report();
+        // Only the club on screen sends who comes and goes. In a busy club that is most of the traffic.
+        const setModes = () =>
+          channel.setOptions({ modes: isShown ? ["PRESENCE", "PRESENCE_SUBSCRIBE"] : ["PRESENCE"] }).catch(ignore);
+
+        void setModes();
+        // Ably enters them again after a dropped connection, with what they were before it. That can also fail, and then
+        // it says why.
+        const onAttached = ({ resumed, reason }: { resumed?: boolean; reason?: unknown }) => {
+          if (!resumed || reason || entered !== isAway) tryEnter();
+          onPresence();
+        };
+        channel.on(["attached", "update"], onAttached);
+        const stopTrying = join(
+          ably,
+          channel,
+          () => void channel.presence.subscribe(onPresence).catch(ignore),
+          () => {
+            tryEnter();
+            onPresence();
+          },
+        );
+        tryEnter();
+
+        return {
+          enter: tryEnter,
+          show(on: boolean) {
+            if (on === isShown) return;
+            isShown = on;
+            latest++;
+            void setModes().then(onPresence);
+          },
+          stop() {
+            stopped = true;
+            latest++;
+            stopTrying();
+            channel.off(onAttached);
+            channel.presence.unsubscribe(onPresence);
+            // Detaching also takes them out of the presence list.
+            channel.detach().catch(ignore);
+          },
+        };
+      }
+
+      const stopIdle = watchIdle((away) => {
+        isAway = away;
+        for (const club of clubs.values()) club.enter();
+      });
+
+      function follow(clubIds: string[], shown: string | null) {
+        for (const [id, club] of clubs) {
+          if (clubIds.includes(id)) continue;
+          club.stop();
+          clubs.delete(id);
+        }
+        for (const id of clubIds) {
+          if (!clubs.has(id)) clubs.set(id, enterClub(id));
+          clubs.get(id)!.show(id === shown);
+        }
+      }
+
+      return {
+        follow,
+        stop() {
+          stopIdle();
+          follow([], null);
+          release();
+        },
+      };
+    },
+
     sendTyping(channelId) {
       client?.channels.get(liveChannel(channelId)).publish("typing", null).catch(ignore);
     },
   };
+}
+
+/**
+ * One person can be there several times, once for each tab and device. Being active in one of them is enough.
+ * The viewer counts even before Ably has them.
+ */
+export function stateOf(
+  present: Pick<PresenceMessage, "clientId" | "data" | "timestamp">[],
+  viewerId: string,
+  isAway: boolean,
+) {
+  const states = new Map<string, PresenceState>();
+  for (const { clientId, data } of present.toSorted((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0))) {
+    const away = (data as { away?: unknown } | null | undefined)?.away === true;
+    if (!away || !states.has(clientId)) states.set(clientId, away ? "away" : "online");
+  }
+  if (!isAway || !states.has(viewerId)) states.set(viewerId, isAway ? "away" : "online");
+  return states;
 }
 
 export class SignedOut extends Error {}

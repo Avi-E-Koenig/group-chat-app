@@ -1,7 +1,11 @@
 import type { Person } from "@/lib/domain/chat";
+import type { PresenceState } from "@/lib/source/presence";
 
-/** The dot is decoration: say "online" in words nearby, or color would be the only difference. */
-export function Avatar({ person, online, className = "size-8 tablet:size-10" }: AvatarProps) {
+/**
+ * A dot for online, a ring for away. Say it in words nearby as well, or the shape would be all there is.
+ * `--edge` is the color behind the avatar, and `--away` the ring's color where `ink-3` can't be seen.
+ */
+export function Avatar({ person, state, className = "size-8 tablet:size-10" }: AvatarProps) {
   return (
     <span className={`relative block shrink-0 ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element -- a small SVG has nothing to optimize */}
@@ -12,11 +16,16 @@ export function Avatar({ person, online, className = "size-8 tablet:size-10" }: 
         height={40}
         className="size-full rounded-md bg-card"
       />
-      {online && (
-        <span className="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-presence ring-2 ring-ground" />
+      {state && (
+        <span
+          data-presence={state}
+          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-(--edge,var(--ground)) ${
+            state === "online" ? "bg-presence" : "border-2 border-(--away,var(--ink-3)) bg-(--edge,var(--ground))"
+          }`}
+        />
       )}
     </span>
   );
 }
 
-type AvatarProps = { person: Person; online?: boolean; className?: string };
+type AvatarProps = { person: Person; state?: PresenceState; className?: string };

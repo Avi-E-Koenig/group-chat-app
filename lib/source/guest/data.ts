@@ -3,9 +3,10 @@ import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
 import scriptFile from "../../../data/guest-script.json" with { type: "json" };
 import { wallTime } from "../../domain/meetup.ts";
 import { type Club, type HiddenChannel, isOpen, type OpenChannel, type Person, type Row } from "../../domain/chat.ts";
+import type { PresenceState } from "../presence.ts";
 
 export type ScriptEvent =
-  | { at: number; type: "presence"; userId: string; presence: string }
+  | { at: number; type: "presence"; userId: string; presence: PresenceState | "offline" }
   | { at: number; type: "typing"; channelId: string; userId: string; seconds: number }
   | { at: number; type: "reaction"; messageId: string; emoji: string; userId: string }
   | { at: number; type: "rsvp"; meetupId: string; userId: string; going: boolean }
@@ -18,16 +19,13 @@ export type GuestData = {
   startClubId: string;
   startChannelId: string;
   people: Person[];
-  online: string[];
+  present: Record<string, PresenceState>;
   clubs: Club[];
   messages: Record<string, Row[]>;
   /** How far the guest has read in each channel, as a seq. */
   read: Record<string, number>;
   script: ScriptEvent[];
 };
-
-/** The arrival: someone comes online, types, and their message lands. After that, only reactions and answers play so far. */
-const SCRIPT_EVENTS = 3;
 
 /**
  * Everything a guest may see. Built field by field, so something new in the sample data stays private until
@@ -124,9 +122,16 @@ export function guestData(): GuestData {
   const loaded = new Set(Object.values(messages).flatMap((rows) => rows.map(({ id }) => id)));
   for (const { channels } of clubs)
     for (const channel of channels) if (isOpen(channel) && channel.meetup) loaded.add(channel.meetup.id);
-  const events = (scriptFile.events as ScriptEvent[]).filter(
-    ({ type }, i) => i < SCRIPT_EVENTS || type === "reaction" || type === "rsvp",
-  );
+  // Photos are stage 5, and threads have no screen yet.
+  const isLater = (item: object) => "parentId" in item || "attachments" in item;
+  const events = (scriptFile.events as ScriptEvent[]).filter((event) => {
+    if (event.type === "message")
+      return !isLater(event.message) && !agents.has(event.message.authorId) && !mentionsAgent(event.message.body);
+    return !isLater(event) && !("userId" in event && agents.has(event.userId));
+  });
+  // People react to what the script itself brings, too.
+  for (const event of events)
+    if (event.type === "message" && readable.has(event.message.channelId)) loaded.add(event.message.id);
 
   return {
     now: clubsFile.now,
@@ -134,7 +139,9 @@ export function guestData(): GuestData {
     startClubId: scriptFile.startClubId,
     startChannelId: scriptFile.startChannelId,
     people: people.map(({ id, displayName, avatarSeed }) => ({ id, name: displayName, avatarSeed: avatarSeed ?? id })),
-    online: people.filter(({ presence }) => presence === "online").map(({ id }) => id),
+    present: Object.fromEntries(
+      people.flatMap(({ id, presence }) => (presence === "online" || presence === "away" ? [[id, presence]] : [])),
+    ),
     clubs,
     messages,
     read,
@@ -150,7 +157,7 @@ const placeOf = (item: { channelId?: string | null; conversationId?: string | nu
 export function pickEvent(
   event: ScriptEvent,
   readable: ReadonlySet<string>,
-  /** The messages and meet-ups the guest can see from the start. */
+  /** The messages and meet-ups the guest can see, from the start or later. */
   loaded: ReadonlySet<string>,
 ): ScriptEvent[] {
   const { at, type } = event;

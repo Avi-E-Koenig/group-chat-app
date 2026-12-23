@@ -131,9 +131,9 @@ sequenceDiagram
   - History pages back by seq as well, so there is only one order.
 - **Hints are content-free:** `{ type, channelId, id, seq }`, never bodies, names, photo links or mention details. They're published from the server only, after commit, on `ch:{channelId}`; clients can only subscribe there.
 - **Ephemeral state:**
-  - Typing and presence go on `ch:{channelId}:live`, where members may publish.
+  - Typing goes on `ch:{channelId}:live`, where members may publish.
   - A typing payload is the user ID, plus the parent message's ID inside a thread. It's debounced and expires on its own, and clients ignore IDs that aren't members.
-  - Presence is scoped to the active club.
+  - Presence goes on `club:{clubId}`: they are in all of their clubs, and listen to the one on screen.
 - **Subscriptions:**
   - every channel the user belongs to (hints drive unread counts for background channels);
   - `user:{userId}` for events meant for one person: a read on another device, being added to a channel, a new DM, notifications;

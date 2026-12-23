@@ -13,6 +13,7 @@ import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
 import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
 import { FORMER_MEMBER } from "./people-list";
+import { presenceWord, usePresent } from "./use-presence";
 import { ReactionPills, WhoReacted } from "./reactions";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
@@ -22,7 +23,6 @@ type Props = {
   viewerId: string;
   people: ReadonlyMap<string, Person>;
   channels: readonly Mentionable[];
-  online: string[];
   older: ChannelView["older"];
   onOlder: () => void;
   unread: number;
@@ -54,7 +54,6 @@ export function MessageList({
   viewerId,
   people,
   channels,
-  online,
   older,
   onOlder,
   unread,
@@ -71,6 +70,7 @@ export function MessageList({
   isClosed = false,
   suggestFrom,
 }: Props) {
+  const present = usePresent();
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
   const following = useRef(true);
@@ -355,7 +355,8 @@ export function MessageList({
             const hasBar =
               canAct && !isEdited && ((isStop && isFocused) || message.key === hovered || message.key === open);
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
-            const isOnline = online.includes(author.id);
+            const state = present.get(author.id);
+            const word = author.id && presenceWord(present, author.id);
             return (
               <li key={message.key}>
                 {startsDay && (
@@ -380,7 +381,9 @@ export function MessageList({
                   onPointerEnter={({ pointerType }) => pointerType !== "touch" && setHovered(message.key)}
                   onPointerLeave={() => setHovered((key) => (key === message.key ? null : key))}
                   className={`group focus-ring relative flex scroll-my-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
-                    message.state === "failed" ? "bg-danger-tint" : "hover:bg-card"
+                    message.state === "failed"
+                      ? "bg-danger-tint [--edge:var(--danger-tint)]"
+                      : "hover:bg-card hover:[--edge:var(--card)]"
                   } ${grouped ? "" : "mt-2"}`}
                 >
                   {hasBar && (
@@ -409,7 +412,7 @@ export function MessageList({
                   ) : (
                     // The same as the name next to it. By keyboard it's Enter on the message, which keeps the list one Tab stop.
                     <span onClick={() => author.id && onPerson(author.id)} className={author.id && "cursor-pointer"}>
-                      <Avatar person={author} online={isOnline} />
+                      <Avatar person={author} state={state} />
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
@@ -426,7 +429,7 @@ export function MessageList({
                       ) : (
                         <span className="min-w-0 break-words">{author.name}</span>
                       )}
-                      {isOnline && <span className="sr-only">, online</span>}
+                      {word && !grouped && <span className="sr-only">, {word.toLowerCase()}</span>}
                       {!grouped && (
                         <time dateTime={message.createdAt} className="font-display text-display-xs text-ink-3">
                           {clockTime(message.createdAt)}

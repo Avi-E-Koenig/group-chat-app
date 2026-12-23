@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import type { OpenChannel } from "../../domain/chat.ts";
 import { type BackendEvent, createChatSource, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
@@ -24,7 +24,7 @@ const data = (script: GuestData["script"] = []): GuestData => ({
   startClubId: "run",
   startChannelId: "open",
   people: ["ann", "ben", "guest"].map((id) => ({ id, name: id, avatarSeed: id })),
-  online: ["ann"],
+  present: { ann: "online", ben: "away" },
   clubs: [
     {
       ...{ id: "run", name: "Run", description: "", crest: "run", colorPair: "towpath", role: "member" },
@@ -68,7 +68,7 @@ function fakeTab(visible = true) {
 }
 
 describeChatSource("guest", async () => {
-  const backend = createGuestBackend(data(), fakeTab().visibility);
+  const backend = createGuestBackend(data(), fakeTab().visibility, () => () => {});
   const listeners = new Set<(event: BackendEvent) => void>();
   const watchers = new Set<(event: WatchEvent) => void>();
   let deaf = false;
@@ -122,10 +122,17 @@ describe("the guest script", () => {
   afterEach(() => void vi.useRealTimers());
 
   async function open(tab = fakeTab()) {
-    const channel = createChatSource(createGuestBackend(data(script), tab.visibility), data()).channel("open");
+    const idle = {
+      change: (() => {}) as (isAway: boolean) => void,
+      watch: (listen: (isAway: boolean) => void) => ((idle.change = listen), () => {}),
+    };
+    const source = createChatSource(createGuestBackend(data(script), tab.visibility, idle.watch), data());
+    const channel = source.channel("open");
     const stop = channel.subscribe(() => {});
+    source.presence.show("run");
+    onTestFinished(source.presence.subscribe(() => {}));
     await vi.advanceTimersByTimeAsync(0);
-    return { channel, stop, tab };
+    return { channel, stop, tab, idle, present: () => [...source.presence.getPresent()] };
   }
 
   it("moves every time so the conversation is minutes old", async () => {
@@ -137,10 +144,15 @@ describe("the guest script", () => {
   });
 
   it("shows someone arriving, typing, and their message", async () => {
-    const { channel } = await open();
-    expect(channel.getView().online).toEqual(["guest", "ann"]);
+    const { channel, present } = await open();
+    const before = [
+      ["guest", "online"],
+      ["ann", "online"],
+      ["ben", "away"],
+    ];
+    expect(present()).toEqual(before);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(channel.getView().online).toEqual(["nell", "guest", "ann"]);
+    expect(present()).toEqual([["nell", "online"], ...before]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(channel.getView().typing).toEqual(["gareth"]);
     await vi.advanceTimersByTimeAsync(5000);
@@ -149,6 +161,14 @@ describe("the guest script", () => {
       body: "See you there",
       createdAt: "2027-01-10T10:00:09.000Z",
     });
+  });
+
+  it("shows the guest as away too", async () => {
+    const { idle, present } = await open();
+    idle.change(true);
+    expect(present()[0]).toEqual(["guest", "away"]);
+    idle.change(false);
+    expect(present()[0]).toEqual(["guest", "online"]);
   });
 
   it("waits while the tab is hidden", async () => {

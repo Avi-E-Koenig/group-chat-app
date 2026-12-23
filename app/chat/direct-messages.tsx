@@ -13,6 +13,7 @@ import { sortDirect } from "./list-order";
 import { FORMER_MEMBER, PeopleList, PersonRow, ROW_BUTTON, sortPeople } from "./people-list";
 import { linkTo } from "./place";
 import { useHeldOrder } from "./use-held-order";
+import { presenceWord, usePresent } from "./use-presence";
 
 type Props = {
   club: Club;
@@ -27,6 +28,8 @@ type Props = {
   onMessage: (personId: string) => void;
 };
 
+const BESIDE = "[--edge:var(--club)] hover:bg-club-deep hover:[--edge:var(--club-deep)]";
+
 /** Their conversations with one other person, below the club's channels. */
 export function DirectMessages({
   club,
@@ -40,6 +43,7 @@ export function DirectMessages({
   onMessage,
 }: Props) {
   const [choosing, setChoosing] = useState(false);
+  const present = usePresent();
   const { order, handlers } = useHeldOrder(sortDirect(club.directMessages, moved).map(({ id }) => id));
   const shown = order.flatMap((id) => {
     const direct = club.directMessages.find((item) => item.id === id);
@@ -62,6 +66,8 @@ export function DirectMessages({
       <ul {...handlers} className="flex flex-col gap-1 tablet:gap-0.5">
         {shown.map(({ id, personId }) => {
           const person = (personId && people.get(personId)) || FORMER_MEMBER;
+          const state = present.get(person.id);
+          const word = person.id && presenceWord(present, person.id);
           const counts = unread.get(id);
           const current = id === currentId;
           return (
@@ -69,16 +75,17 @@ export function DirectMessages({
               <a
                 {...linkTo(`${clubHref}/${id}`)}
                 aria-current={current ? "page" : undefined}
-                className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2 tablet:min-h-9 ${
+                className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2 [--away:var(--presence)] tablet:min-h-9 ${
                   current
-                    ? "bg-club-active text-sm-strong text-on-club"
+                    ? "bg-club-active text-sm-strong text-on-club [--edge:var(--club-active)]"
                     : counts
-                      ? "text-sm-strong text-on-club hover:bg-club-deep"
-                      : "text-sm hover:bg-club-deep"
+                      ? `text-sm-strong text-on-club ${BESIDE}`
+                      : `text-sm ${BESIDE}`
                 }`}
               >
-                <Avatar person={person} className="size-6" />
+                <Avatar person={person} state={state} className="size-6" />
                 <span className="truncate">{person.name}</span>
+                {word && <span className="sr-only">, {word.toLowerCase()}</span>}
                 {counts && (
                   <span className={`ml-auto ${current ? "tablet:hidden" : ""}`}>
                     <span aria-hidden>

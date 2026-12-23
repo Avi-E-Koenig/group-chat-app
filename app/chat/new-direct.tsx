@@ -74,7 +74,6 @@ export function NewDirect({
           viewerId={source.viewerId}
           people={people}
           channels={club.channels}
-          online={[]}
           older="none"
           onOlder={() => {}}
           unread={0}

@@ -130,6 +130,11 @@ describeChatSource("member", async () => {
           return () => listeners.delete(listen);
         },
         sendTyping() {},
+        // Ably's part, which the live tests cover. The viewer is always there.
+        watchPresence: (hear) => ({
+          follow: (_clubIds, shown) => shown && hear(shown, new Map([["cat", "online"]])),
+          stop() {},
+        }),
         fetchUnread: () => runAs(db.app, "cat", (tx) => readUnread(tx)),
         async markRead(id, seq) {
           await runAs(db.app, "cat", (tx) => markRead(tx, id, seq));
