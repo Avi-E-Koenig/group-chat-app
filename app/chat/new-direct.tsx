@@ -3,6 +3,7 @@
 import { useRef, useSyncExternalStore } from "react";
 import type { Club, Person } from "@/lib/domain/chat";
 import { REFUSALS } from "@/lib/domain/club";
+import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Composer } from "./composer";
 import { ConversationHeader } from "./conversation-header";
@@ -22,6 +23,8 @@ type Props = {
   onPerson: (id: string) => void;
   /** They have written something, so the conversation will soon take this one's place. */
   onSend: () => void;
+  /** What is in the field, for the conversation to go on with. */
+  onDraft: (draft: Draft) => void;
 };
 
 /** A conversation that doesn't exist yet. Its first message creates it, so nobody ever sees an empty one. */
@@ -36,6 +39,7 @@ export function NewDirect({
   isListOpen,
   onPerson,
   onSend,
+  onDraft,
 }: Props) {
   const draft = source.draft(club.id, person.id);
   const { messages, refusal } = useSyncExternalStore(draft.subscribe, draft.getView, draft.getView);
@@ -94,7 +98,7 @@ export function NewDirect({
       <p role="alert" className="min-h-7 px-4 text-sm text-danger tablet:px-6 desktop:px-8">
         {refusal && REFUSALS[refusal]}
       </p>
-      <Composer to={person.name} suggestFrom={suggestFrom} onSend={send} autoFocus />
+      <Composer to={person.name} suggestFrom={suggestFrom} onSend={send} onDraft={onDraft} autoFocus />
     </section>
   );
 }

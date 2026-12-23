@@ -4,6 +4,7 @@ import { Lock, SendHorizontal } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { MAX_BODY } from "@/lib/domain/chat";
 import {
+  type Draft,
   decodeDraft,
   editDraft,
   EMPTY_DRAFT,
@@ -26,23 +27,36 @@ type Props = {
   onSend: (body: string) => void;
   onTyped?: () => void;
   autoFocus?: boolean;
+  /** What they had already written in the field that this one replaces. */
+  initial?: Draft;
+  /** Every change, to be able to pass it on like that. */
+  onDraft?: (draft: Draft) => void;
   /** Turns it into the form that changes a sent message. `onSave` says whether it worked. */
   editing?: { body: string; onSave: (body: string) => Promise<boolean>; onClose: () => void };
 };
 
-export function Composer({ to, suggestFrom, onSend, onTyped, autoFocus, editing }: Props) {
+export function Composer({
+  to,
+  suggestFrom,
+  onSend,
+  onTyped,
+  autoFocus,
+  initial = EMPTY_DRAFT,
+  onDraft,
+  editing,
+}: Props) {
   const [draft, setDraft] = useState(() =>
-    editing ? decodeDraft(editing.body, suggestFrom.people, suggestFrom.channels) : EMPTY_DRAFT,
+    editing ? decodeDraft(editing.body, suggestFrom.people, suggestFrom.channels) : initial,
   );
   const [saving, setSaving] = useState<"no" | "saving" | "failed">("no");
   const id = useId();
-  const [caret, setCaret] = useState(0);
+  const [caret, setCaret] = useState(initial.text.length);
   const [active, setActive] = useState(0);
   /** Where the "@" is whose suggestions they closed. */
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   /** Where the caret goes after a name was filled in. */
-  const nextCaret = useRef<number | null>(null);
+  const nextCaret = useRef<number | null>(initial.text.length || null);
 
   const body = encodeDraft(draft).trim();
   const left = MAX_BODY - body.length;
@@ -77,11 +91,16 @@ export function Composer({ to, suggestFrom, onSend, onTyped, autoFocus, editing 
     else setSaving("failed");
   }
 
+  function change(next: Draft) {
+    setDraft(next);
+    onDraft?.(next);
+  }
+
   function send() {
     if (body === "" || left < 0 || saving === "saving") return;
     if (editing) return void save(editing);
     onSend(body);
-    setDraft(EMPTY_DRAFT);
+    change(EMPTY_DRAFT);
     setCaret(0);
     setClosedAt(null);
     field.current?.focus();
@@ -90,7 +109,7 @@ export function Composer({ to, suggestFrom, onSend, onTyped, autoFocus, editing 
   function pick(suggestion: Suggestion) {
     const picked = pickSuggestion(draft, search!, suggestion);
     nextCaret.current = picked.caret;
-    setDraft(picked.draft);
+    change(picked.draft);
     setCaret(picked.caret);
     setActive(0);
     field.current?.focus();
@@ -181,7 +200,7 @@ export function Composer({ to, suggestFrom, onSend, onTyped, autoFocus, editing 
           value={draft.text}
           onChange={({ target }) => {
             const next = editDraft(draft, target.value, target.selectionStart);
-            setDraft(next);
+            change(next);
             setCaret(target.selectionStart);
             setActive(0);
             if (findSearch(next, target.selectionStart)?.start !== closedAt) setClosedAt(null);

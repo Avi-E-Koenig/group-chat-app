@@ -583,10 +583,22 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await message(avery, "never mind").getByRole("button", { name: "Delete" }).press("Enter");
   await expect(field).toBeFocused();
   await avery.unroute("**/api/clubs/*/messages");
+  // The conversation takes this page's place while they are writing the next one.
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => (arrive = resolve));
+  await avery.route("**/api/clubs/*/messages", async (route) => {
+    await held;
+    await route.continue();
+  });
   const text = unique("Just for you");
   await avery.keyboard.type(text);
   await avery.keyboard.press("Enter");
-  await avery.keyboard.type("and another");
+  await avery.keyboard.type("and ano");
+  arrive();
+  await expect(avery).toHaveURL(/\/app\/[\da-f-]+\/[\da-f-]+$/);
+  await expect(field).toHaveValue("and ano");
+  await expect(field).toBeFocused();
+  await avery.keyboard.type("ther");
   await avery.keyboard.press("Enter");
   await expect(message(avery, text)).not.toContainText("Sending");
   await expect(avery).toHaveURL(/\/app\/[\da-f-]+\/[\da-f-]+$/);
@@ -628,6 +640,26 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   }
   expect(hidden[0]).toEqual(hidden[1]);
   expect(hidden[0]![0]).toBe(404);
+
+  // What Avery is writing survives when Cara is quicker.
+  await avery.getByRole("button", { name: "New message" }).press("Enter");
+  await avery.getByRole("textbox", { name: "Find someone in the club" }).fill("cara");
+  await avery.getByRole("button", { name: /^Message Cara/ }).press("Enter");
+  const toCara = avery.getByRole("textbox", { name: /^Message Cara/ });
+  await expect(toCara).toBeFocused();
+  await avery.keyboard.type("are you com");
+  const averyId = (await (await avery.request.get("/api/auth/get-session")).json()).user.id;
+  const first = { personId: averyId, clientMsgId: crypto.randomUUID(), body: "I was first" };
+  expect((await cara.post(`/api/clubs/${clubId}/messages`, first)).ok()).toBe(true);
+  await expect(message(avery, "I was first")).toBeVisible();
+  await expect(toCara).toHaveValue("are you com");
+  await avery.keyboard.type("ing");
+  await avery.keyboard.press("Enter");
+  await expect(message(avery, "are you coming")).toBeVisible();
+  // Only once, not at the next visit.
+  await avery.getByRole("link", { name: "general" }).click();
+  await avery.getByRole("link", { name: /^Cara/ }).click();
+  await expect(toCara).toHaveValue("");
 
   // From a message's author, the same conversation.
   await avery.getByRole("link", { name: "general" }).click();

@@ -3,6 +3,7 @@
 import { Check, Lock, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
+import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
 import type { Counts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
@@ -189,6 +190,8 @@ function ClubView(props: ClubViewProps) {
   const [card, setCard] = useState<string | null>(null);
   /** Whoever they have just written to for the first time, to go on writing in the conversation that starts. */
   const [writingTo, setWritingTo] = useState<string | null>(null);
+  /** What they haven't sent yet. The conversation can start at any moment, also because the other one writes first. */
+  const [unsent, setUnsent] = useState<{ to: string; draft: Draft } | null>(null);
   // Someone who left this club is a former member here, even if they are in another one of the viewer's clubs.
   const byId = useMemo(() => {
     const here = new Set([...club.memberIds, source.viewerId]);
@@ -199,6 +202,9 @@ function ClubView(props: ClubViewProps) {
   const openPerson = (personId: string) => openChannel(`@${encodeURIComponent(personId)}`);
   const shown = card === null ? undefined : byId.get(card);
   const newTo = direct && !direct.id ? byId.get(direct.personId!) : undefined;
+  // Only for the conversation that takes this one's place, not for a later visit.
+  if (unsent && direct?.personId !== unsent.to) setUnsent(null);
+  const isWritingTo = direct?.personId && (direct.personId === writingTo || unsent?.draft.text);
   const { isListOpen, openList, closeList, main, list, listHandlers } = useListOverlay();
   const channels = sortChannels(club.channels.filter(isOpen)).filter(
     ({ id }) => !unreadOnly || unread.has(id) || id === currentId,
@@ -321,6 +327,7 @@ function ClubView(props: ClubViewProps) {
             person={newTo}
             people={byId}
             onSend={() => setWritingTo(newTo.id)}
+            onDraft={(draft) => setUnsent({ to: newTo.id, draft })}
           />
         ) : currentId ? (
           <Conversation
@@ -328,7 +335,8 @@ function ClubView(props: ClubViewProps) {
             {...{ source, club, channel, ...elsewhere }}
             direct={direct?.id ? direct : undefined}
             people={byId}
-            autoFocus={writingTo !== null && direct?.personId === writingTo}
+            autoFocus={Boolean(isWritingTo)}
+            initial={unsent?.draft}
             onGone={() => onLeave(`${club.id}/${currentId}`, club.id)}
           />
         ) : (
