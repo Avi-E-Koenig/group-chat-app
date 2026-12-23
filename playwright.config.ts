@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { filesOf } from "./e2e/parts";
 
 const port = Number(process.env.E2E_PORT ?? 3210);
 /** Set E2E_BASE_URL to test a deployed site instead of the local build. */
@@ -8,6 +9,7 @@ const baseURL = deployed ?? `http://127.0.0.1:${port}`;
 /** Without E2E_BASE_URL this runs against a production build: `pnpm build` and `pnpm db:up` first. */
 export default defineConfig({
   testDir: "e2e",
+  ...filesOf(process.env.E2E_PART),
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
