@@ -101,6 +101,9 @@ test("a member's rows lead to the message, and go when it does", async ({ browse
   await expect(page.getByRole("region", { name: "Next meet-up" })).toContainText("Night swim");
   // Seen there, and the mention above it was read with the channel.
   await expect.poll(async () => (await ben.get("/api/activity")).items[0].seen).toBe(true);
+  const unreadHere = async () =>
+    ((await ben.get("/api/unread")) as { channelId: string; count: number }[]).find((at) => at.channelId === channelId);
+  await expect.poll(async () => (await unreadHere())?.count ?? 0).toBe(0);
   await page.goto("/app/activity");
   await expect(rows(page)).toHaveCount(3);
   await expect(rows(page).getByRole("link", { name: /^New: / })).toHaveCount(1);

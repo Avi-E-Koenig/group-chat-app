@@ -674,7 +674,9 @@ test("gives roles, removes someone while they watch, and deletes the club", asyn
 
 test("two people write to each other in private", async ({ playwright, baseURL }) => {
   test.skip(Boolean(process.env.E2E_BASE_URL), "makes an account");
-  const caras = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { origin: baseURL! } });
+  // An address of its own, because sign-ins are limited by address.
+  const extraHTTPHeaders = { origin: baseURL!, "x-forwarded-for": "10.9.9.7" };
+  const caras = await playwright.request.newContext({ baseURL, extraHTTPHeaders });
   const headers = { "x-viewer": (await signUp(caras, "Cara")).id };
   const cara = {
     get: (path: string) => caras.get(path, { headers }),
