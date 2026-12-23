@@ -31,8 +31,8 @@ export default function PrivacyPage() {
               turned back into it.
             </li>
             <li>
-              <strong>If you continue with Google or Discord:</strong> your name and email address there, and the number
-              they know you by. We don’t keep your picture, and we can’t get into your account with them.
+              <strong>If you continue with Google, GitHub or Discord:</strong> your name and email address there, and
+              the number they know you by. We don’t keep your picture, and we can’t get into your account with them.
             </li>
             <li>
               <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), and how far
@@ -77,16 +77,16 @@ export default function PrivacyPage() {
               or asks for a new password.
             </li>
             <li>
-              <strong>Google</strong> and <strong>Discord</strong> only if you continue with them. They then know that
-              you use Usuals, but not what you do here.
+              <strong>Google</strong>, <strong>GitHub</strong> and <strong>Discord</strong> only if you continue with
+              them. They then know that you use Usuals, but not what you do here.
             </li>
           </ul>
         </Section>
 
         <Section title="Cookies">
           <p>
-            One, which keeps you signed in. Continuing with Google or Discord needs a second one for a few minutes, to
-            know that it’s still you who comes back. That’s why there is no cookie banner.
+            One, which keeps you signed in. Continuing with Google, GitHub or Discord needs a second one for a few
+            minutes, to know that it’s still you who comes back. That’s why there is no cookie banner.
           </p>
         </Section>
 

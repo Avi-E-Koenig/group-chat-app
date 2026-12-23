@@ -10,6 +10,8 @@ export const metadata: Metadata = { title: "Sign in · Usuals" };
 const NO_ADDRESS: Record<Provider, string> = {
   google:
     "This only works with Gmail and Google Workspace addresses. For any other address, create an account with your email instead.",
+  github:
+    "GitHub hasn’t confirmed your main email address. Confirm it there first, or create an account with your email instead.",
   discord:
     "Discord hasn’t confirmed your email address. Confirm it there first, or create an account with your email instead.",
 };

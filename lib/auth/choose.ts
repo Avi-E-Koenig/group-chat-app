@@ -11,13 +11,16 @@ const startOf = (address: string) => `[${JSON.stringify(address)},`;
 export const writeLink = (address: string, name: string | null) => `${startOf(address)}${JSON.stringify(name)}]`;
 const readLink = (value: string) => JSON.parse(value) as [address: string, name: string | null];
 
+/** The ways to sign in that survive choosing a password. */
+export const STAYS = ["credential", "google"];
+
 type Chosen = "done" | "bad-link" | "sign-up-closed";
 
 /**
  * Uses up a link and sets the password, with everything that belongs to it: all of it or nothing. The account is
  * made if the link is for signing up, the address counts as confirmed, and all sessions and other links end. So does
- * signing in with Discord: it goes on calling an address confirmed after it has passed to someone else, and the former
- * owner would keep a way in. Google stays, because we only take addresses it runs itself (`providers.ts`).
+ * signing in with GitHub or Discord: they go on calling an address confirmed after it has passed to someone else, and the
+ * former owner would keep a way in. Google stays, because we only take addresses it runs itself (`providers.ts`).
  */
 export function choosePassword(
   db: Database,
@@ -42,9 +45,7 @@ export function choosePassword(
     const now = new Date();
     if (userId) {
       await tx.delete(session).where(eq(session.userId, userId));
-      await tx
-        .delete(account)
-        .where(and(eq(account.userId, userId), notInArray(account.providerId, ["credential", "google"])));
+      await tx.delete(account).where(and(eq(account.userId, userId), notInArray(account.providerId, STAYS)));
       await tx.update(user).set({ emailVerified: true, updatedAt: now }).where(eq(user.id, userId));
     } else {
       const values = { id: generateId(), name: name!, email: address, emailVerified: true };

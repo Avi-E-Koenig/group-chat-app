@@ -94,7 +94,7 @@ export function createAuth(
     },
     socialProviders: socialProviders(config.providers ?? {}, config),
     account: {
-      // Never by itself: whoever holds an address at Google or Discord would get into an account that was made without them.
+      // Never by itself: whoever holds an address at one of these would get into an account that was made without them.
       accountLinking: { enabled: false, disableImplicitLinking: true },
       updateAccountOnSignIn: false,
     },

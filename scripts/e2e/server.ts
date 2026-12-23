@@ -90,6 +90,8 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start"
     SIGN_UP_OPEN: "true",
     GOOGLE_CLIENT_ID: "test-client",
     GOOGLE_CLIENT_SECRET: "test-secret",
+    GITHUB_CLIENT_ID: "test-client",
+    GITHUB_CLIENT_SECRET: "test-secret",
     DISCORD_CLIENT_ID: "test-client",
     DISCORD_CLIENT_SECRET: "test-secret",
     NODE_OPTIONS: `--import=${new URL("providers.ts", import.meta.url).href}`,

@@ -57,12 +57,16 @@ test("signs up, out and in again with only the keyboard", async ({ page }) => {
   await expect(page.getByText("Signed in as Ann Example")).toBeVisible();
 });
 
-/** As long as theirs. Discord's are always numbers. */
-const newNumber = () => String(crypto.getRandomValues(new BigUint64Array(1))[0]);
+/** Always numbers at GitHub and Discord, and GitHub sends a real one, so no more than fits in 53 bits. */
+const newNumber = () => String(crypto.getRandomValues(new BigUint64Array(1))[0]! >> 11n);
 
 /** Their page, with the two things someone can do there. The app under test has a stand-in for them to ask as well. */
 async function pretendToBe(page: Page, provider: Provider, person: Parameters<typeof claimsFor>[1]) {
-  const theirs = { google: "https://accounts.google.com/**", discord: "https://discord.com/**" }[provider];
+  const theirs = {
+    google: "https://accounts.google.com/**",
+    github: "https://github.com/**",
+    discord: "https://discord.com/**",
+  }[provider];
   await page.route(theirs, (route) => {
     const asked = route.request().url();
     const { searchParams } = new URL(asked);
@@ -238,7 +242,7 @@ test("explains a failed sign-in, keeps the email and moves focus to the message"
 
 for (const path of [
   "/sign-in",
-  "/sign-in?from=discord&error=email_not_found",
+  "/sign-in?from=github&error=email_not_found",
   "/sign-up",
   "/forgot-password",
   "/choose-password#token=a",
@@ -247,7 +251,7 @@ for (const path of [
 ]) {
   test(`${path} is accessible and never scrolls sideways`, async ({ page }) => {
     await page.goto(path);
-    // These two know about Google and Discord only once they are asked for, so the form follows the title.
+    // These two know about the providers only once they are asked for, so the form follows the title.
     if (path.startsWith("/sign-")) await expect(page.getByLabel("Email")).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
