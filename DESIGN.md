@@ -473,6 +473,12 @@ Someone whose own clock says something else reads their time after the meet-up's
 
 **Wordmark.** "usuals" in lowercase Antonio Bold, in `shell-text` on the shell.
 
+**Thread summary.** One button below a message with replies, after its reactions: up to three `1.25rem` avatars with whoever wrote last first, "4 replies" in `text-sm-strong` `club-ink`, and "Last 18:25" (or the day) in `text-xs` `ink-2`. Unread replies add an outlined "2 new", and a filled "@1" when some mention you. It gets a `ground` background on hover, because the message behind it turns `card`.
+
+**Thread.** The message at the top, a line with the number of replies, then the replies, drawn as in the channel. From `wide` it is a fourth column behind a `rule`. Below that it lies over the conversation at the right with `elevation-lg` and a 40% `shell` scrim, and the conversation can't be used until it is closed. On phones it is a screen of its own under a club-colored bar with a back button. Opening it moves the focus to its close or back button, and closing it, also with Escape, gives the focus back to the summary.
+
+**Unread replies.** Counted apart from the channel's messages: in the channel list a small threads icon with a number, after the channel's own badges. Inside the channel a row under the meet-up says "2 new replies in a thread" and opens the latest, because the message they hang from may be far up.
+
 **Club members.** The member count under the club's name is a link-like button. It opens the same kind of list for the club. The owner and admins get a "Manage" button on the people they may manage, and that dialog holds the role and the removal. Leaving is at the bottom of the list, or for the owner, deleting the club, which asks for its name.
 
 **Channel details.** A people icon and the member count in the channel header open a dialog with the topic, who is in the channel (you first, then a `text-xs` line with "Owner" or "Admin" and whether they're around), and what you can do: add people, edit, leave, delete. Each of those is a dialog of its own that comes back here. Whatever can't be undone says what is lost, and its button has a `danger` border and text, and a `danger-tint` hover. A choice that is final, public or private, is two bordered cards with a radio button, and a line saying it can't be changed later.
@@ -483,7 +489,7 @@ Someone whose own clock says something else reads their time after the meet-up's
 
 **Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then the account (email, Sign out) below a `rule`.
 
-**Not covered here.** Forms (creating a club), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
+**Not covered here.** Forms (creating a club), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
 

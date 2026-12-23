@@ -44,10 +44,18 @@ it("has the guest's direct messages with people, with something said in each", (
   }
 });
 
-it("holds no replies yet", () => {
-  const later = clubsFile.messages.filter((m) => "parentId" in m && m.parentId);
-  const sent = new Set(allMessages.map(({ id }) => id));
-  expect(later.filter(({ id }) => sent.has(id))).toEqual([]);
+it("has all the replies, each after the message it answers and in the same channel", () => {
+  const replies = clubsFile.messages.filter((m) => "parentId" in m && m.parentId);
+  expect(replies).toHaveLength(29);
+  const sent = Object.values(data.messages).flatMap((rows) => rows.filter(({ parentId }) => parentId));
+  expect(sent.map(({ id }) => id).toSorted()).toEqual(replies.map(({ id }) => id).toSorted());
+  for (const rows of Object.values(data.messages)) {
+    for (const { parentId, seq } of rows.filter(({ parentId }) => parentId)) {
+      const parent = rows.find(({ id }) => id === parentId);
+      expect(parent?.seq).toBeLessThan(seq);
+      expect(parent?.parentId).toBeUndefined();
+    }
+  }
 });
 
 it("numbers each channel's messages without gaps, in time order", () => {
@@ -102,18 +110,23 @@ it("drops scripted events from channels the guest can't read, and fields it does
   expect(pickEvent({ at: 1, type: "message", message: extra }, readable, loaded)).toEqual([
     { at: 1, type: "message", message: { ...message, channelId: "open" } },
   ]);
+  const reply = (parentId: string) => ({ ...message, channelId: "open", parentId });
+  expect(pickEvent({ at: 1, type: "message", message: reply("secret") }, readable, loaded)).toEqual([]);
+  expect(pickEvent({ at: 1, type: "message", message: reply("m1") }, readable, loaded)).toEqual([
+    { at: 1, type: "message", message: reply("m1") },
+  ]);
 });
 
-it("plays the whole script, but for the agent, the photo and the thread", () => {
+it("plays the whole script, but for the agent, the photo and the typing in a thread", () => {
   expect(data.script.slice(0, 5).map(({ type }) => type)).toEqual([
     "presence",
     "typing",
     "message",
     "reaction",
-    "rsvp",
+    "message",
   ]);
   const said = data.script.flatMap((event) => (event.type === "message" ? [event.message.id] : []));
-  expect(said).toEqual(["gs_01", "gs_03", "gs_04", "gs_08", "gs_09", "gs_10", "gs_11", "gs_12", "gs_13"]);
+  expect(said).toEqual(["gs_01", "gs_02", "gs_03", "gs_04", "gs_08", "gs_09", "gs_10", "gs_11", "gs_12", "gs_13"]);
   // Every reaction in it is to something that is there by then.
   const there = new Set([...allMessages.map(({ id }) => id), ...said]);
   const reactedTo = data.script.flatMap((event) => (event.type === "reaction" ? [event.messageId] : []));

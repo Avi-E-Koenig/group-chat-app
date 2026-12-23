@@ -85,6 +85,15 @@ describeChatSource("guest", async () => {
   backend.connect("open", () => {})();
   listeners.clear();
   const play = players.at(-1)!;
+  /** By their text. Remembered, because a page may no longer reach back to it, and has no text of replies. */
+  const ids = new Map<string, string>();
+  async function idOf(body: string) {
+    if (!ids.has(body)) {
+      const { rows } = await backend.fetchMessages("open", null);
+      ids.set(body, rows.find((row) => row.body === body)!.id);
+    }
+    return ids.get(body)!;
+  }
   return {
     source: createChatSource(backend, data()),
     channelId: "open",
@@ -94,9 +103,22 @@ describeChatSource("guest", async () => {
       play({ at: 0, type: "message", message: { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body } });
       deaf = false;
     },
+    async otherReplies(parent, body, { silently = false } = {}) {
+      deaf = silently;
+      const parentId = await idOf(parent);
+      const message = { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body, parentId };
+      ids.set(body, message.id);
+      play({ at: 0, type: "message", message });
+      deaf = false;
+    },
+    async readThreadElsewhere(parent) {
+      const threadId = await idOf(parent);
+      const { latestSeq: seq } = await backend.fetchMessages("open", null);
+      await backend.markThreadRead("open", threadId, seq);
+      for (const listen of watchers) listen({ type: "thread", channelId: "open", threadId, seq });
+    },
     async otherReacts(body, emoji) {
-      const { rows } = await backend.fetchMessages("open", null);
-      play({ at: 0, type: "reaction", messageId: rows.find((row) => row.body === body)!.id, emoji, userId: "ann" });
+      play({ at: 0, type: "reaction", messageId: await idOf(body), emoji, userId: "ann" });
     },
     // Nobody else plans one in the guest's own copy, so it is there from the start.
     otherPlans: null,

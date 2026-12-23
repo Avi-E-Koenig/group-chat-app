@@ -10,7 +10,11 @@ export type ScriptEvent =
   | { at: number; type: "typing"; channelId: string; userId: string; seconds: number }
   | { at: number; type: "reaction"; messageId: string; emoji: string; userId: string }
   | { at: number; type: "rsvp"; meetupId: string; userId: string; going: boolean }
-  | { at: number; type: "message"; message: { id: string; channelId: string; authorId: string; body: string } };
+  | {
+      at: number;
+      type: "message";
+      message: { id: string; channelId: string; authorId: string; body: string; parentId?: string };
+    };
 
 export type GuestData = {
   /** When all of this "happened". The browser shifts every time by the distance to the real now. */
@@ -29,7 +33,7 @@ export type GuestData = {
 
 /**
  * Everything a guest may see. Built field by field, so something new in the sample data stays private until
- * someone adds it here. Agents aren't part of the app, and thread replies wait for threads (stage 4).
+ * someone adds it here. Agents aren't part of the app.
  */
 export function guestData(): GuestData {
   const guest = clubsFile.guest;
@@ -96,9 +100,11 @@ export function guestData(): GuestData {
   const messages: Record<string, Row[]> = Object.fromEntries([...readable].map((id) => [id, []]));
   for (const message of clubsFile.messages.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const channel = messages[placeOf(message)];
-    const isReply = "parentId" in message && message.parentId;
-    if (!channel || isReply || agents.has(message.authorId) || mentionsAgent(message.body)) continue;
+    if (!channel || agents.has(message.authorId) || mentionsAgent(message.body)) continue;
     const { id, authorId, body, createdAt } = message;
+    const parentId = "parentId" in message ? message.parentId : null;
+    // Its first message may have been about an agent, and left out.
+    if (parentId && !channel.some((row) => row.id === parentId)) continue;
     channel.push({
       id,
       seq: channel.length + 1,
@@ -108,6 +114,7 @@ export function guestData(): GuestData {
       edited: "editedAt" in message && Boolean(message.editedAt),
       deleted: false,
       rev: 0,
+      ...(parentId && { parentId }),
       ...reactionsOf(message),
     });
   }
@@ -122,12 +129,17 @@ export function guestData(): GuestData {
   const loaded = new Set(Object.values(messages).flatMap((rows) => rows.map(({ id }) => id)));
   for (const { channels } of clubs)
     for (const channel of channels) if (isOpen(channel) && channel.meetup) loaded.add(channel.meetup.id);
-  // Photos are stage 5, and threads have no screen yet.
-  const isLater = (item: object) => "parentId" in item || "attachments" in item;
   const events = (scriptFile.events as ScriptEvent[]).filter((event) => {
-    if (event.type === "message")
-      return !isLater(event.message) && !agents.has(event.message.authorId) && !mentionsAgent(event.message.body);
-    return !isLater(event) && !("userId" in event && agents.has(event.userId));
+    if (event.type === "message") {
+      // Photos are stage 5.
+      return !(
+        "attachments" in event.message ||
+        agents.has(event.message.authorId) ||
+        mentionsAgent(event.message.body)
+      );
+    }
+    // Typing in a thread comes with replying.
+    return !("parentId" in event) && !("userId" in event && agents.has(event.userId));
   });
   // People react to what the script itself brings, too.
   for (const event of events)
@@ -175,8 +187,9 @@ export function pickEvent(
     return loaded.has(meetupId) ? [{ at, type, meetupId, userId, going }] : [];
   }
   if (type === "message") {
-    const { id, channelId, authorId, body } = event.message;
-    return readable.has(channelId) ? [{ at, type, message: { id, channelId, authorId, body } }] : [];
+    const { id, channelId, authorId, body, parentId } = event.message;
+    if (!readable.has(channelId) || (parentId && !loaded.has(parentId))) return [];
+    return [{ at, type, message: { id, channelId, authorId, body, ...(parentId && { parentId }) } }];
   }
   return [];
 }

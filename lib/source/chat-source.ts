@@ -1,5 +1,6 @@
 import { hasReacted, type Reaction, setReaction } from "../domain/reactions.ts";
-import { type Home, isOpen, NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
+import { type Home, isOpen, NEW_CONTEXT, type Page, type Row, type ThreadPage, type Unread } from "../domain/chat.ts";
+import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
   type ChannelEvent,
   type ChannelState,
@@ -11,8 +12,12 @@ import {
 } from "../realtime/reconcile/channel.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
+import { NoAccess } from "./no-access.ts";
 import { createPresence, type PresenceBackend, type PresenceStore } from "./presence.ts";
+import { type ChannelNews, type OpenedThread, openThread } from "./thread.ts";
 import { createUnread, type UnreadStore } from "./unread.ts";
+
+export { NoAccess };
 
 /** "offline" is this device having no network at all; "reconnecting" is only the live connection being down. */
 export type Connection = "connected" | "reconnecting" | "offline";
@@ -36,19 +41,23 @@ export type WatchEvent =
   /** A meet-up in one of their channels was planned or changed. */
   | { type: "meetup" }
   /** They read this on another device. */
-  | { type: "read"; channelId: string; seq: number };
+  | { type: "read"; channelId: string; seq: number }
+  | { type: "thread"; channelId: string; threadId: string; seq: number };
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = PresenceBackend & {
   viewerId: string;
   clubs: ClubsBackend;
   /**
-   * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far.
+   * `after: null` is the first page: the newest messages, back to the first unread one if that isn't too far. Replies are
+   * stubs, here and in `fetchOlder`.
    * Throws `NoAccess` when the viewer isn't in the channel.
    */
   fetchMessages: (channelId: string, after: number | null) => Promise<Page>;
   /** The page just before a seq, or everything back to `from`. Throws `NoAccess` too. */
   fetchOlder: (channelId: string, before: number, from: number | null) => Promise<{ rows: Row[] }>;
+  /** A message with all of its replies. Throws `NoAccess` when there is no such thread, or not for them. */
+  fetchThread: (channelId: string, threadId: string) => Promise<ThreadPage>;
   /** Must store a `clientMsgId` once, however often it is sent. */
   send: (message: { channelId: string; clientMsgId: string; body: string }) => Promise<Row>;
   /** Both change the viewer's own message, and are safe to repeat. */
@@ -62,15 +71,17 @@ export type Backend = PresenceBackend & {
   fetchUnread: () => Promise<Unread[]>;
   /** Moves the read position forward, never back. */
   markRead: (channelId: string, seq: number) => Promise<void>;
+  /** The same in a thread. Nothing happens when they aren't in it. */
+  markThreadRead: (channelId: string, threadId: string, seq: number) => Promise<void>;
   /** `follow` says which channels to listen to, and replaces the earlier list. */
   watch: (listen: (event: WatchEvent) => void) => { follow: (channelIds: string[]) => void; stop: () => void };
 };
 
-export class NoAccess extends Error {}
-
 export type ViewMessage = {
   /** Stays the same from "Sending…" to sent, so the row isn't replaced on screen. */
   key: string;
+  /** Once it is stored. */
+  id?: string;
   authorId: string;
   body: string;
   createdAt: string;
@@ -80,6 +91,8 @@ export type ViewMessage = {
   deleted: boolean;
   hiddenChannels?: string[];
   reactions?: Reaction[];
+  /** Left out while nobody has replied. */
+  thread?: ThreadSummary;
 };
 
 export type ChannelView = {
@@ -124,6 +137,8 @@ export type ChatSource = {
   viewerId: string;
   clubs: ClubsStore;
   channel: (channelId: string) => OpenedChannel;
+  /** By the message it hangs from. */
+  thread: (channelId: string, threadId: string) => OpenedThread;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -151,6 +166,8 @@ const isClosedIn = ({ clubs }: Home, channelId: string) =>
 /** `home` is what the page was opened with. */
 export function createChatSource(backend: Backend, home: Home): ChatSource {
   const channels = new Map<string, ReturnType<typeof openChannelView>>();
+  /** By channel, then by the message they hang from. */
+  const threads = new Map<string, Map<string, ReturnType<typeof openThread>>>();
   const drafts = new Map<string, ReturnType<typeof createDraft>>();
   const clubs = createClubs(backend.viewerId, backend.clubs, home, (before) => {
     const now = clubs.store.getHome();
@@ -167,6 +184,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
         // They left, were taken out, or it's gone. Nothing of it stays in memory, not even what they were sending.
         channel.lose();
         channels.delete(id);
+        threads.delete(id);
       }
     }
     for (const id of had) if (!has.has(id)) unread.drop(id);
@@ -174,6 +192,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
+    onThreadRead: (channelId, threadId, seq) => threads.get(channelId)?.get(threadId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
     isClosed: (channelId) => isClosedIn(clubs.store.getHome(), channelId),
   });
@@ -195,6 +214,19 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     return channel;
   }
 
+  function threadView(channelId: string, threadId: string) {
+    let inChannel = threads.get(channelId);
+    if (!inChannel) threads.set(channelId, (inChannel = new Map()));
+    let thread = inChannel.get(threadId);
+    if (!thread) {
+      const channel = channelView(channelId);
+      const meet = (rows: Row[]) => clubs.meet(channelId, rows);
+      thread = openThread(backend, channelId, threadId, { ...channel.forThreads, meet }, unread);
+      inChannel.set(threadId, thread);
+    }
+    return thread;
+  }
+
   /** Whoever wrote first, and whether or not the answer got through: the conversation takes over what is unsent. */
   function settleDrafts(now: Home) {
     for (const [key, { clubId, personId, end }] of drafts) {
@@ -212,6 +244,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     presence: presence.store,
     clubs: clubs.store,
     channel: (channelId) => channelView(channelId).opened,
+    thread: (channelId, threadId) => threadView(channelId, threadId).opened,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);
@@ -220,6 +253,9 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     },
   };
 }
+
+/** Not a reply. */
+const isOwn = ({ parentId }: Row) => !parentId;
 
 type Reads = Pick<ReturnType<typeof createUnread>, "readUpTo" | "markRead" | "drop">;
 
@@ -253,14 +289,27 @@ function openChannelView(
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const typing = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<() => void>();
+  const followers = new Set<(news: ChannelNews) => void>();
   let view = buildView();
 
   function mine(row: Row) {
     return row.authorId === backend.viewerId ? row.clientMsgId : undefined;
   }
-  /** Other people's loaded messages after a seq. */
+  /** Other people's loaded messages after a seq. Replies are for their thread to count. */
   function newAfter(seq: number) {
-    return state.messages.filter((row) => row.seq > seq && row.authorId !== backend.viewerId && !row.deleted);
+    return state.messages.filter(
+      (row) => row.seq > seq && !row.parentId && row.authorId !== backend.viewerId && !row.deleted,
+    );
+  }
+
+  function tellThreads(news: ChannelNews) {
+    for (const listen of followers) listen(news);
+  }
+
+  function toView(row: Row): ViewMessage {
+    const { id, authorId, body, createdAt, edited, deleted, hiddenChannels } = row;
+    const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels };
+    return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row) };
   }
 
   function reactionsOf(row: Row): Reaction[] | undefined {
@@ -280,20 +329,15 @@ function openChannelView(
   }
 
   function buildView(): ChannelView {
+    // Every seq counts for the cursor. Only here do the replies leave the channel, which keeps what they add up to: a
+    // reply comes after its parent, so all of a loaded message's replies are loaded too.
+    const summaries = summarizeThreads(state.messages);
     return {
       status: noAccess ? "no-access" : state.cursor === null ? "loading" : "ready",
       messages: [
-        ...state.messages.map((row): ViewMessage => ({
-          key: mine(row) ?? row.id,
-          authorId: row.authorId,
-          body: row.body,
-          createdAt: row.createdAt,
-          state: "sent",
-          edited: row.edited,
-          deleted: row.deleted,
-          hiddenChannels: row.hiddenChannels,
-          reactions: reactionsOf(row),
-        })),
+        ...state.messages
+          .filter(({ parentId }) => !parentId)
+          .map((row) => ({ ...toView(row), thread: summaries.get(row.id) })),
         ...pending,
       ],
       older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
@@ -316,6 +360,7 @@ function openChannelView(
     pending = pending.filter(({ key }) => !stored.has(key));
     lookAgain();
     changed();
+    if ("rows" in event) tellThreads({ type: "rows", rows: event.rows });
   }
 
   function lookAgain() {
@@ -332,7 +377,7 @@ function openChannelView(
       const page = await backend.fetchMessages(channelId, wanted.after);
       if (asked !== visit) return;
       failures = 0;
-      for (const { authorId } of page.rows) stopTyping(authorId);
+      for (const { authorId, parentId } of page.rows) if (!parentId) stopTyping(authorId);
       if (page.unread) {
         readSeq = Math.max(page.unread.readSeq, reads.readUpTo(channelId));
         const { count } = page.unread;
@@ -340,6 +385,8 @@ function openChannelView(
       }
       apply({ type: "received", ...page });
       meet(page.rows);
+      // A thread so busy that its replies take up the whole page.
+      if (page.unread && !page.rows.some(isOwn)) void loadOlder();
     } catch (error) {
       if (asked !== visit) return;
       // `stale` means we were told to look again after asking, so a refusal may be out of date.
@@ -387,15 +434,16 @@ function openChannelView(
     older = "loading";
     changed();
     try {
-      do {
+      for (let done = false; !done;) {
         const before = state.start!;
         const { rows } = await backend.fetchOlder(channelId, before, olderTarget);
         if (asked !== visit || noAccess) return;
-        const done = olderTarget === null || rows.length === 0 || rows[0]!.seq <= olderTarget;
+        const isFar = olderTarget === null ? rows.some(isOwn) : rows.length > 0 && rows[0]!.seq <= olderTarget;
+        done = isFar || rows.length === 0 || rows[0]!.seq === 1;
         if (done) older = "idle";
         apply({ type: "older", before, rows });
-        if (done) olderTarget = null;
-      } while (olderTarget !== null);
+      }
+      olderTarget = null;
     } catch (error) {
       if (asked !== visit || noAccess) return;
       older = "failed";
@@ -424,6 +472,7 @@ function openChannelView(
     wishes.clear();
     for (const userId of [...typing.keys()]) stopTyping(userId);
     changed();
+    tellThreads({ type: "lost" });
   }
 
   function retryNow() {
@@ -444,16 +493,19 @@ function openChannelView(
       case "hint":
         return apply({ type: "hinted", seq: event.seq });
       case "change":
-        return apply({ type: "changed", seq: event.seq });
+        apply({ type: "changed", seq: event.seq });
+        return tellThreads({ type: "changed", seq: event.seq });
       case "resync":
         // Access may have come back, and there's no reason to sit out the rest of a backoff.
         noAccess = false;
         state = reduceChannel(state, { type: "resync" });
         retryNow();
-        return changed();
+        changed();
+        return tellThreads({ type: "resync" });
       case "connection":
         connection = event.state;
-        return changed();
+        changed();
+        return tellThreads({ type: "connection" });
       case "typing":
         if (event.userId === backend.viewerId) return;
         clearTimeout(typing.get(event.userId));
@@ -643,6 +695,18 @@ function openChannelView(
 
   return {
     opened,
+    forThreads: {
+      follow(listen: (news: ChannelNews) => void) {
+        const stop = opened.subscribe(() => {});
+        followers.add(listen);
+        return () => {
+          followers.delete(listen);
+          stop();
+        };
+      },
+      getConnection: () => connection,
+      toView,
+    },
     /** For good: whatever is still on its way is ignored, and coming back starts with a new view. */
     lose() {
       visit++;

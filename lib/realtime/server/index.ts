@@ -1,6 +1,6 @@
 import "server-only";
 import { dbWithoutUser } from "@/lib/db";
-import type { Hint, ReadNotice } from "../contracts/hint.ts";
+import type { Hint, ReadNotice, ThreadReadNotice } from "../contracts/hint.ts";
 import { createAbly } from "./ably.ts";
 import { runRevocations } from "./revocations.ts";
 import { issueToken } from "./token.ts";
@@ -43,6 +43,14 @@ export async function announceRead(userId: string, notice: ReadNotice): Promise<
     await getAbly().publishRead(userId, notice);
   } catch (error) {
     console.error("Read notice not published", error);
+  }
+}
+
+export async function announceThreadRead(userId: string, notice: ThreadReadNotice): Promise<void> {
+  try {
+    await getAbly().publishThreadRead(userId, notice);
+  } catch (error) {
+    console.error("Thread notice not published", error);
   }
 }
 

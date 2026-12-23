@@ -71,8 +71,13 @@ describe("findPlace", () => {
       expect(findPlace(clubs, ["run", nobody], { viewerId: "ann" })).toBeNull();
   });
 
-  it.each(["other", "other/race", "film/race", "film/committee", "run/run-unjoined", "run/race/more"])(
-    "finds nothing at %s, whatever the reason",
-    (path) => expect(find(path)).toBeNull(),
-  );
+  it("opens a thread next to its channel", () => {
+    expect(findPlace(clubs, ["run", "race", "m1"])).toMatchObject({ channel: { id: "race" }, threadId: "m1" });
+    expect(findPlace(clubs, ["run", "race"])?.threadId).toBeUndefined();
+  });
+
+  it.each([
+    ...["other", "other/race", "film/race", "film/committee", "run/run-unjoined"],
+    ...["run/race/m1/more", "film/committee/m1", "run/run-dm/m1", "run/@ben/m1"],
+  ])("finds nothing at %s, whatever the reason", (path) => expect(find(path)).toBeNull());
 });

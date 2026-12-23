@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -163,6 +164,8 @@ export const messages = pgTable(
     deletedAt: moment("deleted_at"),
     /** Goes up with every edit and the deletion, so an older copy that arrives late is recognized. */
     rev: integer("rev").notNull().default(0),
+    /** The message this is a reply to, in the same channel. Threads are one level deep and only in channels (ADR 0010). */
+    parentId: text("parent_id"),
   },
   (table) => [
     check(
@@ -172,6 +175,44 @@ export const messages = pgTable(
     unique().on(table.conversationId, table.seq),
     unique().on(table.conversationId, table.authorId, table.clientMsgId),
     index().on(table.conversationId, table.createdAt, table.id),
+    // For the key below: a parent from another channel is refused like one that doesn't exist.
+    unique().on(table.conversationId, table.id),
+    foreignKey({
+      name: "parent_in_same_conversation",
+      columns: [table.conversationId, table.parentId],
+      foreignColumns: [table.conversationId, table.id],
+    }),
+    check("not_its_own_parent", sql`${table.parentId} <> ${table.id}`),
+    index("messages_in_thread")
+      .on(table.parentId, table.seq)
+      .where(sql`${table.parentId} is not null`),
+  ],
+);
+
+/**
+ * Who hears about a thread: its first message's author, whoever replied and whoever a reply mentioned. Leaving the
+ * channel ends it. Each sees only their own row, because how far someone has read is nobody else's business.
+ */
+export const threadMembers = pgTable(
+  "thread_members",
+  {
+    /** The message that the thread hangs from. */
+    threadId: text("thread_id").notNull(),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    conversationId: text("conversation_id").notNull(),
+    /** A seq of the channel. It starts just before the reply that brought them in, so older ones aren't unread. */
+    lastReadSeq: integer("last_read_seq").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.threadId, table.profileId] }),
+    foreignKey({
+      name: "thread_in_conversation",
+      columns: [table.conversationId, table.threadId],
+      foreignColumns: [messages.conversationId, messages.id],
+    }).onDelete("cascade"),
+    index().on(table.profileId, table.conversationId),
   ],
 );
 

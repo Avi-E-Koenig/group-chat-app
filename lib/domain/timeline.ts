@@ -30,5 +30,9 @@ export function dayLabel(iso: string, now = new Date()): string {
   return date;
 }
 
+/** The time today, and before that the day: "18:20", "Tue 3 Nov". */
+export const shortTime = (iso: string, now = new Date()): string =>
+  new Date(iso).toDateString() === now.toDateString() ? clockTime(iso) : dayLabel(iso, now).replace(/^.* · /, "");
+
 export const clockTime = (iso: string): string =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });

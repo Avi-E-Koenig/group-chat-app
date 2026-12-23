@@ -8,6 +8,7 @@ import type { SuggestFrom } from "@/lib/domain/draft";
 import { canReact } from "@/lib/domain/reactions";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
+import type { ThreadCounts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
 import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
@@ -15,6 +16,7 @@ import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
 import { FORMER_MEMBER } from "./people-list";
 import { presenceWord, usePresent } from "./use-presence";
 import { ReactionPills, WhoReacted } from "./reactions";
+import { ThreadSummary } from "./thread-summary";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
 
@@ -32,7 +34,8 @@ type Props = {
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
   onEdit: (key: string, body: string) => Promise<boolean>;
-  onDelete: (key: string) => Promise<boolean>;
+  /** Left out where nothing can be deleted. */
+  onDelete?: (key: string) => Promise<boolean>;
   onReact: (key: string, emoji: string, on: boolean) => Promise<boolean>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
@@ -41,6 +44,12 @@ type Props = {
   /** Nothing can be sent or changed in here any more, only deleted. */
   isClosed?: boolean;
   suggestFrom: SuggestFrom;
+  /** Left out where messages have no threads, or this is one. */
+  threads?: { unread: ReadonlyMap<string, ThreadCounts>; onOpen: (messageId: string) => void };
+  /** Something lies over all of it, so nothing here has been seen. */
+  isCovered?: boolean;
+  /** Makes this a thread: the first message is what the others answer, and this stands between them. */
+  repliesLabel?: string;
 };
 
 const NEAR_BOTTOM_PX = 80;
@@ -69,6 +78,9 @@ export function MessageList({
   onPerson,
   isClosed = false,
   suggestFrom,
+  threads,
+  isCovered = false,
+  repliesLabel,
 }: Props) {
   const present = usePresent();
   const scroller = useRef<HTMLDivElement>(null);
@@ -127,7 +139,7 @@ export function MessageList({
     // Your own unsent messages come after it, and say nothing about what has been read.
     const newest = find(messages.findLast(({ state }) => state === "sent")?.key)?.getBoundingClientRect();
     const seen = view.height > 0 && newest !== undefined && newest.top < view.bottom - PEEK_PX;
-    onLook(seen && document.visibilityState === "visible");
+    onLook(seen && !isCovered && document.visibilityState === "visible");
   }
 
   function dropAnchor() {
@@ -213,6 +225,7 @@ export function MessageList({
     look();
   });
   const onVisibility = useEffectEvent(() => look());
+  useEffect(() => onVisibility(), [isCovered]);
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -258,6 +271,7 @@ export function MessageList({
     return {
       reactions,
       viewerId,
+      onThread: threads && message.thread && message.id ? () => threads.onOpen(message.id!) : undefined,
       onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
       onCopy() {
         setCopied("");
@@ -268,7 +282,7 @@ export function MessageList({
       },
       onWhoReacted: reactions.length > 0 ? () => setAsked({ what: "who", key }) : undefined,
       onEdit: isMine && !isClosed ? () => setEditing(key) : undefined,
-      onDelete: isMine || mayDeleteAny ? () => setDeleting(key) : undefined,
+      onDelete: onDelete && (isMine || mayDeleteAny) ? () => setDeleting(key) : undefined,
     };
   }
 
@@ -342,12 +356,13 @@ export function MessageList({
             setIsFocused(false);
           }}
           {...hold}
-          aria-label="Messages"
-          className="flex min-h-full max-w-log flex-col justify-end px-1 tablet:px-3 desktop:px-5"
+          aria-label={repliesLabel === undefined ? "Messages" : "Thread"}
+          className={`flex min-h-full max-w-log flex-col px-1 tablet:px-3 ${repliesLabel === undefined ? "justify-end desktop:px-5" : ""}`}
         >
-          {placed.map(({ message, startsDay, grouped: follows }) => {
+          {placed.map(({ message, startsDay, grouped: follows }, index) => {
             const isFirstNew = message.key === newFrom?.key;
-            const grouped = follows && !isFirstNew;
+            const isFirstReply = repliesLabel !== undefined && index === 1;
+            const grouped = follows && !isFirstNew && !isFirstReply;
             const canAct = isThere(message);
             const isEdited = canAct && !isClosed && editing === message.key;
             const isStop = message.key === stop;
@@ -359,6 +374,11 @@ export function MessageList({
             const word = author.id && presenceWord(present, author.id);
             return (
               <li key={message.key}>
+                {isFirstReply && (
+                  <p className="flex items-center gap-3 px-3 pt-4 pb-1 text-xs text-ink-2 after:h-px after:flex-1 after:bg-rule">
+                    {repliesLabel}
+                  </p>
+                )}
                 {startsDay && (
                   <p className="flex items-center gap-3 px-3 py-4 font-display text-display-xs text-ink-3 uppercase before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">
                     {dayLabel(message.createdAt)}
@@ -466,6 +486,16 @@ export function MessageList({
                         onToggle={isClosed ? undefined : (character, on) => void react(message, character, on)}
                       />
                     )}
+                    {threads && message.thread && message.id && (
+                      <ThreadSummary
+                        threadId={message.id}
+                        summary={message.thread}
+                        people={people}
+                        unread={threads.unread.get(message.id)}
+                        isStop={isStop && isFocused}
+                        onOpen={() => threads.onOpen(message.id!)}
+                      />
+                    )}
                     {notice?.key === message.key && (
                       <p role="alert" className="pt-1 text-sm text-danger">
                         {notice.text}
@@ -526,7 +556,9 @@ export function MessageList({
       {asked?.what === "who" && askedAbout && (
         <WhoReacted {...{ viewerId, people, nameOf }} reactions={askedAbout.reactions ?? []} onClose={closeAsked} />
       )}
-      {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
+      {deleting !== null && onDelete && (
+        <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />
+      )}
       {newFrom?.key === null && (
         <button
           type="button"

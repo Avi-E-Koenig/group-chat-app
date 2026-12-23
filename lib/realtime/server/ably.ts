@@ -1,6 +1,6 @@
 import { createHttpClient } from "@ably/pubsub-server";
 import { hintsChannel, userChannel } from "../contracts/channels.ts";
-import type { Hint, ReadNotice } from "../contracts/hint.ts";
+import type { Hint, ReadNotice, ThreadReadNotice } from "../contracts/hint.ts";
 import type { Revoke } from "./revocations.ts";
 import type { Mint } from "./token.ts";
 
@@ -35,5 +35,8 @@ export function createAbly(key: string) {
 
     publishRead: (userId: string, notice: ReadNotice) =>
       client.channels.get(userChannel(userId)).publish("read", notice),
+
+    publishThreadRead: (userId: string, notice: ThreadReadNotice) =>
+      client.channels.get(userChannel(userId)).publish("thread-read", notice),
   };
 }

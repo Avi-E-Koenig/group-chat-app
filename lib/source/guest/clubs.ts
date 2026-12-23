@@ -18,7 +18,11 @@ export function createGuestClubs(
 ): ClubsBackend & {
   /** Someone from the script says whether they are going. True when that changed something. */
   answerAs: (personId: string, meetupId: string, on: boolean) => boolean;
-} & { isIn: (channelId: string) => boolean; isClosed: (channelId: string) => boolean } {
+} & {
+  isIn: (channelId: string) => boolean;
+  isDirect: (channelId: string) => boolean;
+  isClosed: (channelId: string) => boolean;
+} {
   let clubs = initial;
   /** Public channels the guest left, to come back to. */
   const left = new Map<string, OpenChannel>();
@@ -106,6 +110,7 @@ export function createGuestClubs(
   return {
     isIn: (channelId) =>
       clubs.some((club) => openIn(club, channelId) || club.directMessages.some(({ id }) => id === channelId)),
+    isDirect: (channelId) => clubs.some(({ directMessages }) => directMessages.some(({ id }) => id === channelId)),
     /** The other person has left. */
     isClosed: (channelId) =>
       clubs.some(({ directMessages }) => directMessages.some(({ id, personId }) => id === channelId && !personId)),

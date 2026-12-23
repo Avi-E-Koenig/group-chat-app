@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished } from "vitest";
-import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, PAGE_SIZE } from "../domain/chat.ts";
+import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, MAX_PAGE, PAGE_SIZE } from "../domain/chat.ts";
 import { isOpen } from "../domain/chat.ts";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
@@ -12,6 +12,10 @@ export type ContractSetup = {
   forbiddenId: string;
   /** Someone else posts. `silently` loses the live hint. */
   otherPosts: (body: string, options?: { silently?: boolean }) => Promise<void>;
+  /** Someone else replies to the message with this text. */
+  otherReplies: (parent: string, body: string, options?: { silently?: boolean }) => Promise<void>;
+  /** The viewer reads all of the thread below the message with this text on another device. */
+  readThreadElsewhere: (parent: string) => Promise<void>;
   /** Someone else, whose id is "ann", reacts to the message with this text. */
   otherReacts: (body: string, emoji: string) => Promise<void>;
   /** Someone else, whose id is "ann", plans a meet-up. Null where nobody else can. */
@@ -219,6 +223,173 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await expect.poll(unread).toBe(0);
     });
 
+    /** The viewer asks something, and has the channel open. */
+    async function ask(setup: ContractSetup, body = "anyone in?") {
+      const { channel } = await open(setup);
+      channel.send(body);
+      await expect.poll(() => channel.getView().messages.at(-1)?.state).toBe("sent");
+      const question = () => channel.getView().messages.find((message) => message.body === body)!;
+      return { channel, question, id: question().id! };
+    }
+    async function openThread(setup: ContractSetup, threadId: string) {
+      const thread = setup.source.thread(setup.channelId, threadId);
+      const stop = thread.subscribe(() => {});
+      onTestFinished(stop);
+      await expect.poll(() => thread.getView().status).not.toBe("loading");
+      return { thread, stop, replies: () => thread.getView().messages.slice(1) };
+    }
+
+    it("keeps replies out of the channel, and says on their parent how many there are", async () => {
+      const setup = await setUp();
+      const { channel, question, id } = await ask(setup);
+      const before = channel.getView().messages.length;
+      expect(question().thread).toBeUndefined();
+      await setup.otherReplies("anyone in?", "me");
+      await expect.poll(() => question().thread).toMatchObject({ count: 1, authorIds: ["ann"] });
+      await setup.otherReplies("anyone in?", "and Ben", { silently: true });
+      expect(question().thread?.count).toBe(1);
+      setup.resync();
+      await expect.poll(() => question().thread?.count).toBe(2);
+      await setup.otherPosts("after them");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("after them");
+      expect(channel.getView().messages).toHaveLength(before + 1);
+
+      const { thread } = await openThread(setup, id);
+      expect(thread.getView()).toMatchObject({ status: "ready", count: 2 });
+      expect(thread.getView().messages.map(({ body }) => body)).toEqual(["anyone in?", "me", "and Ben"]);
+    });
+
+    it("counts replies apart from the channel, and only opening the thread clears them", async () => {
+      const setup = await setUp();
+      const { unread } = setup.source;
+      await count(setup);
+      const { channel, id } = await ask(setup);
+      channel.looked(true);
+      await setup.otherReplies("anyone in?", `<@${setup.source.viewerId}> yes`);
+      await setup.otherReplies("anyone in?", "me too");
+      const counts = () => unread.getCounts().get(setup.channelId);
+      await expect.poll(counts).toEqual({ count: 0, mentions: 1, replies: 2 });
+      expect(unread.getThreads().get(id)).toMatchObject({ count: 2, mentions: 1 });
+      channel.looked(true);
+      setup.resync();
+      await setup.otherPosts("something else");
+      await expect.poll(counts).toEqual({ count: 1, mentions: 1, replies: 2 });
+      channel.looked(true);
+      expect(counts()).toEqual({ count: 0, mentions: 1, replies: 2 });
+
+      const { thread } = await openThread(setup, id);
+      expect(thread.getView().unread).toBe(2);
+      expect(thread.getView().newFrom).toEqual({ key: thread.getView().messages[1]!.key, count: 2 });
+      thread.looked(true);
+      expect(thread.getView().unread).toBe(0);
+      expect(counts()).toBeUndefined();
+      await setup.otherReplies("anyone in?", "one more");
+      await expect.poll(counts).toEqual({ count: 0, mentions: 0, replies: 1 });
+      await expect.poll(() => thread.getView().messages.at(-1)?.body).toBe("one more");
+    });
+
+    it("clears a thread that was read on another device, but not the channel with it", async () => {
+      const setup = await setUp();
+      const { unread } = setup.source;
+      await count(setup);
+      const { channel, id } = await ask(setup);
+      channel.looked(true);
+      await setup.otherReplies("anyone in?", "me");
+      await setup.otherPosts("something else");
+      const counts = () => unread.getCounts().get(setup.channelId);
+      await expect.poll(counts).toEqual({ count: 1, mentions: 0, replies: 1 });
+      const { thread } = await openThread(setup, id);
+      expect(thread.getView().unread).toBe(1);
+      await setup.readThreadElsewhere("anyone in?");
+      await expect.poll(counts).toEqual({ count: 1, mentions: 0 });
+      expect(thread.getView().unread).toBe(0);
+    });
+
+    it("doesn't bother someone who isn't in the thread", async () => {
+      const setup = await setUp();
+      const unread = await count(setup);
+      const { channel } = await open(setup);
+      await setup.otherPosts("not for you");
+      await setup.otherReplies("not for you", "indeed");
+      const parent = () => channel.getView().messages.find(({ body }) => body === "not for you");
+      await expect.poll(() => parent()?.thread?.count).toBe(1);
+      await expect.poll(unread).toBe(1);
+      expect(setup.source.unread.getThreads().size).toBe(0);
+      expect(setup.source.unread.getCounts().get(setup.channelId)).toEqual({ count: 1, mentions: 0 });
+      const { thread } = await openThread(setup, parent()!.id!);
+      expect(thread.getView()).toMatchObject({ unread: 0, newFrom: null });
+      await setup.otherReplies("not for you", "still not");
+      await expect.poll(() => thread.getView().unread).toBe(1);
+      thread.looked(true);
+      expect(thread.getView().unread).toBe(0);
+    });
+
+    it("keeps a thread below a deleted message, and shows a reaction to a reply", async () => {
+      const setup = await setUp();
+      const { channel, id } = await ask(setup);
+      const { key } = channel.getView().messages.at(-1)!;
+      await setup.otherReplies("anyone in?", "me");
+      const { thread, replies } = await openThread(setup, id);
+      await expect.poll(() => replies().length).toBe(1);
+      await setup.otherReacts("me", "🔥");
+      await expect.poll(() => replies()[0]!.reactions).toEqual([{ emoji: "🔥", by: ["ann"] }]);
+      expect(await channel.remove(key)).toBe(true);
+      await expect.poll(() => thread.getView().messages[0]).toMatchObject({ deleted: true, body: "" });
+      expect(channel.getView().messages.find((item) => item.key === key)).toMatchObject({
+        deleted: true,
+        thread: { count: 1 },
+      });
+      expect(replies()[0]).toMatchObject({ body: "me" });
+    });
+
+    it("has no thread for a reply, for something deleted that nobody answered, or in another channel", async () => {
+      const setup = await setUp();
+      const { channel, id } = await ask(setup);
+      await setup.otherReplies("anyone in?", "me");
+      const { replies } = await openThread(setup, id);
+      await expect.poll(() => replies().length).toBe(1);
+      channel.send("never mind");
+      await expect.poll(() => channel.getView().messages.at(-1)?.state).toBe("sent");
+      const gone = channel.getView().messages.at(-1)!;
+      await channel.remove(gone.key);
+      for (const nothing of [replies()[0]!.id!, gone.id!, "no-such-message"]) {
+        const { thread } = await openThread(setup, nothing);
+        expect(thread.getView()).toMatchObject({ status: "no-access", messages: [] });
+      }
+      const elsewhere = setup.source.thread(setup.forbiddenId, id);
+      onTestFinished(elsewhere.subscribe(() => {}));
+      await expect.poll(() => elsewhere.getView().status).toBe("no-access");
+    });
+
+    it("loads pages of the channel's own messages, however busy a thread in between was", async () => {
+      const setup = await setUp();
+      await setup.otherPosts("the busy one");
+      for (let i = 1; i < PAGE_SIZE; i++) await setup.otherPosts(`before ${i}`, { silently: true });
+      for (let i = 0; i < 30; i++) await setup.otherReplies("the busy one", `reply ${i}`, { silently: true });
+      for (let i = 1; i <= PAGE_SIZE; i++) await setup.otherPosts(`after ${i}`, { silently: true });
+      await setup.readElsewhere();
+      const { channel } = await open(setup);
+      expect(bodies(channel.getView())[0]).toBe("after 1");
+      expect(channel.getView().messages).toHaveLength(PAGE_SIZE);
+      channel.loadOlder();
+      await expect.poll(() => bodies(channel.getView())[0]).toBe("the busy one");
+      expect(channel.getView().messages).toHaveLength(PAGE_SIZE * 2);
+      expect(channel.getView().messages[0]!.thread?.count).toBe(30);
+    });
+
+    it("goes on past a thread that fills whole pages", async () => {
+      const setup = await setUp();
+      await setup.otherPosts("the busiest one");
+      for (let i = 0; i <= MAX_PAGE; i++) await setup.otherReplies("the busiest one", `reply ${i}`, { silently: true });
+      await setup.readElsewhere();
+      const { channel } = await open(setup);
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("the busiest one");
+      expect(channel.getView().messages.at(-1)!.thread?.count).toBe(MAX_PAGE + 1);
+      const { thread, replies } = await openThread(setup, channel.getView().messages.at(-1)!.id!);
+      expect(thread.getView()).toMatchObject({ count: MAX_PAGE, hasEarlier: true });
+      expect(replies()[0]!.body).toBe("reply 1");
+    });
+
     it("never counts your own messages", async () => {
       const setup = await setUp();
       const unread = await count(setup);
@@ -423,13 +594,19 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
 
     it("forgets a channel once they have left it", async () => {
       const setup = await setUp();
-      const { channel } = await open(setup);
+      const { channel, id } = await ask(setup);
+      await setup.otherReplies("anyone in?", "me");
+      const { thread } = await openThread(setup, id);
       await setup.source.clubs.removeFromChannel(setup.channelId, setup.source.viewerId);
       expect(channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+      expect(thread.getView()).toMatchObject({ status: "no-access", messages: [] });
       expect(setup.source.unread.getCounts().has(setup.channelId)).toBe(false);
       await setup.source.clubs.addToChannel(setup.channelId, setup.source.viewerId);
       const again = await open(setup);
       expect(again.channel.getView().messages.length).toBeGreaterThan(0);
+      // They are no longer in the thread, so what they hadn't read there doesn't come back.
+      setup.resync();
+      await expect.poll(async () => setup.source.unread.getCounts().get(setup.channelId)?.replies).toBeUndefined();
     });
 
     it("leaves a club, but not as its owner, who can only delete it", async () => {

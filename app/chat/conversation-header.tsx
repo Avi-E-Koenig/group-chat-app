@@ -1,6 +1,6 @@
 import { ArrowLeft, PanelLeft } from "lucide-react";
 import type { ReactNode } from "react";
-import { CountBadge, countText, type Tally } from "./count-badge";
+import { CountBadge, countText, isUnread, type Tally } from "./count-badge";
 
 type Props = {
   title: ReactNode;
@@ -23,8 +23,8 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
       className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md tablet:hidden"
     >
       <ArrowLeft aria-hidden size={20} strokeWidth={1.75} />
-      <span className="sr-only">Back to channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}</span>
-      {unreadElsewhere.count > 0 && (
+      <span className="sr-only">Back to channels{isUnread(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
+      {isUnread(unreadElsewhere) && (
         <span aria-hidden>
           <CountBadge {...unreadElsewhere} />
         </span>
@@ -38,8 +38,8 @@ export const ConversationHeader = ({ title, topic, unreadElsewhere, onBack, onLi
       className="focus-ring hidden h-9 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md bg-club px-2.5 text-on-club hover:bg-club-active tablet:flex desktop:hidden"
     >
       <PanelLeft aria-hidden size={18} strokeWidth={1.75} />
-      <span className="sr-only">Channels{unreadElsewhere.count > 0 && `, ${countText(unreadElsewhere)}`}</span>
-      {unreadElsewhere.count > 0 && (
+      <span className="sr-only">Channels{isUnread(unreadElsewhere) && `, ${countText(unreadElsewhere)}`}</span>
+      {isUnread(unreadElsewhere) && (
         <span aria-hidden>
           <CountBadge {...unreadElsewhere} />
         </span>

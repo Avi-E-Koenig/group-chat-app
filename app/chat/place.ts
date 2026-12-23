@@ -12,6 +12,8 @@ export type Place = {
   club: Club;
   /** Undefined when they aren't in any of the club's channels. */
   channel: OpenChannel | undefined;
+  /** The message whose replies are open next to the channel. Whether there is such a thread, only loading it tells. */
+  threadId?: string;
   /** Instead of a channel. Without an id it has yet to be started. */
   direct?: DirectMessage | { id?: undefined; personId: string };
   /** On a phone, the channel list and the conversation take turns. */
@@ -30,7 +32,7 @@ type Options = {
 
 /**
  * `/app` is where someone starts, `/app/<club>` a club (on phones, its channel list) and `/app/<club>/<channel>` a
- * conversation. A club opens where they last were in it, or else in its main channel. `/app/<club>/@<person>` is the
+ * conversation. `/app/<club>/<channel>/<message>` has that message's thread open too. A club opens where they last were in it, or else in its main channel. `/app/<club>/@<person>` is the
  * conversation with that person, which may not have started. Null for an address they can't open, whether it is someone
  * else's or was never there.
  */
@@ -39,15 +41,16 @@ export function findPlace(
   segments: string[],
   { viewerId = "", start = {}, last = {} }: Options = {},
 ): Place | null {
-  const [clubId, channelId, ...rest] = segments;
+  const [clubId, channelId, threadId, ...rest] = segments;
   const club = clubId === undefined ? (clubs.find(({ id }) => id === start.clubId) ?? clubs[0]) : byId(clubs, clubId);
   if (!club || rest.length > 0) return null;
 
   const open = sortChannels(club.channels.filter(isOpen));
   if (channelId !== undefined) {
     const channel = byId(open, channelId);
-    if (channel) return { club, channel, isListOnPhone: false };
-    const direct = findDirect(club, channelId, viewerId);
+    if (channel) return { club, channel, threadId, isListOnPhone: false };
+    // Direct messages have no threads.
+    const direct = threadId === undefined ? findDirect(club, channelId, viewerId) : undefined;
     return direct ? { club, channel, direct, isListOnPhone: false } : null;
   }
   const lastId = (clubId !== undefined && last[clubId]) || "";

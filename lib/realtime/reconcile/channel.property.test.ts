@@ -10,12 +10,19 @@ import {
   openChannel,
   reduceChannel,
 } from "./channel";
+import { summarizeThreads } from "../../domain/threads";
 
 const PAGE = 3;
 
+type Item = Sequenced & { authorId: string; createdAt: string; deleted: boolean; parentId?: string };
+
+/** Pages count the channel's own messages. The replies in between come on top. */
+const pageOf = (log: Item[]) => log.slice((log.filter(isOwn).at(-PAGE)?.seq ?? 1) - 1);
+const isOwn = ({ parentId }: Item) => !parentId;
+
 /** A server, a lossy network and one client, driven step by step. */
 class World {
-  log: Sequenced[] = [];
+  log: Item[] = [];
   /** Hints published but not delivered. */
   wire: number[] = [];
   /** The same for edits and deletions. */
@@ -23,21 +30,21 @@ class World {
   /** The latest news of each message, if the client has heard nothing since. */
   unheard = new Map<number, "hinted" | "changed">();
   /** Own messages committed but not confirmed to the client yet, as they were then. */
-  unconfirmed: Sequenced[] = [];
-  state: ChannelState<Sequenced> = openChannel();
+  unconfirmed: Item[] = [];
+  state: ChannelState<Item> = openChannel();
   /** Where the first page began, noted from the server's side. */
   private start: number | null = null;
   /** The running request for older messages. */
-  private digging: { before: number; log: Sequenced[] | null } | null = null;
+  private digging: { before: number; log: Item[] | null } | null = null;
   /** The running request for messages that changed. */
-  private refreshing: { from: number; to: number; log: Sequenced[] | null } | null = null;
+  private refreshing: { from: number; to: number; log: Item[] | null } | null = null;
   /** The running fetch. `log` is what the server read for it, once it has. */
-  private reading: { after: number | null; log: Sequenced[] | null } | null = null;
+  private reading: { after: number | null; log: Item[] | null } | null = null;
 
   /** The newest copy of each message the client has had. */
   private shown = new Map<number, number>();
 
-  apply(event: ChannelEvent<Sequenced>) {
+  apply(event: ChannelEvent<Item>) {
     const before = this.state.cursor ?? 0;
     this.state = reduceChannel(this.state, event);
     this.check(before);
@@ -59,9 +66,13 @@ class World {
     }
   }
 
-  commit() {
+  /** `answers` picks what it is a reply to, if anything. */
+  commit(answers: number | null) {
     const seq = this.log.length + 1;
-    this.log.push({ id: `m_${seq}`, seq, rev: 0 });
+    const own = this.log.filter(isOwn);
+    const parent = answers === null ? undefined : own[answers % own.length];
+    const item = { id: `m_${seq}`, seq, rev: 0, authorId: `p_${seq % 3}`, createdAt: `${seq}`, deleted: false };
+    this.log.push(parent ? { ...item, parentId: parent.id } : item);
     this.wire.push(seq);
     this.unheard.set(seq, "hinted");
     return this.log.at(-1)!;
@@ -71,7 +82,7 @@ class World {
   change(pick: number) {
     const row = this.log[pick % this.log.length];
     if (!row) return;
-    this.log[row.seq - 1] = { ...row, rev: row.rev + 1 };
+    this.log[row.seq - 1] = { ...row, rev: row.rev + 1, deleted: row.deleted || pick % 2 === 0 };
     this.changes.push(row.seq);
     this.unheard.set(row.seq, "changed");
   }
@@ -108,11 +119,11 @@ class World {
   finishFetch(ok: boolean) {
     if (!this.reading) return;
     this.read();
-    const { after, log } = this.reading as { after: number | null; log: Sequenced[] };
+    const { after, log } = this.reading as { after: number | null; log: Item[] };
     this.reading = null;
     if (!ok) return this.apply({ type: "failed" });
-    const rows = after === null ? log.slice(-PAGE) : log.filter(({ seq }) => seq > after).slice(0, PAGE);
-    this.start ??= Math.max(1, log.length - PAGE + 1);
+    const rows = after === null ? pageOf(log) : log.filter(({ seq }) => seq > after).slice(0, PAGE);
+    this.start ??= pageOf(log)[0]?.seq ?? 1;
     this.apply({ type: "received", rows, latestSeq: log.length });
   }
 
@@ -125,7 +136,7 @@ class World {
     const { digging } = this;
     this.digging = null;
     if (!digging || !ok) return;
-    const rows = digging.log!.filter(({ seq }) => seq < digging.before).slice(-PAGE);
+    const rows = pageOf(digging.log!.filter(({ seq }) => seq < digging.before));
     this.start = rows[0]!.seq;
     this.apply({ type: "older", before: digging.before, rows });
   }
@@ -171,11 +182,14 @@ class World {
   expectInStep() {
     expect(this.state.messages).toEqual(this.log.slice(this.start! - 1));
     expect(this.state.cursor).toBe(this.log.length);
+    // What a message says about its replies is what the server would say.
+    const [shown, stored] = [summarizeThreads(this.state.messages), summarizeThreads(this.log)];
+    for (const { id } of this.state.messages.filter(isOwn)) expect(shown.get(id)).toEqual(stored.get(id));
   }
 }
 
 const step = fc.oneof(
-  fc.record({ do: fc.constant("theirs" as const) }),
+  fc.record({ do: fc.constant("theirs" as const), answers: fc.option(fc.nat(20)) }),
   fc.record({ do: fc.constant("mine" as const) }),
   fc.record({ do: fc.constant("confirm" as const), pick: fc.nat(20), arrives: fc.boolean() }),
   fc.record({
@@ -203,8 +217,8 @@ type Step = typeof step extends fc.Arbitrary<infer S> ? S : never;
 function play(steps: readonly Step[]) {
   const world = new World();
   for (const s of steps) {
-    if (s.do === "theirs") world.commit();
-    if (s.do === "mine") world.unconfirmed.push(world.commit());
+    if (s.do === "theirs") world.commit(s.answers);
+    if (s.do === "mine") world.unconfirmed.push(world.commit(null));
     if (s.do === "confirm") world.confirm(s.pick, s.arrives);
     if (s.do === "hint") world.hint("hinted", s.pick, s.fate);
     if (s.do === "change") world.change(s.pick);

@@ -5,12 +5,12 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts } from "@/lib/source/unread";
+import type { Counts, ThreadCounts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
 import { ClubMembers } from "./club-members";
 import { ClubSwitcher } from "./club-switcher";
 import { Conversation } from "./conversation";
-import { CountBadge, countText, sumCounts } from "./count-badge";
+import { CountBadge, countText, isUnread, sumCounts, type Tally, threadTally } from "./count-badge";
 import { Crest } from "./crest";
 import { DirectMessages } from "./direct-messages";
 import { JumpDialog } from "./jump-dialog";
@@ -24,7 +24,7 @@ import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
 import { PresenceProvider } from "./use-presence";
-import { useMoved, useUnread } from "./use-unread";
+import { useMoved, useUnread, useUnreadThreads } from "./use-unread";
 
 type Props = {
   source: ChatSource;
@@ -189,7 +189,8 @@ const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
 function ClubView(props: ClubViewProps) {
   const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onJump, onLeave } = props;
-  const { club, channel, direct, isListOnPhone } = place;
+  const { club, channel, direct, threadId, isListOnPhone } = place;
+  const threads = useUnreadThreads(source);
   const [card, setCard] = useState<string | null>(null);
   /** Whoever they have just written to for the first time, to go on writing in the conversation that starts. */
   const [writingTo, setWritingTo] = useState<string | null>(null);
@@ -212,7 +213,7 @@ function ClubView(props: ClubViewProps) {
   const channels = sortChannels(club.channels.filter(isOpen)).filter(
     ({ id }) => !unreadOnly || unread.has(id) || id === currentId,
   );
-  const hasUnread = sumCounts(club, unread).count > 0;
+  const hasUnread = isUnread(sumCounts(club, unread));
   const elsewhere = {
     unreadElsewhere: sumCounts(club, unread, currentId),
     onBack: () => window.history.pushState(null, "", clubHref),
@@ -300,6 +301,7 @@ function ClubView(props: ClubViewProps) {
                     href={`${clubHref}/${item.id}`}
                     current={item.id === channel?.id}
                     unread={unread.get(item.id)}
+                    threads={threads}
                   />
                 </li>
               ))}
@@ -340,6 +342,8 @@ function ClubView(props: ClubViewProps) {
             people={byId}
             autoFocus={Boolean(isWritingTo)}
             initial={unsent?.draft}
+            threadId={threadId}
+            onThread={(id) => openChannel(id === null ? currentId : `${currentId}/${encodeURIComponent(id)}`)}
             onGone={() => onLeave(`${club.id}/${currentId}`, club.id)}
           />
         ) : (
@@ -359,7 +363,9 @@ function ClubView(props: ClubViewProps) {
   );
 }
 
-function ChannelLink({ channel, href, current, unread }: ChannelLinkProps) {
+function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkProps) {
+  // From tablets up, the open channel is on screen next to this and says for itself what's new. Its threads may be far up.
+  const inThreads = current ? threadTally(channel.id, threads) : undefined;
   return (
     <a
       {...linkTo(href)}
@@ -380,22 +386,25 @@ function ChannelLink({ channel, href, current, unread }: ChannelLinkProps) {
         </span>
       )}
       <span className="truncate">{channel.name}</span>
-      {unread && (
-        // From tablets up, the open channel is on screen next to this and says for itself what's new.
-        <span className={`ml-auto ${current ? "tablet:hidden" : ""}`}>
-          <span aria-hidden>
-            <CountBadge {...unread} />
-          </span>
-          <span className="sr-only">, {countText(unread)}</span>
-        </span>
-      )}
+      {unread && <Unread tally={unread} className={current ? "tablet:hidden" : ""} />}
+      {inThreads && <Unread tally={inThreads} className="hidden tablet:block" />}
     </a>
   );
 }
+
+const Unread = ({ tally, className }: { tally: Tally; className: string }) => (
+  <span className={`ml-auto ${className}`}>
+    <span aria-hidden>
+      <CountBadge {...tally} />
+    </span>
+    <span className="sr-only">, {countText(tally)}</span>
+  </span>
+);
 
 type ChannelLinkProps = {
   channel: OpenChannel;
   href: string;
   current: boolean;
   unread: Counts | undefined;
+  threads: ReadonlyMap<string, ThreadCounts>;
 };
