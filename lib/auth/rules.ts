@@ -2,7 +2,7 @@
 export const MIN_PASSWORD = 8;
 export const MAX_NAME = 60;
 /** Who people can sign in with, and what to call them. */
-export const PROVIDERS = { google: "Google", discord: "Discord" };
+export const PROVIDERS = { google: "Google", github: "GitHub", discord: "Discord" };
 export type Provider = keyof typeof PROVIDERS;
 export const providerFrom = (given: unknown): Provider | null =>
   typeof given === "string" && Object.hasOwn(PROVIDERS, given) ? (given as Provider) : null;

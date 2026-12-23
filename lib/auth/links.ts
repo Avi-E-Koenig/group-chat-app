@@ -3,9 +3,9 @@ import { APIError, createAuthEndpoint, formCsrfMiddleware } from "better-auth/ap
 import { generateRandomString } from "better-auth/crypto";
 import { z } from "zod";
 import type { EmailKind } from "./allowance.ts";
-import { choosePassword, writeLink } from "./choose.ts";
+import { choosePassword, STAYS, writeLink } from "./choose.ts";
 import { alreadySignedUp, finishSignUp, newPassword } from "./emails.ts";
-import { inviteFrom, MAX_NAME, withInvite } from "./rules.ts";
+import { inviteFrom, MAX_NAME, providerFrom, withInvite } from "./rules.ts";
 import type { Database } from "../db/client.ts";
 import type { Send } from "./sender.ts";
 
@@ -99,8 +99,11 @@ export function passwordLinks({ db, siteURL, signUpOpen, send, takeAllowance, la
             const found = await ctx.context.internalAdapter.findUserByEmail(address, { includeAccounts: true });
             if (!found) return;
             if (!(await takeAllowance(address, "new-password"))) return;
-            const discord = found.accounts.some(({ providerId }) => providerId === "discord");
-            await send(newPassword(address, await createLink(ctx.context, address, null, invite), { discord }));
+            // Linking is off, so there is at most one.
+            const ending = providerFrom(
+              found.accounts.find(({ providerId }) => !STAYS.includes(providerId))?.providerId,
+            );
+            await send(newPassword(address, await createLink(ctx.context, address, null, invite), ending));
           });
           return ctx.json({ ok: true });
         },

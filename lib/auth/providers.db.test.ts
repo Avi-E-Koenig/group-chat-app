@@ -25,7 +25,7 @@ beforeEach(async () => {
   site = authFor(db);
 });
 
-const person = { id: "80351110224678912", name: "Ann", email: "Ann@example.com" };
+const person = { id: "80351110224678", name: "Ann", email: "Ann@example.com" };
 const ann = claimsFor("google", person);
 const discordAnn = claimsFor("discord", person);
 const password = "correct horse";
@@ -38,6 +38,8 @@ const askFor = (provider: Provider) => ({
 });
 const ask = askFor("google");
 const discord = { body: askFor("discord") };
+const gitHubAnn = claimsFor("github", person);
+const github = { body: askFor("github") };
 const start = (body: object = ask, on = site) => on.post("/sign-in/social", body);
 const open = (url: string, cookie: string, on = site, ip = "192.0.2.1") =>
   on.auth.handler(new Request(url, { headers: { cookie, "x-forwarded-for": ip } }));
@@ -98,7 +100,7 @@ describe.each(Object.keys(PROVIDERS) as Provider[])("continuing with %s", (provi
     [`${"x".repeat(59)}😀`, "x".repeat(59)],
   ])("turns the name %j into %j", async (name, expected) => {
     await comeBack(
-      { ...claimsFor(provider, { ...person, name: "" }), name, global_name: name, username: "" },
+      { ...claimsFor(provider, { ...person, name: "" }), name, global_name: name, username: "", login: "" },
       { body },
     );
     expect((await db.owner.query("SELECT display_name FROM profiles")).rows).toEqual([{ display_name: expected }]);
@@ -107,7 +109,7 @@ describe.each(Object.keys(PROVIDERS) as Provider[])("continuing with %s", (provi
   it("lands on the invite, also when something goes wrong", async () => {
     const back = `/sign-in?from=${provider}&${new URLSearchParams({ next: INVITE })}`;
     const invited = { body: { ...body, callbackURL: INVITE, errorCallbackURL: back } };
-    expect(goesTo(await comeBack({ ...theirs, email_verified: false, verified: false }, invited))).toBe(
+    expect(goesTo(await comeBack(claimsFor(provider, { ...person, confirmed: false }), invited))).toBe(
       `${back}&error=email_not_found`,
     );
     expect(goesTo(await comeBack(theirs, invited))).toBe(INVITE);
@@ -200,7 +202,7 @@ describe("what is refused", () => {
     ["another page of ours", { callbackURL: "/app/somewhere" }],
     ["another page for errors", { errorCallbackURL: "/sign-in?from=google&next=//evil.example" }],
     ["the other one's page for errors", { errorCallbackURL: "/sign-in?from=discord" }],
-    ["a provider we don't have", { provider: "github", errorCallbackURL: "/sign-in?from=github" }],
+    ["a provider we don't have", { provider: "gitlab", errorCallbackURL: "/sign-in?from=gitlab" }],
     ["a page for newcomers", { newUserCallbackURL: "/guest" }],
     ["no way back", { callbackURL: undefined }],
   ])("%s", async (_name, change) => {
@@ -269,19 +271,57 @@ describe("a password next to Google", () => {
   });
 });
 
-describe("Discord, which runs no addresses itself", () => {
-  const back = () => comeBack(discordAnn, discord);
-  const forgot = () => site.askForLink("/forgot-password", { email: "ann@example.com" });
-  const choose = async (link: URL | undefined) =>
-    (await site.post("/choose-password", { token: tokenIn(link), password })).status;
+describe("GitHub", () => {
+  const address = (email: string, primary: boolean, verified: boolean) => ({ email, primary, verified });
 
+  it("needs the main address to be confirmed, whatever else is there", async () => {
+    for (const emails of [
+      [],
+      [address("ann@example.com", true, false), address("other@example.com", false, true)],
+      [address("public@example.com", false, true)],
+    ]) {
+      await expectRefused(await comeBack({ ...gitHubAnn, emails }, github), "email_not_found");
+    }
+    expect(await count(`auth."user"`)).toBe(0);
+  });
+
+  it("takes the main address, not the one on the public profile", async () => {
+    await comeBack(gitHubAnn, github);
+    expect((await db.owner.query(`SELECT email, email_verified FROM auth."user"`)).rows).toEqual([
+      { email: "ann@example.com", email_verified: true },
+    ]);
+  });
+
+  it("doesn't blame the address when GitHub gives no answer", async () => {
+    await expectRefused(
+      await comeBack({ ...gitHubAnn, emails: { message: "Down" } }, github),
+      "unable_to_get_user_info",
+    );
+  });
+
+  it("asks for nothing but the addresses, and each time who is signing in", async () => {
+    const { url } = await (await start(github.body)).json();
+    expect(Object.fromEntries(new URL(url).searchParams)).toMatchObject({
+      prompt: "select_account",
+      scope: "user:email",
+      code_challenge_method: "S256",
+    });
+  });
+
+  it("uses the username without a name", async () => {
+    await comeBack({ ...gitHubAnn, name: null }, github);
+    expect((await db.owner.query("SELECT display_name FROM profiles")).rows).toEqual([{ display_name: "a_username" }]);
+  });
+});
+
+describe("Discord", () => {
   it("needs a confirmed address, and refuses one with an account", async () => {
     await expectRefused(await comeBack({ ...discordAnn, verified: false }, discord), "email_not_found");
     await expectRefused(await comeBack({ ...discordAnn, verified: undefined }, discord), "email_not_found");
     await expectRefused(await comeBack({ ...discordAnn, email: null }, discord), "email_not_found");
     await comeBack(ann);
     await db.owner.query("DELETE FROM auth.session");
-    await expectRefused(await back(), "account_not_linked");
+    await expectRefused(await comeBack(discordAnn, discord), "account_not_linked");
     expect(await count("auth.account")).toBe(1);
   });
 
@@ -294,16 +334,23 @@ describe("Discord, which runs no addresses itself", () => {
     await comeBack({ ...discordAnn, global_name: null }, discord);
     expect((await db.owner.query("SELECT display_name FROM profiles")).rows).toEqual([{ display_name: "a_username" }]);
   });
+});
+
+describe.each(["github", "discord"] as const)("%s, which runs no addresses itself", (provider) => {
+  const back = () => comeBack(claimsFor(provider, person), { body: askFor(provider) });
+  const forgot = () => site.askForLink("/forgot-password", { email: "ann@example.com" });
+  const choose = async (link: URL | undefined) =>
+    (await site.post("/choose-password", { token: tokenIn(link), password })).status;
 
   it("no longer opens an account whose address someone else has proven to have, and the email says so", async () => {
     await back();
     const link = await forgot();
-    expect(site.emails[0]!.text).toContain("It also ends signing in with Discord.");
+    expect(site.emails[0]!.text).toContain(`It also ends signing in with ${PROVIDERS[provider]}.`);
     expect(await choose(link)).toBe(200);
     await expectRefused(await back(), "account_not_linked");
     expect((await site.post("/sign-in/email", { email: "ann@example.com", password })).status).toBe(200);
     await forgot();
-    expect(site.emails[0]!.text).not.toContain("Discord");
+    expect(site.emails[0]!.text).not.toContain("It also ends");
   });
 
   it("leaves no session to someone coming back while the password is chosen", async () => {
@@ -320,7 +367,7 @@ describe("Discord, which runs no addresses itself", () => {
     let late: Promise<Response>;
     let chosen: Promise<number>;
     try {
-      // They were found by their number at Discord, and the session is about to be stored.
+      // They were found by their number there, and the session is about to be stored.
       await blocker.query("BEGIN; LOCK TABLE auth.session IN SHARE MODE");
       late = back();
       await waiting(1);

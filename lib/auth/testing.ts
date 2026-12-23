@@ -13,7 +13,7 @@ export function authFor(
   {
     signUpOpen = true,
     send,
-    providers = { google: KEYS, discord: KEYS },
+    providers = { google: KEYS, github: KEYS, discord: KEYS },
   }: { signUpOpen?: boolean; send?: Send | null; providers?: ProviderKeys } = {},
 ) {
   const emails: Email[] = [];
