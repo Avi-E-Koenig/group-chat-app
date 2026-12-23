@@ -1,11 +1,12 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
 import type { Database } from "../db/client.ts";
 import { takeAllowance } from "./allowance.ts";
-import { type GoogleKeys, googleProvider } from "./google.ts";
 import { passwordLinks } from "./links.ts";
-import { inviteFrom, MIN_PASSWORD, withInvite } from "./rules.ts";
+import { type ProviderKeys, socialProviders } from "./providers.ts";
+import { errorPage, inviteFrom, MIN_PASSWORD, providerFrom } from "./rules.ts";
 import * as schema from "./schema.ts";
 import type { Send } from "./sender.ts";
 
@@ -17,11 +18,12 @@ const before = createAuthMiddleware(async (ctx) => {
     if (token) await ctx.context.internalAdapter.deleteSession(token);
   }
   if (ctx.path === "/sign-in/social") {
-    // Better Auth would also take scopes to ask for, extra parameters, or a token in place of Google's page.
-    const { provider, callbackURL, errorCallbackURL, ...more } = ctx.body ?? {};
+    // Better Auth would also take scopes to ask for, extra parameters, or a token in place of the provider's page.
+    const { provider: given, callbackURL, errorCallbackURL, ...more } = ctx.body ?? {};
+    const provider = providerFrom(given);
     const invite = inviteFrom(callbackURL);
-    const expected = callbackURL === (invite ?? "/app") && errorCallbackURL === withInvite("/sign-in", invite);
-    if (typeof provider !== "string" || !expected || Object.keys(more).length > 0) {
+    const expected = provider && callbackURL === (invite ?? "/app") && errorCallbackURL === errorPage(provider, invite);
+    if (!expected || Object.keys(more).length > 0) {
       throw new APIError("BAD_REQUEST", { code: "UNEXPECTED_REQUEST", message: "That didn’t work. Try again." });
     }
   }
@@ -40,6 +42,16 @@ function log(level: string, message: string, ...details: unknown[]) {
 const JUST_NOW_MS = 5 * 60 * 1000;
 
 const after = createAuthMiddleware(async (ctx) => {
+  if (ctx.path === "/callback/:id" && ctx.context.newSession) {
+    // The same for a provider: choosing a password may have disconnected it while they were coming back.
+    const { session, user } = ctx.context.newSession;
+    const accounts = await ctx.context.internalAdapter.findAccounts(user.id);
+    if (accounts.some(({ providerId }) => providerId === ctx.params?.id)) return;
+    await ctx.context.internalAdapter.deleteSession(session.token);
+    deleteSessionCookie(ctx);
+    ctx.context.newSession = null;
+    throw ctx.redirect("/sign-in?error=account_not_linked");
+  }
   const signedIn = ctx.path === "/sign-in/email" && ctx.context.newSession;
   if (!signedIn) return;
   // They may have chosen a new password while the old one was being checked. That ended all sessions but this one.
@@ -60,15 +72,15 @@ export function createAuth(
     trustedOrigins?: string[];
     secret: string;
     signUpOpen: boolean;
-    /** Leave it out and there is no signing in with Google. */
-    google?: GoogleKeys | null;
+    /** Without one's keys there is no signing in with it. */
+    providers?: ProviderKeys;
     /** Leave it out and no email is sent, which also closes sign-up. */
     send?: Send | null;
     /** Runs work after the answer. */
     later?: (work: () => Promise<void>) => void;
   },
 ) {
-  return betterAuth({
+  const auth = betterAuth({
     appName: "Usuals",
     baseURL: config.baseURL,
     trustedOrigins: config.trustedOrigins,
@@ -80,16 +92,16 @@ export function createAuth(
       minPasswordLength: MIN_PASSWORD,
       requireEmailVerification: true,
     },
-    socialProviders: config.google ? { google: googleProvider(config.google, config) } : {},
+    socialProviders: socialProviders(config.providers ?? {}, config),
     account: {
-      // Never by itself: whoever holds an address at Google would get into an account that was made without Google.
+      // Never by itself: whoever holds an address at Google or Discord would get into an account that was made without them.
       accountLinking: { enabled: false, disableImplicitLinking: true },
       updateAccountOnSignIn: false,
     },
     databaseHooks: {
       account: {
         create: {
-          // We only need to know who it is, so nothing that opens their Google account is kept.
+          // We only need to know who it is, so nothing that opens their account there is kept.
           before: async (account) => ({
             data: {
               ...account,
@@ -104,7 +116,8 @@ export function createAuth(
         },
       },
     },
-    onAPIError: { errorURL: `${config.baseURL}/sign-in` },
+    // Thrown to us, or the router would print a failed query in full.
+    onAPIError: { errorURL: `${config.baseURL}/sign-in`, throw: true },
     // So a copy of the database holds no working links.
     verification: { storeIdentifier: "hashed" },
     // A fixed 30 days. Pages can't set cookies, so extending the session there would leave the cookie behind.
@@ -150,7 +163,7 @@ export function createAuth(
         "/choose-password": { window: 60, max: 10 },
         "/sign-in/email": { window: 60, max: 10 },
         "/sign-in/social": { window: 60, max: 10 },
-        // Every one of these asks Google, and may make an account.
+        // Every one of these asks the provider, and may make an account.
         "/callback/*": { window: 60, max: 10 },
       },
     },
@@ -163,6 +176,15 @@ export function createAuth(
     logger: { level: "warn", log },
     telemetry: { enabled: false },
   });
+  const handler = async (request: Request) => {
+    try {
+      return await auth.handler(request);
+    } catch (error) {
+      log("error", `Failed at ${new URL(request.url).pathname}`, error);
+      return new Response(null, { status: 500 });
+    }
+  };
+  return { ...auth, handler };
 }
 
 export type Auth = ReturnType<typeof createAuth>;

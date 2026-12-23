@@ -31,11 +31,12 @@ export const finishSignUp = (to: string, url: string) =>
     "The link works once, for one hour. If this wasn’t you, ignore this email and there will be no account.",
   ]);
 
-export const newPassword = (to: string, url: string) =>
+export const newPassword = (to: string, url: string, { discord } = { discord: false }) =>
   write(to, "Choose a new Usuals password", [
     "Someone, hopefully you, asked for a new password for your Usuals account.",
     { label: "Choose a new password", url },
     "The link works once, for one hour. Choosing a new password signs you out everywhere.",
+    ...(discord ? ["It also ends signing in with Discord. From then on, use your email address and password."] : []),
     "If this wasn’t you, ignore this email and your password stays as it is.",
   ]);
 

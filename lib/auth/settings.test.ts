@@ -28,15 +28,15 @@ describe("readAuthSettings", () => {
     }
   });
 
-  it("has Google only with both keys", () => {
-    const [GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET] = ["id", "secret"];
-    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET }).google).toEqual({
-      clientId: "id",
-      clientSecret: "secret",
-    });
-    expect(readAuthSettings(complete).google).toBeNull();
-    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID }).google).toBeNull();
-    expect(readAuthSettings({ ...complete, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET }).google).toBeNull();
+  it("has a provider only with both its keys", () => {
+    const providers = (env: object) => readAuthSettings({ ...complete, ...env }).providers;
+    const google = { GOOGLE_CLIENT_ID: "g", GOOGLE_CLIENT_SECRET: "gs" };
+    const discord = { DISCORD_CLIENT_ID: "d", DISCORD_CLIENT_SECRET: "ds" };
+    expect(providers({})).toEqual({});
+    expect(providers(google)).toEqual({ google: { clientId: "g", clientSecret: "gs" } });
+    expect(providers({ ...google, ...discord })).toMatchObject({ discord: { clientId: "d", clientSecret: "ds" } });
+    expect(providers({ GOOGLE_CLIENT_ID: "g", DISCORD_CLIENT_SECRET: "ds" })).toEqual({});
+    expect(providers({ ...discord, DISCORD_CLIENT_ID: "" })).toEqual({});
   });
 
   it("names everything that is missing, blank ones too", () => {

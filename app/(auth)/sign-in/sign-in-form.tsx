@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { Field } from "@/app/ui/field";
+import type { Provider } from "@/lib/auth/rules";
 import { ask } from "../ask";
-import { ContinueWithGoogle } from "../google";
+import { ContinueWith } from "../continue-with";
 import { Failure, InviteLink, inviteNow, Submit, Title } from "../parts";
 
-/** `problem` is why they were sent back here from Google. */
-export function SignInForm({ google, problem }: { google: boolean; problem?: string }) {
+/** `problem` is why they were sent back here from a provider. */
+export function SignInForm({ providers, problem }: { providers: Provider[]; problem?: string }) {
   const router = useRouter();
   const [sentBack] = useState({});
 
@@ -24,7 +25,7 @@ export function SignInForm({ google, problem }: { google: boolean; problem?: str
     <>
       <Title>Sign in</Title>
       {problem && <Failure of={sentBack}>{problem}</Failure>}
-      {google && <ContinueWithGoogle />}
+      {providers.length > 0 && <ContinueWith providers={providers} />}
       <form action={submit} className="flex flex-col gap-5">
         {failure && <Failure of={failure}>{failure.message}</Failure>}
         <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={failure?.email} />

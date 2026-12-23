@@ -96,9 +96,11 @@ export function passwordLinks({ db, siteURL, signUpOpen, send, takeAllowance, la
           const { email: address } = ctx.body;
           const invite = inviteFrom(ctx.body.next);
           inBackground(async () => {
-            if (!(await ctx.context.internalAdapter.findUserByEmail(address))) return;
+            const found = await ctx.context.internalAdapter.findUserByEmail(address, { includeAccounts: true });
+            if (!found) return;
             if (!(await takeAllowance(address, "new-password"))) return;
-            await send(newPassword(address, await createLink(ctx.context, address, null, invite)));
+            const discord = found.accounts.some(({ providerId }) => providerId === "discord");
+            await send(newPassword(address, await createLink(ctx.context, address, null, invite), { discord }));
           });
           return ctx.json({ ok: true });
         },
