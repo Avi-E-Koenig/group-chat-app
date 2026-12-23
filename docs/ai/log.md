@@ -146,3 +146,4 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **GPT** reviewed it ([review](reviews/2026-12-23-discord-sign-in-gpt.md)). One small finding fixed: a cookie left over after a refused sign-in.
 - **Avi** tried Discord on localhost with a real account, and it worked. Avi chose GitHub as the third provider in place of LinkedIn, which wants a company page and may leave out whether an address is confirmed.
 - **Claude** built signing in with GitHub (#30). It asks for the email addresses and nothing else, and takes only the main one, once GitHub has confirmed it. Better Auth would have taken the address on the public profile first, confirmed or not. As with Discord, choosing a new password through the emailed link ends it.
+- **GPT** reviewed it ([review](reviews/2026-12-23-github-sign-in-gpt.md)). It found that GitHub's answers were trusted without being checked. Fixed, with tests.

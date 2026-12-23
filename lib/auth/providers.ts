@@ -1,5 +1,6 @@
 import type { BetterAuthOptions } from "better-auth";
 import type { GithubProfile } from "better-auth/social-providers";
+import { z } from "zod";
 import { MAX_NAME, type Provider, PROVIDERS } from "./rules.ts";
 
 /** The keys of each provider that is on. */
@@ -39,12 +40,14 @@ type GoogleProfile = { email?: string; email_verified?: unknown; hd?: string };
 const isGooglesOwn = ({ email, email_verified: confirmed, hd }: GoogleProfile) =>
   confirmed === true && Boolean(hd || /@(gmail|googlemail)\.com$/i.test(email ?? ""));
 
-type GitHubAddress = { email: string; primary: boolean; verified: boolean };
+/** What we read of GitHub's answers. The number is who they are, so it has to be a real one. */
+const gitHubPerson = z.looseObject({ id: z.int().positive(), login: z.string(), name: z.string().nullish() });
+const gitHubAddresses = z.array(z.object({ email: z.email(), primary: z.boolean(), verified: z.boolean() }));
 
 /**
  * Who this is at GitHub, with their main address if it's confirmed there. Better Auth's own version prefers the address
- * on their public profile, and takes ones that aren't confirmed. Null when GitHub doesn't answer: that says nothing
- * about the address.
+ * on their public profile, and takes ones that aren't confirmed. Null when GitHub doesn't answer, or not as
+ * expected: that says nothing about the address.
  */
 async function askGitHub(token: string | undefined) {
   const get = async (path: string): Promise<unknown> => {
@@ -56,12 +59,9 @@ async function askGitHub(token: string | undefined) {
     return response.json();
   };
   try {
-    const [person, addresses] = await Promise.all([
-      get("/user") as Promise<GithubProfile>,
-      get("/user/emails") as Promise<GitHubAddress[]>,
-    ]);
-    const main = addresses.find(({ primary, verified }) => primary === true && verified === true);
-    return { person, email: main?.email };
+    const [person, addresses] = await Promise.all([get("/user"), get("/user/emails")]);
+    const main = gitHubAddresses.parse(addresses).find(({ primary, verified }) => primary && verified);
+    return { person: gitHubPerson.parse(person), email: main?.email };
   } catch {
     return null;
   }
@@ -102,7 +102,10 @@ export function socialProviders(
           const found = await askGitHub(accessToken);
           if (!found) return null;
           const { person: them, email } = found;
-          return { user: { ...person(them.name || them.login, email), emailVerified: Boolean(email) }, data: them };
+          return {
+            user: { ...person(them.name || them.login, email), emailVerified: Boolean(email) },
+            data: them as GithubProfile & typeof them,
+          };
         },
       },
     }),

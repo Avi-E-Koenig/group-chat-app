@@ -292,11 +292,38 @@ describe("GitHub", () => {
     ]);
   });
 
-  it("doesn't blame the address when GitHub gives no answer", async () => {
-    await expectRefused(
-      await comeBack({ ...gitHubAnn, emails: { message: "Down" } }, github),
-      "unable_to_get_user_info",
+  it.each([
+    ["an error for the addresses", { emails: { message: "Down" } }],
+    ["half an address", { emails: [{ primary: true, verified: true }] }],
+    ["something else for an address", { emails: [{ ...address("", true, true), email: { a: 1 } }] }],
+    ["nothing for whether it's confirmed", { emails: [{ email: "ann@example.com", primary: true }] }],
+    ["no number", { id: undefined }],
+    ["a number that isn't one", { id: "7" }],
+    ["a number too big to tell apart", { id: 2 ** 53 }],
+  ])("refuses an answer with %s, and doesn't blame the address", async (_name, change) => {
+    await expectRefused(await comeBack({ ...gitHubAnn, ...change }, github), "unable_to_get_user_info");
+    expect(await count(`auth."user"`)).toBe(0);
+  });
+
+  it("says the same when GitHub is down", async () => {
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) =>
+      new Request(input, init).url.startsWith("https://api.github.com")
+        ? Promise.resolve(Response.json({ message: "Down" }, { status: 503 }))
+        : working(input, init),
     );
+    try {
+      await expectRefused(await comeBack(gitHubAnn, github), "unable_to_get_user_info");
+    } finally {
+      vi.stubGlobal("fetch", working);
+    }
+  });
+
+  it("refuses an address with an account", async () => {
+    await comeBack(ann);
+    await db.owner.query("DELETE FROM auth.session");
+    await expectRefused(await comeBack(gitHubAnn, github), "account_not_linked");
+    expect(await count("auth.account")).toBe(1);
   });
 
   it("asks for nothing but the addresses, and each time who is signing in", async () => {
