@@ -79,6 +79,7 @@ export function NewDirect({
           older="none"
           onOlder={() => {}}
           unread={0}
+          isQuiet={false}
           newFrom={null}
           onLoadNew={() => {}}
           onLook={() => {}}

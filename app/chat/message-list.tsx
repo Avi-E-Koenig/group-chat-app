@@ -28,6 +28,8 @@ type Props = {
   older: ChannelView["older"];
   onOlder: () => void;
   unread: number;
+  /** The viewer's quiet hours: `unread` still decides where they land, but no count shows. */
+  isQuiet: boolean;
   newFrom: ChannelView["newFrom"];
   onLoadNew: () => void;
   onLook: (newestOnScreen: boolean) => void;
@@ -65,6 +67,7 @@ export function MessageList({
   older,
   onOlder,
   unread,
+  isQuiet,
   newFrom,
   onLoadNew,
   onLook,
@@ -563,10 +566,10 @@ export function MessageList({
             wantsLine.current = true;
             onLoadNew();
           }}
-          className={`${JUMP_BUTTON} top-3 bg-accent text-on-accent`}
+          className={`${JUMP_BUTTON} top-3 ${isQuiet ? PLAIN : LOUD}`}
         >
           <ArrowUp aria-hidden size={16} strokeWidth={1.75} />
-          {newLabel(newFrom.count)}
+          {isQuiet ? "Jump to the first new one" : newLabel(newFrom.count)}
         </button>
       )}
       {!atLatest && (
@@ -576,10 +579,10 @@ export function MessageList({
             toLatest();
             focusMessage(last?.key);
           }}
-          className={`${JUMP_BUTTON} bottom-3 ${unread > 0 ? "bg-accent text-on-accent" : "bg-club text-on-club hover:bg-club-active"}`}
+          className={`${JUMP_BUTTON} bottom-3 ${unread > 0 && !isQuiet ? LOUD : PLAIN}`}
         >
           <ArrowDown aria-hidden size={16} strokeWidth={1.75} />
-          {unread > 0 ? newLabel(unread) : "Jump to latest"}
+          {unread > 0 && !isQuiet ? newLabel(unread) : "Jump to latest"}
         </button>
       )}
     </div>
@@ -588,6 +591,8 @@ export function MessageList({
 
 const JUMP_BUTTON =
   "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
+const LOUD = "bg-accent text-on-accent";
+const PLAIN = "bg-club text-on-club hover:bg-club-active";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 
 function Body({ parts }: { parts: BodyPart[] }) {

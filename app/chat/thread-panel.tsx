@@ -11,6 +11,7 @@ import { Composer } from "./composer";
 import { MessageList } from "./message-list";
 import { StatusLine } from "./status-line";
 import { repliesLabel } from "./thread-summary";
+import { useQuiet } from "./use-quiet";
 
 type Props = {
   source: ChatSource;
@@ -40,6 +41,7 @@ export function ThreadPanel(props: Props) {
   const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const thread = source.thread(channelId, threadId);
   const view = useSyncExternalStore(thread.subscribe, thread.getView, thread.getView);
+  const isQuiet = useQuiet(source);
   const parent = view.messages[0] ?? (view.status === "loading" ? props.parent : undefined);
   const quote = parent && (parent.deleted ? "Message deleted" : bodyText(parseBody(parent.body, people, channels)));
 
@@ -91,6 +93,7 @@ export function ThreadPanel(props: Props) {
           older="none"
           onOlder={nothing}
           unread={view.unread}
+          isQuiet={isQuiet}
           newFrom={view.newFrom}
           onLoadNew={nothing}
           onLook={thread.looked}

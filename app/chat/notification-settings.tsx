@@ -32,6 +32,7 @@ function QuietHoursForm({ source, here }: { source: ChatSource; here: string }) 
   /** Only what they touched, so that the rest follows a change made on another device. */
   const [draft, setDraft] = useState<Partial<QuietHours>>({});
   const [state, setState] = useState<{ busy?: boolean; error?: string; said?: string }>({});
+  const saveButton = useRef<HTMLButtonElement>(null);
   const values = { ...(quietHours ?? { starts: "22:00", ends: "08:00", timeZone: here }), ...draft };
 
   function set(change: Partial<QuietHours>) {
@@ -48,14 +49,28 @@ function QuietHoursForm({ source, here }: { source: ChatSource; here: string }) 
     setState(isSaved ? { said } : { error: FAILED });
   }
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
+  /** What the form shows, once it makes sense. Null when it doesn't, and then the form says so. */
+  function check(): QuietHours | null {
     // Some browsers add seconds.
     const [starts, ends] = [values.starts.slice(0, 5), values.ends.slice(0, 5)];
-    if (starts && starts === ends) return setState({ error: "Choose an end that differs from the start." });
     const hours = parseQuietHours({ ...values, starts, ends });
-    if (!hours) return setState({ error: "Fill in both times." });
-    void save(hours, "Saved.");
+    if (!hours)
+      setState({
+        error: starts && starts === ends ? "Choose an end that differs from the start." : "Fill in both times.",
+      });
+    return hours;
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const hours = check();
+    if (hours) void save(hours, "Saved.");
+  }
+
+  /** For the buttons that go once they are pressed, and would take the focus with them. */
+  function saveFromButton(hours: QuietHours | null, said: string) {
+    saveButton.current?.focus();
+    void save(hours, said);
   }
 
   return (
@@ -101,9 +116,10 @@ function QuietHoursForm({ source, here }: { source: ChatSource; here: string }) 
             look="secondary"
             type="button"
             aria-disabled={state.busy}
-            onClick={() =>
-              void save({ ...quietHours, timeZone: here }, `They follow ${here.replaceAll("_", " ")} now.`)
-            }
+            onClick={() => {
+              const hours = check();
+              if (hours) saveFromButton({ ...hours, timeZone: here }, `They follow ${here.replaceAll("_", " ")} now.`);
+            }}
           >
             Use this device’s time zone
           </Button>
@@ -115,7 +131,7 @@ function QuietHoursForm({ source, here }: { source: ChatSource; here: string }) 
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" aria-disabled={state.busy}>
+        <Button ref={saveButton} type="submit" aria-disabled={state.busy}>
           {state.busy ? "Saving…" : quietHours ? "Save quiet hours" : "Turn on quiet hours"}
         </Button>
         {quietHours && (
@@ -123,11 +139,7 @@ function QuietHoursForm({ source, here }: { source: ChatSource; here: string }) 
             look="secondary"
             type="button"
             aria-disabled={state.busy}
-            onClick={(event) => {
-              // This button is about to go, and the focus with it.
-              event.currentTarget.form?.querySelector("button")?.focus();
-              void save(null, "Quiet hours are off.");
-            }}
+            onClick={() => saveFromButton(null, "Quiet hours are off.")}
           >
             Turn off
           </Button>
@@ -154,27 +166,44 @@ function Exceptions({ source }: { source: ChatSource }) {
             id: club.id,
             name: club.name,
             about: "The whole club is muted",
+            said: `${club.name} isn’t muted any more.`,
             reset: () => source.clubs.setClubMuted(club.id, false),
           },
         ]
       : []),
     ...[
-      ...club.channels
-        .filter(isOpen)
-        .map(({ id, level, name, isPrivate }) => ({ id, level, name: isPrivate ? name : `#${name}` })),
-      ...club.directMessages.map(({ id, level, personId }) => ({ id, level, name: nameOf(personId) })),
-    ].flatMap(({ id, level, name }) =>
+      ...club.channels.filter(isOpen).map(({ id, level, name, isPrivate }) => ({
+        id,
+        level,
+        name: isPrivate ? name : `#${name}`,
+        isStillMuted: club.isMuted,
+      })),
+      ...club.directMessages.map(({ id, level, personId }) => ({
+        id,
+        level,
+        name: nameOf(personId),
+        isStillMuted: false,
+      })),
+    ].flatMap(({ id, level, name, isStillMuted }) =>
       level && level !== "everything"
-        ? [{ id, name, about: `${LEVELS[level]} · ${club.name}`, reset: () => source.clubs.setLevel(id, "everything") }]
+        ? [
+            {
+              id,
+              name,
+              about: `${LEVELS[level]} · ${club.name}`,
+              said: `${name} is at “Everything” again.${isStillMuted ? ` ${club.name} is still muted.` : ""}`,
+              reset: () => source.clubs.setLevel(id, "everything"),
+            },
+          ]
         : [],
     ),
   ]);
 
-  async function reset({ name, reset }: (typeof items)[number]) {
+  async function reset({ said, reset }: (typeof items)[number]) {
     // Its row goes at once, and the focus with it.
     heading.current?.focus();
     setState({});
-    setState((await reset()) ? { said: `Everything from ${name} counts again.` } : { failed: true });
+    setState((await reset()) ? { said } : { failed: true });
   }
 
   return (

@@ -53,11 +53,16 @@ export function LevelControl({ source, club, channel, direct, label }: Props) {
     setFailed(!(await source.clubs.setLevel(id, next)));
   }
 
+  function reopen() {
+    setFailed(false);
+    setOpen(true);
+  }
+
   return (
-    <>
+    <div className="relative shrink-0">
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={reopen}
         title={`Notifications: ${LEVELS[level]}`}
         className="focus-ring grid size-11 shrink-0 place-items-center rounded-md hover:bg-club-active tablet:hover:bg-card"
       >
@@ -116,6 +121,18 @@ export function LevelControl({ source, club, channel, direct, label }: Props) {
           )}
         </Dialog>
       )}
-    </>
+      {/* They may close the dialog before the answer comes. */}
+      {failed && !open && (
+        <div
+          role="alert"
+          className="absolute top-full right-0 z-10 flex w-64 flex-col items-start gap-2 rounded-lg bg-ground p-3 text-sm text-danger shadow-lg ring-1 ring-rule [--focus-color:var(--club-ink)]"
+        >
+          Your choice for {label} wasn’t saved.
+          <Button look="secondary" onClick={reopen}>
+            Try again
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

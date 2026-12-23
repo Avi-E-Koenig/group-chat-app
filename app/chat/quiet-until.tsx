@@ -3,30 +3,23 @@ import { useEffect, useState } from "react";
 import type { Person } from "@/lib/domain/chat";
 import { wallTime } from "@/lib/domain/meetup";
 import type { ChatSource } from "@/lib/source/chat-source";
+import { followQuiet } from "@/lib/source/follow-quiet";
 import { useNow, viewerZone } from "./use-now";
 
-/**
- * Like "08:00", by the viewer's own clock, and null when they aren't quiet now. It asks when this appears and when they
- * come back to the tab: nothing tells anyone that someone else's quiet hours have begun.
- */
+/** Like "08:00", by the viewer's own clock, and null when they aren't quiet now. */
 export function useQuietUntil({ clubs }: ChatSource, personId: string): string | null {
-  const [found, setFound] = useState<{ personId: string; until: number } | null>(null);
-  useEffect(() => {
-    let isGone = false;
-    const look = async () => {
-      const until = await clubs.fetchQuietUntil(personId).catch(() => null);
-      if (!isGone) setFound(until === null ? null : { personId, until: Date.parse(until) });
-    };
-    const onVisible = () => document.visibilityState === "visible" && void look();
-    void look();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      isGone = true;
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [clubs, personId]);
+  const [found, setFound] = useState<{ personId: string; until: number | null } | null>(null);
+  useEffect(
+    () =>
+      followQuiet(
+        () => clubs.fetchQuietUntil(personId),
+        (until) => setFound({ personId, until }),
+      ),
+    [clubs, personId],
+  );
   const until = found?.personId === personId ? found.until : null;
-  const now = useNow(() => until);
+  // Once it has passed there is nothing left to wait for.
+  const now = useNow((now) => (until !== null && now < until ? until : null));
   return until === null || now === null || now >= until ? null : wallTime(until, viewerZone()).slice(11);
 }
 

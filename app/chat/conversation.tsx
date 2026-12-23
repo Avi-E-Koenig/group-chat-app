@@ -90,7 +90,8 @@ export function Conversation(props: Props) {
   const isPhone = !useMedia(TABLET);
   const width = isPhone ? "phone" : isOver ? "over" : "beside";
   const level = channel ? levelIn(club, channel) : (direct?.level ?? "everything");
-  const allThreads = litThreads(useUnreadThreads(source), channel?.id ?? "", { level, isQuiet: useQuiet(source) });
+  const isQuiet = useQuiet(source);
+  const allThreads = litThreads(useUnreadThreads(source), channel?.id ?? "", { level, isQuiet });
   const unreadThreads = [...allThreads].filter(([id]) => id !== threadId);
   const { frame, thread, openThread } = useThreadFocus(hasThread ? threadId : undefined, width, onThread);
 
@@ -137,6 +138,7 @@ export function Conversation(props: Props) {
               older={view.older}
               onOlder={opened.loadOlder}
               unread={view.unread}
+              isQuiet={isQuiet}
               newFrom={view.newFrom}
               onLoadNew={opened.loadNew}
               onLook={opened.looked}

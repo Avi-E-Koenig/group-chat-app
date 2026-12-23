@@ -34,12 +34,14 @@ async function setQuiet(page: Page, from: number, to: number) {
     const at = new Date(Date.now() + hours * 3_600_000);
     return [at.getHours(), at.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
   };
-  await page.getByLabel("From").fill(time(from));
-  await page.getByLabel("Until").fill(time(to));
+  // Once, because the minute can change meanwhile.
+  const [start, end] = [time(from), time(to)];
+  await page.getByLabel("From").fill(start);
+  await page.getByLabel("Until").fill(end);
   await page.getByRole("button", { name: /^(Turn on|Save) quiet hours$/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
-  await expect(page.getByLabel("From")).toHaveValue(time(from));
-  return time(to);
+  await expect(page.getByLabel("From")).toHaveValue(start);
+  return end;
 }
 
 test("a channel shows as much as its level lets through", async ({ page }) => {
@@ -77,10 +79,14 @@ test("the settings list what differs from the default, and take it back", async 
   await expect(list).toContainText("The whole club is muted");
   await expect(list).toContainText("Mentions only · Lockside Runners");
   await isSound(page);
-  await page.getByRole("button", { name: "Reset Lockside Runners" }).press("Enter");
+  await page.getByRole("button", { name: "Reset #thursday-run" }).press("Enter");
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "Clubs and channels" })).toBeFocused();
-  await page.getByRole("button", { name: "Reset #thursday-run" }).press("Enter");
+  // Its messages still don't count, so nothing may say that they do.
+  await expect(
+    page.getByText("#thursday-run is at “Everything” again. Lockside Runners is still muted."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reset Lockside Runners" }).press("Enter");
   await expect(page.getByText("Everything counts, everywhere.")).toBeVisible();
   await page.goBack();
   if (isPhone(page)) await page.goto(RUN);
@@ -103,6 +109,27 @@ test("quiet hours hide every count and leave names bold, until they end", async 
   await expect(club(page)).toHaveAccessibleName(/unread/);
 });
 
+test("quiet hours show no count over a conversation, and still know where they were", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/guest/settings");
+  await setQuiet(page, -1, 1);
+  await page.getByRole("link", { name: "Back to your clubs" }).click();
+  await toList(page);
+  await channel(page, "thursday-run").click();
+  const messages = page.getByRole("list", { name: "Messages", exact: true });
+  await messages.getByRole("article").first().focus();
+  await page.keyboard.press("Home");
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(jump).toBeVisible();
+  // Someone writes meanwhile.
+  await page.clock.runFor(30_000);
+  await expect(messages).toContainText("Head torch charged. See you at the bridge.");
+  await expect(jump).toBeVisible();
+  await expect(page.getByRole("button", { name: /new message/ })).toHaveCount(0);
+  await page.clock.fastForward("01:01:00");
+  await expect(page.getByRole("button", { name: /^\d+ new messages?$/ })).toBeVisible();
+});
+
 test("quiet hours say what is wrong with them, and can be turned off", async ({ page }) => {
   await page.goto("/guest/settings");
   await page.getByLabel("From").fill("08:00");
@@ -112,11 +139,22 @@ test("quiet hours say what is wrong with them, and can be turned off", async ({ 
   await page.getByLabel("Until").fill("09:00");
   await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
   await page.getByRole("button", { name: "Turn on quiet hours" }).click();
+  // Times they changed but didn't save go along, and are checked first.
+  await page.getByLabel("From").fill("09:00");
   await page.getByRole("button", { name: "Use this device’s time zone" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Choose an end that differs from the start.");
+  await page.getByLabel("From").fill("07:30");
+  await page.getByRole("button", { name: "Use this device’s time zone" }).press("Enter");
+  await expect(page.getByRole("button", { name: "Save quiet hours" })).toBeFocused();
+  await expect(page.getByLabel("From")).toHaveValue("07:30");
   await expect(page.getByRole("button", { name: "Use this device’s time zone" })).toHaveCount(0);
   await expect(page.getByLabel("Time zone")).toHaveValue(
     await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
   );
+  // Off again while the offer is there, which goes as well.
+  await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
+  await page.getByRole("button", { name: "Save quiet hours" }).click();
+  await expect(page.getByRole("button", { name: "Use this device’s time zone" })).toBeVisible();
   await page.getByRole("button", { name: "Turn off" }).click();
   await expect(page.getByRole("button", { name: "Turn on quiet hours" })).toBeFocused();
   await expect(page.getByRole("status").filter({ hasText: "Quiet hours are off." })).toBeVisible();
@@ -257,5 +295,68 @@ test("a canceled meet-up gets through a muted club and quiet hours, and a change
   await look();
   await expect(switcher).toHaveAccessibleName(/a meet-up you’re going to is canceled/);
   await isSound(ben.page);
+  await Promise.all([ann, ben].map(({ context }) => context.close()));
+});
+
+test("a level that couldn't be saved is said, also once the dialog is closed", async ({
+  browser,
+  baseURL,
+  viewport,
+}) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "makes accounts");
+  const { ann, ben, clubId, channelId } = await clubOfTwo({ browser, baseURL, viewport });
+  const { page } = ann;
+  await page.goto(`/app/${clubId}/${channelId}`);
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => (fail = resolve));
+  await page.route("**/api/channels/*/level", async (route) => {
+    await held;
+    await route.abort();
+  });
+  await setLevel(page, "Muted");
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Muted");
+  fail();
+  const alert = page.getByRole("main").getByRole("alert").filter({ hasText: "Your choice for #general wasn’t saved." });
+  await expect(alert).toBeVisible();
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
+  await isSound(page);
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await Promise.all([ann, ben].map(({ context }) => context.close()));
+});
+
+test("someone's quiet hours end on an open page without keeping it busy", async ({ browser, baseURL, viewport }) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "makes accounts");
+  const { ann, ben, clubId } = await clubOfTwo({ browser, baseURL, viewport });
+  const { page } = ben;
+  await page.addInitScript(() => {
+    const original = window.setTimeout;
+    const counted = Object.assign(window, { timers: 0 });
+    // Never within the same millisecond, where a loop would stop by luck.
+    window.setTimeout = ((run: () => void, delay = 0, ...rest: unknown[]) => {
+      counted.timers++;
+      return original(run, Math.max(delay, 2), ...rest);
+    }) as typeof original;
+  });
+  const timers = () => page.evaluate(() => (window as unknown as { timers: number }).timers);
+  expect(
+    await ann.send("post", `/api/clubs/${clubId}/messages`, {
+      personId: ben.id,
+      clientMsgId: crypto.randomUUID(),
+      body: "Hi",
+    }),
+  ).toBe(200);
+  const [{ directMessages }] = (await ben.get("/api/clubs")).clubs;
+  const until = Date.now() + 4_000;
+  await page.route("**/api/people/*/quiet", (route) =>
+    route.fulfill({ json: { until: new Date(until).toISOString() } }),
+  );
+  await page.goto(`/app/${clubId}/${directMessages[0].id}`);
+  await expect(page.getByText(/^Ann is quiet until/)).toBeVisible();
+  await expect(page.getByText(/^Ann is quiet until/)).toHaveCount(0);
+  const before = await timers();
+  await page.waitForTimeout(1_000);
+  expect((await timers()) - before).toBeLessThan(20);
   await Promise.all([ann, ben].map(({ context }) => context.close()));
 });
