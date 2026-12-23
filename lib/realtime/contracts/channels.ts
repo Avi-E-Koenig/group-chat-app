@@ -23,8 +23,7 @@ export function capabilityFor(
     ...clubIds.map((id): [string, Operation[]] => [clubChannel(id), ["subscribe", "presence"]]),
     ...conversationIds.flatMap((id): [string, Operation[]][] => [
       [hintsChannel(id), ["subscribe"]],
-      // Presence is for tabs still open from before it moved to the clubs. The next release can drop it.
-      [liveChannel(id), ["subscribe", "publish", "presence"]],
+      [liveChannel(id), ["subscribe", "publish"]],
     ]),
   ]);
 }

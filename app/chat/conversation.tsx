@@ -1,22 +1,26 @@
 "use client";
 
-import { Lock, WifiOff } from "lucide-react";
-import { useMemo } from "react";
+import { Lock } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
 import type { Club, DirectMessage, OpenChannel, Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
 import { ChannelDetails } from "./channel-details";
-import { Composer } from "./composer";
+import { Composer, LINK_BUTTON } from "./composer";
 import { ConversationHeader } from "./conversation-header";
 import type { Tally } from "./count-badge";
 import { DirectTitle } from "./direct-title";
 import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { FORMER_MEMBER } from "./people-list";
-import { typingText } from "./typing-text";
+import { StatusLine } from "./status-line";
+import { ThreadPanel } from "./thread-panel";
+import { UnreadThreads } from "./thread-summary";
 import { useChannel } from "./use-channel";
+import { TABLET, useMedia, WIDE } from "./use-media";
 import { usePresent } from "./use-presence";
+import { useUnreadThreads } from "./use-unread";
 
 type Props = {
   source: ChatSource;
@@ -36,6 +40,10 @@ type Props = {
   autoFocus?: boolean;
   /** Written before the conversation existed, and not sent yet. */
   initial?: Draft;
+  /** The message whose thread is open. */
+  threadId?: string;
+  /** Opens a thread, or closes it. */
+  onThread: (threadId: string | null) => void;
 };
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
@@ -53,6 +61,8 @@ export function Conversation(props: Props) {
     onPerson,
     autoFocus,
     initial,
+    threadId,
+    onThread,
   } = props;
   const [view, opened] = useChannel(source, (channel ?? direct)!.id);
   const other = (direct?.personId && props.people.get(direct.personId)) || FORMER_MEMBER;
@@ -70,105 +80,168 @@ export function Conversation(props: Props) {
   const memberIds = channel ? channel.memberIds : [source.viewerId, other.id];
   const suggestFrom = { people, memberIds, viewerId: source.viewerId, channels: mentionable };
   const label = !channel ? other.name : channel.isPrivate ? channel.name : `#${channel.name}`;
+  const hasThread = threadId !== undefined && channel !== undefined && view.status !== "no-access";
+  // Below `wide` the thread lies over the conversation, and on phones it covers all of it.
+  const isOver = !useMedia(WIDE);
+  const isPhone = !useMedia(TABLET);
+  const width = isPhone ? "phone" : isOver ? "over" : "beside";
+  const allThreads = useUnreadThreads(source);
+  const unreadThreads = [...allThreads].filter(([id, { channelId }]) => channelId === channel?.id && id !== threadId);
+  const { frame, thread, openThread } = useThreadFocus(hasThread ? threadId : undefined, width, onThread);
 
   return (
-    <section aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground text-ink">
-      <ConversationHeader
-        title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
-        topic={channel?.topic}
-        unreadElsewhere={unreadElsewhere}
-        {...{ onBack, onList, isListOpen }}
+    <div ref={frame} className="relative isolate flex min-h-0 min-w-0 flex-1">
+      <section
+        aria-label={label}
+        inert={hasThread && isOver}
+        className="flex min-h-0 min-w-0 flex-1 flex-col bg-ground text-ink"
       >
-        {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
-      </ConversationHeader>
-      {channel && <MeetupRow {...{ source, club, channel, people }} />}
-
-      {online.length > 0 && (
-        <p
-          data-testid="online"
-          className="truncate border-b border-rule px-4 py-2 text-sm text-ink-2 tablet:px-6 desktop:px-8"
+        <ConversationHeader
+          title={channel ? <ChannelTitle channel={channel} /> : <DirectTitle person={other} />}
+          topic={channel?.topic}
+          unreadElsewhere={unreadElsewhere}
+          {...{ onBack, onList, isListOpen }}
         >
-          <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full bg-presence" />
-          <span className="font-semibold text-ink">{online.length} online</span>{" "}
-          {online.map((id) => (id === source.viewerId ? "you" : nameOf(id))).join(", ")}
-        </p>
-      )}
+          {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
+        </ConversationHeader>
+        {channel && <MeetupRow {...{ source, club, channel, people }} />}
 
-      {view.status === "ready" ? (
-        view.messages.length > 0 ? (
-          <MessageList
-            messages={view.messages}
-            viewerId={source.viewerId}
-            people={people}
-            channels={mentionable}
-            older={view.older}
-            onOlder={opened.loadOlder}
-            unread={view.unread}
-            newFrom={view.newFrom}
-            onLoadNew={opened.loadNew}
-            onLook={opened.looked}
-            onRetry={opened.retry}
-            onDiscard={opened.discard}
-            onEdit={opened.edit}
-            onDelete={opened.remove}
-            onReact={opened.react}
-            mayDeleteAny={channel !== undefined && club.role !== "member"}
-            onPerson={onPerson}
-            isClosed={isClosed}
-            suggestFrom={suggestFrom}
-          />
-        ) : (
-          <p className="flex flex-1 items-end px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
-            This is the start of {label}.
+        <UnreadThreads threads={unreadThreads} onOpen={openThread} />
+
+        {online.length > 0 && (
+          <p
+            data-testid="online"
+            className="truncate border-b border-rule px-4 py-2 text-sm text-ink-2 tablet:px-6 desktop:px-8"
+          >
+            <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full bg-presence" />
+            <span className="font-semibold text-ink">{online.length} online</span>{" "}
+            {online.map((id) => (id === source.viewerId ? "you" : nameOf(id))).join(", ")}
           </p>
-        )
-      ) : (
-        <p className="flex-1 px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
-          {view.status === "loading" ? "Loading messages…" : "This isn’t open to you any more."}
-        </p>
-      )}
-      <p role="status" className="sr-only">
-        {view.connection === "offline" ? "You’re offline" : view.connection === "reconnecting" ? "Reconnecting" : ""}
-      </p>
-      <Announcer view={view} viewerId={source.viewerId} people={people} channels={mentionable} />
+        )}
 
-      <p className="flex h-7 items-center gap-2 px-4 text-xs text-ink-2 tablet:px-6 desktop:px-8">
-        {view.connection === "connected" ? (
-          view.typing.length > 0 && (
-            <>
-              <span aria-hidden className="typing-dots flex gap-0.75 rounded-md bg-card px-2 py-1.5">
-                <i />
-                <i />
-                <i />
-              </span>
-              {typingText(view.typing.map(nameOf))}
-            </>
+        {view.status === "ready" ? (
+          view.messages.length > 0 ? (
+            <MessageList
+              messages={view.messages}
+              viewerId={source.viewerId}
+              people={people}
+              channels={mentionable}
+              older={view.older}
+              onOlder={opened.loadOlder}
+              unread={view.unread}
+              newFrom={view.newFrom}
+              onLoadNew={opened.loadNew}
+              onLook={opened.looked}
+              onRetry={opened.retry}
+              onDiscard={opened.discard}
+              onEdit={opened.edit}
+              onDelete={opened.remove}
+              onReact={opened.react}
+              mayDeleteAny={channel !== undefined && club.role !== "member"}
+              onPerson={onPerson}
+              isClosed={isClosed}
+              suggestFrom={suggestFrom}
+              threads={channel && { unread: allThreads, onOpen: openThread }}
+              isCovered={hasThread && isOver}
+            />
+          ) : (
+            <p className="flex flex-1 items-end px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
+              {view.older === "none" ? (
+                `This is the start of ${label}.`
+              ) : view.older === "failed" ? (
+                // One busy thread can fill the whole first page.
+                <button type="button" onClick={opened.loadOlder} className={LINK_BUTTON}>
+                  Older messages didn’t load. Try again
+                </button>
+              ) : (
+                "Loading messages…"
+              )}
+            </p>
           )
         ) : (
-          <>
-            <WifiOff aria-hidden size={14} strokeWidth={1.75} />
-            {view.connection === "offline" ? "You’re offline. New messages will wait." : "Reconnecting…"}
-          </>
+          <p className="flex-1 px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">
+            {view.status === "loading" ? "Loading messages…" : "This isn’t open to you any more."}
+          </p>
         )}
-      </p>
-      {isClosed ? (
-        <p className="border-t border-rule px-4 py-4 text-sm text-ink-2 tablet:px-6 desktop:px-8">
-          They’ve left the club, so nobody can write here any more. You can still read it.
-        </p>
-      ) : (
-        view.status !== "no-access" && (
-          <Composer
-            to={label}
-            suggestFrom={suggestFrom}
-            onSend={opened.send}
-            onTyped={opened.typed}
-            autoFocus={autoFocus}
-            initial={initial}
+        <Announcer view={view} viewerId={source.viewerId} people={people} channels={mentionable} />
+
+        <StatusLine connection={view.connection} typing={view.typing.map(nameOf)} />
+        {isClosed ? (
+          <p className="border-t border-rule px-4 py-4 text-sm text-ink-2 tablet:px-6 desktop:px-8">
+            They’ve left the club, so nobody can write here any more. You can still read it.
+          </p>
+        ) : (
+          view.status !== "no-access" && (
+            <Composer
+              to={label}
+              suggestFrom={suggestFrom}
+              onSend={opened.send}
+              onTyped={opened.typed}
+              autoFocus={autoFocus}
+              initial={initial}
+            />
+          )
+        )}
+      </section>
+      {hasThread && (
+        <>
+          {/* Escape does the same by keyboard. */}
+          <div
+            onClick={() => onThread(null)}
+            className="absolute inset-0 z-10 hidden bg-shell/40 tablet:block wide:hidden"
           />
-        )
+          <ThreadPanel
+            key={threadId}
+            {...{ source, threadId, label, people, suggestFrom, isOver, onPerson }}
+            channelId={channel.id}
+            parent={view.messages.find(({ id }) => id === threadId)}
+            channels={mentionable}
+            frame={thread}
+            onClose={() => onThread(null)}
+          />
+        </>
       )}
-    </section>
+    </div>
   );
+}
+
+/** Opening a thread moves the focus into it, and closing it gives the focus back to the message it hangs from. */
+function useThreadFocus(threadId: string | undefined, width: string, onThread: (threadId: string) => void) {
+  const frame = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLElement>(null);
+  /** They chose it here. After a reload, or Back, the focus stays where the browser puts it. */
+  const isAsked = useRef(false);
+  const before = useRef(threadId);
+  useEffect(() => {
+    const closed = before.current;
+    before.current = threadId;
+    if (threadId !== undefined) {
+      if (!isAsked.current) return;
+      isAsked.current = false;
+      focusClose(thread.current);
+      return;
+    }
+    if (closed === undefined || !isFocusLost()) return;
+    const find = (selector: string) => frame.current?.querySelector<HTMLElement>(selector);
+    (find(`[data-thread="${CSS.escape(closed)}"]`) ?? find('[data-message][tabindex="0"]'))?.focus();
+  }, [threadId]);
+  // Another width can hide the button that had the focus, or put the conversation out of reach.
+  const wasWidth = useRef(width);
+  useEffect(() => {
+    if (wasWidth.current === width) return;
+    wasWidth.current = width;
+    if (!thread.current) return;
+    // The browser lets go of what can't be focused any more only after drawing the page.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => isFocusLost() && focusClose(thread.current));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [width]);
+  function openThread(id: string) {
+    isAsked.current = true;
+    onThread(id);
+  }
+  return { frame, thread, openThread };
 }
 
 const ChannelTitle = ({ channel }: { channel: OpenChannel }) => (
@@ -183,3 +256,10 @@ const ChannelTitle = ({ channel }: { channel: OpenChannel }) => (
     {channel.name}
   </>
 );
+
+const isFocusLost = () => !document.activeElement || document.activeElement === document.body;
+
+/** One for phones and one for the rest. The hidden one can't take the focus. */
+function focusClose(thread: HTMLElement | null) {
+  for (const button of thread?.querySelectorAll<HTMLElement>("[data-close-thread]") ?? []) button.focus();
+}

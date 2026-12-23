@@ -54,6 +54,10 @@ function open(
     react: vi.fn<Backend["react"]>(async ({ emoji, on }) =>
       row(1, { rev: 1, ...(on && { reactions: [{ emoji, by: ["ann"] }] }) }),
     ),
+    fetchThread: vi.fn<Backend["fetchThread"]>(async () => {
+      throw new NoAccess();
+    }),
+    markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),
@@ -618,5 +622,79 @@ describe("reacting", () => {
     expect(await page.channel.react("m1", "🔥", true)).toBe(false);
     await flush();
     expect(page.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
+  });
+});
+
+describe("an open thread", () => {
+  const stub = (seq: number, rev = 0) => row(seq, { parentId: "m1", body: "", rev });
+  const page = (seqs: number[], latestSeq: number) => ({
+    parent: row(1),
+    replies: seqs.map((seq) => row(seq, { parentId: "m1" })),
+    hasEarlier: false,
+    latestSeq,
+    readSeq: null,
+  });
+
+  async function openThread() {
+    const t = open();
+    await flush();
+    t.backend.fetchThread.mockResolvedValue(page([2], 2));
+    const thread = t.source.thread("open", "m1");
+    thread.subscribe(() => {});
+    await flush();
+    const arrives = async (...rows: Row[]) => {
+      t.backend.fetchMessages.mockResolvedValueOnce({ rows, latestSeq: rows.at(-1)!.seq });
+      t.hear({ type: "hint", seq: rows.at(-1)!.seq });
+      await flush();
+    };
+    const seqs = () => thread.getView().messages.map(({ id }) => id);
+    return { ...t, thread, arrives, seqs };
+  }
+
+  it("asks once more when a reply arrives during a request, and not when the answer has it", async () => {
+    const t = await openThread();
+    let answer!: (page: Awaited<ReturnType<Backend["fetchThread"]>>) => void;
+    const wait = () => t.backend.fetchThread.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.backend.fetchThread.mockClear();
+    wait();
+    await t.arrives(stub(2), stub(3));
+    await t.arrives(stub(4));
+    expect(t.backend.fetchThread).toHaveBeenCalledTimes(1);
+    t.backend.fetchThread.mockResolvedValue(page([2, 3, 4], 4));
+    answer(page([2, 3], 3));
+    await flush();
+    expect(t.seqs()).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(t.backend.fetchThread).toHaveBeenCalledTimes(2);
+    wait();
+    await t.arrives(stub(5));
+    await t.arrives(stub(6));
+    answer(page([2, 3, 4, 5, 6], 6));
+    await flush();
+    expect(t.backend.fetchThread).toHaveBeenCalledTimes(3);
+  });
+
+  it("takes no notice of other messages", async () => {
+    const t = await openThread();
+    t.backend.fetchThread.mockClear();
+    await t.arrives(stub(2), row(3));
+    await t.arrives(row(4, { parentId: "m3", body: "" }));
+    expect(t.backend.fetchThread).not.toHaveBeenCalled();
+  });
+
+  it("doesn't miss a reply that arrives while access comes back", async () => {
+    const t = await openThread();
+    t.backend.fetchThread.mockRejectedValueOnce(new NoAccess());
+    t.hear({ type: "resync" });
+    await flush();
+    expect(t.thread.getView()).toMatchObject({ status: "no-access", messages: [] });
+    let answer!: (page: Awaited<ReturnType<Backend["fetchThread"]>>) => void;
+    t.backend.fetchThread.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.hear({ type: "resync" });
+    await flush();
+    await t.arrives(stub(2), stub(3));
+    t.backend.fetchThread.mockResolvedValue(page([2, 3], 3));
+    answer(page([2], 2));
+    await flush();
+    expect(t.seqs()).toEqual(["m1", "m2", "m3"]);
   });
 });

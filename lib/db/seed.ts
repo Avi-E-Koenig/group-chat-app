@@ -9,7 +9,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * profiles without a sign-in, and the first person let in owns it. Safe to repeat: an existing club is kept, and only
  * missing members are added.
  *
- * It starts from the guest data, which has already dropped agents, replies and anything private.
+ * It starts from the guest data, which has already dropped agents and anything private.
  */
 export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: string[]): Promise<void> {
   const data = guestData();
@@ -58,17 +58,30 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
           [conversationId, clubId],
         );
         const messages = data.messages[channelId]!;
-        for (const { seq, authorId, body, createdAt, reactions = [] } of messages) {
+        for (const { id, seq, authorId, body, createdAt, parentId, reactions = [] } of messages) {
           const { rows } = await client.query(
-            "INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at) VALUES ($1, $2, $3, uuidv7(), $4, $5) RETURNING id",
+            "INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at, parent_id) VALUES ($1, $2, $3, uuidv7(), $4, $5, $6) RETURNING id",
             [
               conversationId,
               seq,
               ids.get(authorId),
               body.replace(/<([@#])([\w-]+)>/g, (_, kind, id) => `<${kind}${ids.get(id) ?? id}>`),
               new Date(Date.parse(createdAt) + shift),
+              // It comes after what it answers.
+              parentId ? ids.get(parentId) : null,
             ],
           );
+          ids.set(id, rows[0].id);
+          if (parentId) {
+            await client.query(
+              `INSERT INTO thread_members (thread_id, conversation_id, profile_id, last_read_seq)
+               SELECT p.id, p.conversation_id, person, $3 - 1
+                 FROM messages p, unnest(ARRAY[p.author_id, $2]) AS people (person)
+                 WHERE p.id = $1
+               ON CONFLICT DO NOTHING`,
+              [ids.get(parentId), ids.get(authorId), seq],
+            );
+          }
           for (const { emoji, by } of reactions) {
             for (const personId of by.filter((id) => ids.has(id))) {
               await client.query("INSERT INTO message_reactions (message_id, emoji, profile_id) VALUES ($1, $2, $3)", [

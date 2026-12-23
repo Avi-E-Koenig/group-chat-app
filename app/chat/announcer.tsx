@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
 import type { Person } from "@/lib/domain/chat";
-import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
+import type { ViewMessage } from "@/lib/source/chat-source";
 
 const GATHER_MS = 1000;
 
@@ -16,6 +16,9 @@ export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) 
   const known = useRef<Map<string, ViewMessage["state"]> | null>(null);
   const waiting = useRef<string[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // The same goes for what was read out last: a screen reader can still find it.
+  if (view.status !== "ready" && spoken.text) setSpoken({ id: spoken.id + 1, text: "" });
 
   useEffect(() => {
     if (view.status !== "ready") {
@@ -67,7 +70,7 @@ export function Announcer({ view, viewerId, people, channels }: AnnouncerProps) 
 }
 
 type AnnouncerProps = {
-  view: ChannelView;
+  view: { status: string; messages: ViewMessage[] };
   viewerId: string;
   people: ReadonlyMap<string, Person>;
   channels: readonly Mentionable[];

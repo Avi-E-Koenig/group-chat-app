@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Ellipsis, type LucideIcon, Pencil, SmilePlus, Trash2, Users } from "lucide-react";
+import { Copy, Ellipsis, type LucideIcon, MessagesSquare, Pencil, SmilePlus, Trash2, Users } from "lucide-react";
 import { DropdownMenu, Popover, Toolbar } from "radix-ui";
 import { useRef, useState } from "react";
 import { Dialog } from "@/app/ui/dialog";
@@ -12,6 +12,7 @@ export type MessageActions = {
   reactions: readonly Reaction[];
   viewerId: string;
   onReact?: (emoji: string, on: boolean) => void;
+  onThread?: () => void;
   onCopy: () => void;
   onWhoReacted?: () => void;
   onEdit?: () => void;
@@ -20,7 +21,8 @@ export type MessageActions = {
 
 type Item = { label: string; Icon: LucideIcon; run: () => void; isDanger?: boolean };
 
-const itemsOf = ({ onCopy, onWhoReacted, onEdit, onDelete }: MessageActions): Item[] => [
+const itemsOf = ({ onThread, onCopy, onWhoReacted, onEdit, onDelete }: MessageActions): Item[] => [
+  ...(onThread ? [{ label: "Open thread", Icon: MessagesSquare, run: onThread }] : []),
   { label: "Copy text", Icon: Copy, run: onCopy },
   ...(onWhoReacted ? [{ label: "Who reacted", Icon: Users, run: onWhoReacted }] : []),
   ...(onEdit ? [{ label: "Edit message", Icon: Pencil, run: onEdit }] : []),

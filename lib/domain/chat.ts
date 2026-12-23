@@ -75,10 +75,22 @@ export type Row = {
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */
   clientMsgId?: string;
+  /** What it is a reply to. In a channel's pages, replies are stubs. */
+  parentId?: string;
 };
 
+/**
+ * What the channel needs to know of a reply: that its seq isn't missing, and what its parent says about the thread. The
+ * text stays in the thread.
+ */
+export const stubOf = ({ id, seq, authorId, createdAt, deleted, rev, parentId }: Row): Row => ({
+  ...{ id, seq, authorId, createdAt, deleted, rev, parentId },
+  body: "",
+  edited: false,
+});
+
 export const MAX_BODY = 4000;
-/** How many messages load at a time. */
+/** How many of the channel's messages load at a time. The replies in between come on top, up to `MAX_PAGE` rows. */
 export const PAGE_SIZE = 50;
 /** Up to this many new messages load at once when a channel opens, so it can start at the first of them. */
 export const MAX_NEW_LOADED = 200;
@@ -89,25 +101,31 @@ export const COUNT_LIMIT = 100;
 
 export const countLabel = (count: number): string => (count >= COUNT_LIMIT ? `${COUNT_LIMIT - 1}+` : String(count));
 
-/** Where someone stands in a channel. Their own messages and deleted ones don't count. */
-export type Unread = {
-  channelId: string;
+type Position = {
   latestSeq: number;
   readSeq: number;
   count: number;
   /** How many of those mention them. */
   mentions: number;
 };
+/** Where someone stands in a channel. Their own messages, deleted ones and replies don't count. */
+export type Unread = Position & {
+  channelId: string;
+  /** Threads they are in with something unread, the newest first. Left out when there are none. */
+  threads?: ThreadUnread[];
+};
+/** The same for a thread. `id` is the message it hangs from, and `latestSeq` the newest reply that counts. */
+export type ThreadUnread = Position & { id: string };
 
-/** The seq the first page starts at: the newest page, or further back if that shows where the new messages begin. */
-export function firstPageStart({ latestSeq, readSeq, count }: Pick<Unread, "latestSeq" | "readSeq" | "count">): number {
-  const newest = latestSeq - PAGE_SIZE + 1;
-  const reachable = count > 0 && latestSeq - readSeq <= MAX_NEW_LOADED;
-  return Math.max(1, reachable ? Math.min(newest, readSeq + 1 - NEW_CONTEXT) : newest);
-}
-
-/** The most messages one request returns. */
+/** The most rows one request returns. */
 export const MAX_PAGE = 500;
+
+/**
+ * The seq a page starts at when it ends at `end`. `starts` are the seqs it should reach back to. A busy thread can put
+ * so many replies in between that there is no room for that.
+ */
+export const pageStart = (end: number, ...starts: number[]): number =>
+  Math.max(1, end - MAX_PAGE + 1, Math.min(...starts));
 
 export const isOpen = <Channel extends { name?: string }>(
   channel: Channel,
@@ -115,3 +133,15 @@ export const isOpen = <Channel extends { name?: string }>(
 
 /** `unread` comes with the first page only, from the same moment as the rows. */
 export type Page = { rows: Row[]; latestSeq: number; unread?: Pick<Unread, "readSeq" | "count"> };
+
+/** A thread, all from the same moment. */
+export type ThreadPage = {
+  parent: Row;
+  /** With their text, oldest first. The newest `MAX_PAGE` of them. */
+  replies: Row[];
+  hasEarlier: boolean;
+  /** The channel's newest seq, so a reply that is heard of later can be told from one left out here. */
+  latestSeq: number;
+  /** How far the viewer has read in it. Null when they aren't in this thread. */
+  readSeq: number | null;
+};

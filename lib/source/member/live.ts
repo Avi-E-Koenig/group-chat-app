@@ -1,6 +1,6 @@
 import { createClient, type PresenceMessage, type RealtimeChannel } from "@ably/pubsub-device";
 import { clubChannel, hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
-import { type Hint, parseHint, parseReadNotice } from "../../realtime/contracts/hint.ts";
+import { type Hint, parseHint, parseReadNotice, parseThreadReadNotice } from "../../realtime/contracts/hint.ts";
 import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
 import type { PresenceState } from "../presence.ts";
 import { watchIdle } from "../idle.ts";
@@ -222,6 +222,11 @@ export function createLive(
         if (notice) listen(notice);
       };
       own.subscribe("read", onRead).catch(ignore);
+      const onThreadRead = ({ data }: { data?: unknown }) => {
+        const notice = parseThreadReadNotice(data);
+        if (notice) listen(notice);
+      };
+      own.subscribe("thread-read", onThreadRead).catch(ignore);
       const stopWaking = onWake(clubsChanged);
 
       function follow(channelIds: string[]) {
@@ -246,6 +251,7 @@ export function createLive(
           own.off(clubsChanged);
           own.unsubscribe("clubs", clubsChanged);
           own.unsubscribe("read", onRead);
+          own.unsubscribe("thread-read", onThreadRead);
           own.detach().catch(ignore);
           release();
         },

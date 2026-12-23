@@ -1,11 +1,15 @@
 import {
   COUNT_LIMIT,
-  firstPageStart,
   isOpen,
   MAX_BODY,
+  MAX_NEW_LOADED,
   MAX_PAGE,
+  NEW_CONTEXT,
   PAGE_SIZE,
+  pageStart,
   type Row,
+  stubOf,
+  type ThreadUnread,
   type Unread,
 } from "../../domain/chat.ts";
 import { wallTime } from "../../domain/meetup.ts";
@@ -49,6 +53,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   const presenceWatchers = new Set<() => void>();
   let started = false;
   const read = new Map(Object.entries(data.read));
+  /** The threads the guest is in, by the message they hang from, with how far they have read. */
+  const threadRead = new Map<string, number>();
   const watchers = new Set<(event: WatchEvent) => void>();
 
   function tell(event: BackendEvent, channelId?: string) {
@@ -57,8 +63,15 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 
   const guestClubs = createGuestClubs(data, {
     onNew: (channelId) => messages.set(channelId, []),
-    onGone: (channelId) => messages.delete(channelId),
-    onJoin: (channelId) => read.set(channelId, messages.get(channelId)?.length ?? 0),
+    onGone(channelId) {
+      leaveThreads(channelId);
+      messages.delete(channelId);
+    },
+    onJoin(channelId) {
+      // Coming back doesn't bring old marks back.
+      leaveThreads(channelId);
+      read.set(channelId, messages.get(channelId)?.length ?? 0);
+    },
     onSend: (message) => void send(message),
   });
 
@@ -68,7 +81,20 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     return rows;
   }
 
-  function store(channelId: string, message: Pick<Row, "id" | "authorId" | "body" | "clientMsgId">): Row {
+  function leaveThreads(channelId: string) {
+    for (const { id } of messages.get(channelId) ?? []) threadRead.delete(id);
+  }
+
+  /** As in the database: whoever is answered, answers or is mentioned is in the thread, from that reply on. */
+  function joinThread(channelId: string, { parentId, authorId, body, seq }: Row) {
+    if (!parentId || threadRead.has(parentId) || !guestClubs.isIn(channelId)) return;
+    const isAnswered = messages.get(channelId)!.find(({ id }) => id === parentId)?.authorId === data.viewerId;
+    if (isAnswered || authorId === data.viewerId || mentionsGuest(body)) threadRead.set(parentId, seq - 1);
+  }
+  const mentionsGuest = (body: string) => body.includes(`<@${data.viewerId}>`);
+
+  type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId">;
+  function store(channelId: string, message: NewMessage): Row {
     // Not `rowsOf`: people go on talking in a public channel the guest has left.
     const rows = messages.get(channelId);
     if (!rows) throw new NoAccess();
@@ -81,6 +107,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       rev: 0,
     };
     rows.push(row);
+    joinThread(channelId, row);
     for (const listen of watchers) listen({ type: "changed" });
     return row;
   }
@@ -117,10 +144,29 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   function unreadIn(channelId: string): Unread {
     const rows = rowsOf(channelId);
     const readSeq = read.get(channelId) ?? 0;
-    const unread = rows.filter(({ seq, authorId, deleted }) => seq > readSeq && authorId !== data.viewerId && !deleted);
-    const mentions = unread.filter(({ body }) => body.includes(`<@${data.viewerId}>`)).length;
-    return { channelId, latestSeq: rows.length, readSeq, count: Math.min(unread.length, COUNT_LIMIT), mentions };
+    const newIn = (threadId: string | undefined, after: number) => {
+      const found = rows.filter(
+        ({ seq, authorId, deleted, parentId }) =>
+          seq > after && parentId === threadId && authorId !== data.viewerId && !deleted,
+      );
+      const mentions = found.filter(({ body }) => mentionsGuest(body)).length;
+      return { latestSeq: found.at(-1)?.seq ?? 0, count: Math.min(found.length, COUNT_LIMIT), mentions };
+    };
+    const threads = rows
+      .flatMap(({ id }): ThreadUnread[] => {
+        const readSeq = threadRead.get(id);
+        return readSeq === undefined ? [] : [{ id, readSeq, ...newIn(id, readSeq) }];
+      })
+      .filter(({ count }) => count > 0)
+      .toSorted((a, b) => b.latestSeq - a.latestSeq);
+    const own = { channelId, readSeq, ...newIn(undefined, readSeq), latestSeq: rows.length };
+    return threads.length > 0 ? { ...own, threads } : own;
   }
+
+  /** The seq of the last of the `count` channel messages before a seq, or 1 when there are fewer. */
+  const seqBack = (rows: Row[], before: number, count: number) =>
+    rows.filter(({ seq, parentId }) => seq < before && !parentId).at(-count)?.seq ?? 1;
+  const asPage = (rows: Row[]) => rows.map((row) => (row.parentId ? stubOf(row) : row));
 
   /** Stores first and then only hints, exactly like the server, so scripted and real messages take one path. */
   function play(event: ScriptEvent) {
@@ -159,15 +205,34 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 
     async fetchMessages(channelId, after) {
       const rows = rowsOf(channelId);
-      if (after !== null) return { rows: rows.slice(after, after + PAGE_SIZE), latestSeq: rows.length };
+      const latestSeq = rows.length;
+      if (after !== null) return { rows: asPage(rows.slice(after, after + PAGE_SIZE)), latestSeq };
       const unread = unreadIn(channelId);
-      return { rows: rows.slice(firstPageStart(unread) - 1), latestSeq: rows.length, unread };
+      const { readSeq, count } = unread;
+      const starts = [seqBack(rows, latestSeq + 1, PAGE_SIZE)];
+      const fresh = rows.filter(({ seq, parentId }) => seq > readSeq && !parentId).length;
+      if (count > 0 && fresh <= MAX_NEW_LOADED) starts.push(seqBack(rows, readSeq + 1, NEW_CONTEXT));
+      return { rows: asPage(rows.slice(pageStart(latestSeq, ...starts) - 1)), latestSeq, unread };
     },
 
     async fetchOlder(channelId, before, from) {
-      const end = before - 1;
-      const start = from === null ? end - PAGE_SIZE : Math.max(from - 1, end - MAX_PAGE);
-      return { rows: rowsOf(channelId).slice(Math.max(0, start), end) };
+      const rows = rowsOf(channelId);
+      const start = pageStart(before - 1, from ?? seqBack(rows, before, PAGE_SIZE));
+      return { rows: asPage(rows.slice(start - 1, before - 1)) };
+    },
+
+    async fetchThread(channelId, threadId) {
+      const rows = rowsOf(channelId);
+      const parent = rows.find(({ id, parentId }) => id === threadId && !parentId);
+      const replies = rows.filter(({ parentId }) => parentId === threadId);
+      if (!parent || guestClubs.isDirect(channelId) || (parent.deleted && replies.length === 0)) throw new NoAccess();
+      return {
+        parent,
+        replies: replies.slice(-MAX_PAGE),
+        hasEarlier: replies.length > MAX_PAGE,
+        latestSeq: rows.length,
+        readSeq: threadRead.get(threadId) ?? null,
+      };
     },
 
     fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),
@@ -175,6 +240,11 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     async markRead(channelId, seq) {
       const { readSeq, latestSeq } = unreadIn(channelId);
       read.set(channelId, Math.max(readSeq, Math.min(seq, latestSeq)));
+    },
+
+    async markThreadRead(channelId, threadId, seq) {
+      const readSeq = threadRead.get(threadId);
+      if (readSeq !== undefined) threadRead.set(threadId, Math.max(readSeq, Math.min(seq, rowsOf(channelId).length)));
     },
 
     watch(listen) {

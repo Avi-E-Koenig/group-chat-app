@@ -42,3 +42,16 @@ export function parseReadNotice(payload: unknown): ReadNotice | null {
   if (type !== "read" || !isId(channelId) || !isSeq(seq)) return null;
   return { type, channelId, seq };
 }
+
+/**
+ * The same for a thread. It has an event of its own: an extra field on the one above would make a tab that is still open
+ * from before threads mark the whole channel as read.
+ */
+export type ThreadReadNotice = { type: "thread"; channelId: string; threadId: string; seq: number };
+
+export function parseThreadReadNotice(payload: unknown): ThreadReadNotice | null {
+  if (typeof payload !== "object" || payload === null) return null;
+  const { type, channelId, threadId, seq } = payload as Record<string, unknown>;
+  if (type !== "thread" || !isId(channelId) || !isId(threadId) || !isSeq(seq)) return null;
+  return { type, channelId, threadId, seq };
+}

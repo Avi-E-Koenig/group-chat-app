@@ -6,9 +6,11 @@ import {
   deleteMessage,
   editMessage,
   markRead,
+  markThreadRead,
   NotAMember,
   readOlder,
   readPage,
+  readThread,
   reactToMessage,
   readUnread,
   sendDirect,
@@ -18,7 +20,7 @@ import {
 import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
-import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../../db/testing.ts";
+import { createTestDb, newClientId, reply, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
 import type { Row } from "../../domain/chat.ts";
 import { type BackendEvent, createChatSource, NoAccess, type WatchEvent } from "../chat-source.ts";
@@ -116,6 +118,13 @@ describeChatSource("member", async () => {
           runAs(db.app, "cat", (tx) => readOlder(tx, id, before, from), SNAPSHOT).catch((error: unknown) => {
             throw error instanceof NotAMember ? new NoAccess() : error;
           }),
+        fetchThread: (id, threadId) =>
+          runAs(db.app, "cat", (tx) => readThread(tx, id, threadId), SNAPSHOT).catch((error: unknown) => {
+            throw error instanceof NotAMember ? new NoAccess() : error;
+          }),
+        async markThreadRead(_id, threadId, seq) {
+          await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
+        },
         send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
         edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
         react: async ({ id, emoji, on }) => {
@@ -153,6 +162,17 @@ describeChatSource("member", async () => {
       if (silently) return;
       tell({ type: "hint", seq: row.seq });
       tellWatchers({ type: "changed" });
+    },
+    async otherReplies(parent, body, { silently = false } = {}) {
+      const seq = await reply(db, "ann", parent, body);
+      if (silently) return;
+      tell({ type: "hint", seq });
+      tellWatchers({ type: "changed" });
+    },
+    async readThreadElsewhere(parent) {
+      const { rows } = await db.owner.query("SELECT id FROM messages WHERE body = $1", [parent]);
+      const moved = await runAs(db.app, "cat", (tx) => markThreadRead(tx, rows[0].id, 1e6));
+      if (moved) tellWatchers({ type: "thread", threadId: rows[0].id, ...moved });
     },
     async readElsewhere() {
       const seq = await runAs(db.app, "cat", (tx) => markRead(tx, "open", 1e6));

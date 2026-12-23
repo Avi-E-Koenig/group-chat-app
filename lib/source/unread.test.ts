@@ -16,12 +16,15 @@ function start(first = at(5, 3)) {
   const backend = {
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => first),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
+    markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>((listen) => ((tell = listen), { follow, stop })),
   };
   const onRead = vi.fn();
-  const unread = createUnread(backend, { onRead, onClubs: () => {}, isClosed: (id) => id === "closed" });
+  const onThreadRead = vi.fn();
+  const listeners = { onRead, onThreadRead, onClubs: () => {}, isClosed: (id: string) => id === "closed" };
+  const unread = createUnread(backend, listeners);
   const leave = unread.store.subscribe(() => {});
-  return { backend, unread, onRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
+  return { backend, unread, onRead, onThreadRead, follow, stop, leave, tell: (event: WatchEvent) => tell(event) };
 }
 const countOf = ({ unread }: ReturnType<typeof start>) => unread.store.getCounts().get("a")?.count ?? 0;
 
@@ -175,10 +178,78 @@ it("listens to every channel except closed conversations", async () => {
   const backend = {
     fetchUnread: async () => [row("open"), row("closed")],
     markRead: async () => {},
+    markThreadRead: async () => {},
     watch: () => ({ follow, stop() {} }),
   };
-  const unread = createUnread(backend, { onRead() {}, onClubs() {}, isClosed: (id) => id === "closed" });
+  const unread = createUnread(backend, {
+    onRead() {},
+    onThreadRead() {},
+    onClubs() {},
+    isClosed: (id) => id === "closed",
+  });
   onTestFinished(unread.store.subscribe(() => {}));
   await vi.waitFor(() => expect(follow).toHaveBeenCalledWith(["open"]));
   expect([...unread.store.getCounts().keys()]).toEqual(["open", "closed"]);
+});
+
+const inThread = (latestSeq: number, readSeq: number, count: number, mentions = 0) => [
+  { ...at(9, 9)[0]!, threads: [{ id: "t", latestSeq, readSeq, count, mentions }] },
+];
+
+it("counts a thread's replies apart, also a mention in a channel that is read to the end", async () => {
+  const t = start(inThread(8, 6, 2, 1));
+  await flush();
+  expect(t.unread.store.getCounts().get("a")).toEqual({ count: 0, mentions: 1, replies: 2 });
+  t.unread.markRead("a", 9);
+  expect(t.unread.store.getCounts().get("a")).toEqual({ count: 0, mentions: 1, replies: 2 });
+  t.unread.markThreadRead("t", 8);
+  expect(t.unread.store.getCounts().size).toBe(0);
+  expect(t.backend.markThreadRead).toHaveBeenCalledExactlyOnceWith("a", "t", 8);
+  expect(t.backend.markRead).not.toHaveBeenCalled();
+});
+
+it("tells the server about a thread again after a failure, and only once it counts as unread there", async () => {
+  const t = start(inThread(8, 6, 2));
+  await flush();
+  t.unread.markThreadRead("elsewhere", 3);
+  expect(t.backend.markThreadRead).not.toHaveBeenCalled();
+  t.backend.markThreadRead.mockRejectedValueOnce(new Error("offline"));
+  t.unread.markThreadRead("t", 8);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(t.backend.markThreadRead).toHaveBeenCalledTimes(2);
+  // An answer from before that doesn't bring the count back.
+  t.tell({ type: "changed" });
+  await flush();
+  expect(t.unread.store.getCounts().size).toBe(0);
+});
+
+it("asks what is left after reading only part of a thread, and not forever", async () => {
+  const t = start(inThread(8, 5, 3, 1));
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  t.backend.fetchUnread.mockResolvedValueOnce(inThread(8, 6, 1));
+  t.unread.markThreadRead("t", 6);
+  await flush();
+  expect(t.unread.store.getThreads().get("t")).toMatchObject({ count: 1, mentions: 0 });
+  // The server goes on giving the older position.
+  t.tell({ type: "changed" });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(t.backend.fetchUnread).toHaveBeenCalledTimes(2);
+  expect(t.backend.markThreadRead).toHaveBeenCalledTimes(1);
+});
+
+it("takes a thread read on another device from the notice, and asks for the rest when that was only a part", async () => {
+  const t = start(inThread(8, 5, 3));
+  await flush();
+  t.backend.fetchUnread.mockClear();
+  t.backend.fetchUnread.mockResolvedValueOnce(inThread(8, 6, 1));
+  t.tell({ type: "thread", channelId: "a", threadId: "t", seq: 6 });
+  await flush();
+  expect(t.onThreadRead).toHaveBeenCalledWith("a", "t", 6);
+  expect(t.unread.store.getThreads().get("t")).toMatchObject({ count: 1 });
+  t.tell({ type: "thread", channelId: "a", threadId: "t", seq: 8 });
+  await flush();
+  expect(t.backend.fetchUnread).toHaveBeenCalledTimes(1);
+  expect(t.unread.store.getThreads().size).toBe(0);
+  expect(t.onRead).not.toHaveBeenCalledWith("a", 8);
 });

@@ -40,7 +40,7 @@ describe("issueToken", () => {
         "user:cat": ["subscribe"],
         "club:run": ["subscribe", "presence"],
         "ch:open": ["subscribe"],
-        "ch:open:live": ["subscribe", "publish", "presence"],
+        "ch:open:live": ["subscribe", "publish"],
       },
     });
     expect(Object.keys(mint.mock.calls[0]![0].capability)).toHaveLength(4);

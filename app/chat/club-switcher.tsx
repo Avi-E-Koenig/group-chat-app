@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import type { Club } from "@/lib/domain/chat";
 import { lookAt, nextMeetup } from "@/lib/domain/meetup";
 import type { Counts } from "@/lib/source/unread";
-import { countText, loudLabel, sumCounts } from "./count-badge";
+import { countText, isUnread, loudLabel, sumCounts } from "./count-badge";
 import { Crest } from "./crest";
 import { linkTo, NEW } from "./place";
 import { useNow, viewerZone } from "./use-now";
@@ -51,7 +51,7 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                 <Crest name={club.crest} size={22} />
                 <span className="sr-only">
                   {club.name}
-                  {counts.count > 0 && `, ${countText(counts)}`}
+                  {isUnread(counts) && `, ${countText(counts)}`}
                   {look && `. Next meet-up: ${look.day} ${look.state === "today" ? "" : look.date} ${look.time}`}
                 </span>
               </a>
@@ -72,7 +72,7 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                   {loudLabel(counts)}
                 </span>
               ) : (
-                counts.count > 0 && (
+                isUnread(counts) && (
                   <span
                     aria-hidden
                     className="pointer-events-none absolute -top-1 -right-1 size-3 rounded-full bg-white ring-2 ring-shell"

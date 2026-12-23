@@ -33,6 +33,8 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
   }
   const get = async (path: string) => (await request(path)).json();
   const pathOf = (channelId: string) => `/api/channels/${encodeURIComponent(channelId)}`;
+  const threadPath = (channelId: string, threadId: string) =>
+    `${pathOf(channelId)}/threads/${encodeURIComponent(threadId)}`;
 
   const write = async <T = Row>(method: string, path: string, body?: object): Promise<T> =>
     (await request(path, { method, body: JSON.stringify(body) })).json();
@@ -66,10 +68,15 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>
       get(`${pathOf(channelId)}/messages?before=${before}${from === null ? "" : `&from=${from}`}`),
+    fetchThread: (channelId, threadId) => get(threadPath(channelId, threadId)),
     fetchUnread: () => get("/api/unread"),
     async markRead(channelId, seq) {
       // Reading the last message and closing the tab still counts.
       await request(`${pathOf(channelId)}/read`, { method: "POST", body: JSON.stringify({ seq }), keepalive: true });
+    },
+    async markThreadRead(channelId, threadId, seq) {
+      const body = JSON.stringify({ seq });
+      await request(`${threadPath(channelId, threadId)}/read`, { method: "POST", body, keepalive: true });
     },
     // Not server actions: Next.js runs those one at a time, so one that hangs would hold up every later one.
     send: ({ channelId, ...message }) => write("POST", `${pathOf(channelId)}/messages`, message),
