@@ -33,6 +33,8 @@ export type WatchEvent =
   | { type: "changed" }
   /** Their clubs, channels or role may have changed, and anything above may have too. */
   | { type: "clubs" }
+  /** A meet-up in one of their channels was planned or changed. */
+  | { type: "meetup" }
   /** They read this on another device. */
   | { type: "read"; channelId: string; seq: number };
 

@@ -1,3 +1,4 @@
+import type { Meetup } from "./meetup.ts";
 import type { Reaction } from "./reactions.ts";
 
 export type Person = { id: string; name: string; avatarSeed: string };
@@ -12,6 +13,8 @@ export type OpenChannel = {
   createdBy: string | null;
   /** People only, as in the club. */
   memberIds: string[];
+  /** The next one, or the last one until someone plans another. */
+  meetup?: Meetup;
 };
 /** What the club's list says about a public channel they haven't joined. */
 export type ListedChannel = Pick<OpenChannel, "id" | "name" | "isPrivate" | "topic"> & { members: number };

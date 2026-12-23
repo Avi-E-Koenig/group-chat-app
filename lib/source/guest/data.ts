@@ -1,6 +1,7 @@
 import "server-only";
 import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
 import scriptFile from "../../../data/guest-script.json" with { type: "json" };
+import { wallTime } from "../../domain/meetup.ts";
 import type { Club, HiddenChannel, OpenChannel, Person, Row } from "../../domain/chat.ts";
 
 export type ScriptEvent =
@@ -45,6 +46,20 @@ export function guestData(): GuestData {
     return reactions.length > 0 ? { reactions } : {};
   };
 
+  /** Only asked for a channel the guest is in. */
+  const meetupOf = (channelId: string): Pick<OpenChannel, "meetup"> => {
+    const found = clubsFile.meetups.find((meetup) => meetup.channelId === channelId);
+    if (!found) return {};
+    const { id, title, place, measure, startsAt, timeZone, organizerId, goingIds, canceledReason } = found;
+    const startsLocal = wallTime(Date.parse(startsAt), timeZone);
+    return {
+      meetup: {
+        ...{ id, title, place, measure, startsAt, startsLocal, timeZone, organizerId, canceledReason, rev: 0 },
+        goingIds: goingIds.filter((id) => !agents.has(id)),
+      },
+    };
+  };
+
   const readable = new Set<string>();
   const clubs = clubsFile.clubs.map((club): Club => ({
     id: club.id,
@@ -67,6 +82,7 @@ export function guestData(): GuestData {
         isMain: channel === club.channels[0],
         createdBy: null,
         memberIds: channel.memberIds.filter((id) => id !== guest.id && !agents.has(id)),
+        ...meetupOf(channel.id),
       };
     }),
     unjoined: [],

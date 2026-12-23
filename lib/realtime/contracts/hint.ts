@@ -2,7 +2,8 @@
  * What the server publishes after a commit (ADR 0007). It says that something changed, never what:
  * the client fetches the change from Postgres, where RLS decides whether it may see it.
  */
-export type Hint = {
+export type Hint = MessageHint | MeetupHint;
+export type MessageHint = {
   /** A new message, or an earlier one that was edited, deleted or reacted to. */
   type: "message" | "changed";
   channelId: string;
@@ -10,6 +11,8 @@ export type Hint = {
   /** The message's position in its channel, counting from 1 without gaps (ADR 0003). */
   seq: number;
 };
+/** The channel's meet-up is a new one or has changed. `rev` goes up with every change. */
+export type MeetupHint = { type: "meetup"; channelId: string; id: string; rev: number };
 
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const isSeq = (value: unknown): value is number =>
@@ -21,7 +24,11 @@ const isSeq = (value: unknown): value is number =>
  */
 export function parseHint(payload: unknown): Hint | null {
   if (typeof payload !== "object" || payload === null) return null;
-  const { type, channelId, id, seq } = payload as Record<string, unknown>;
+  const { type, channelId, id, seq, rev } = payload as Record<string, unknown>;
+  if (type === "meetup") {
+    const isRev = typeof rev === "number" && Number.isSafeInteger(rev) && rev >= 0;
+    return isId(channelId) && isId(id) && isRev ? { type, channelId, id, rev } : null;
+  }
   if ((type !== "message" && type !== "changed") || !isId(channelId) || !isId(id) || !isSeq(seq)) return null;
   return { type, channelId, id, seq };
 }

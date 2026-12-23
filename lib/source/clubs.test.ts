@@ -27,6 +27,9 @@ function start(home = homeOf("ann")) {
     addToChannel: vi.fn<ClubsBackend["addToChannel"]>(async () => ({ channelId: "open" })),
     sendDirect: vi.fn<ClubsBackend["sendDirect"]>(async () => ({ channelId: "dm" })),
     removeFromChannel: vi.fn<ClubsBackend["removeFromChannel"]>(async () => ({ channelId: "open" })),
+    planMeetup: vi.fn<ClubsBackend["planMeetup"]>(async () => ({ channelId: "open" })),
+    editMeetup: vi.fn<ClubsBackend["editMeetup"]>(async () => ({ channelId: "open" })),
+    cancelMeetup: vi.fn<ClubsBackend["cancelMeetup"]>(async () => ({ channelId: "open" })),
     editProfile: vi.fn<ClubsBackend["editProfile"]>(async () => {}),
   };
   const onChange = vi.fn();

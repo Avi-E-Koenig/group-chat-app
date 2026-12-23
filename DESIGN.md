@@ -431,6 +431,12 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 | Canceled | Until someone plans the next one | The day, date and time struck through | "Canceled." and the reason in place of the title; no faces or RSVP; a button to plan the next one |
 | None | No upcoming meet-up | `meetup-row-empty`: a 1.5px `rule-strong` outline | An invitation in `ink-2` and a button to plan one |
 
+Someone whose own clock says something else reads their time after the meet-up's: "19:00 · 20:00 for you" in `text-xs` `ink-2`, or on a line below the title once the header is 420px or narrower. The title and the going count both open the meet-up's details.
+
+**The meet-up's details.** A dialog, or the sheet on phones: day and time, place, measure, who planned it, and who is going with you first. Whoever may change it has Edit and "Cancel the meet-up" at the bottom. Canceling asks for a reason, which everyone sees.
+
+**Planning a meet-up.** Title, date and start time side by side, place, the club's measure and the time zone, which starts as the planner's own. The measure's label and example follow the crest ("Distance", like "8.2 km"). What the database refuses is said above the buttons, and everything they filled in stays.
+
 **The meet-up on phones.** The channel header becomes a `club` bar at least 3.5rem tall: a back button (with the number of unread messages waiting in the club), the channel name in `on-club` with a decorative `#` in `accent` (hidden from screen readers, so it isn't text), and the channel's actions. The meet-up row sits under it, full width with square corners: day, date and time on the first line with the RSVP (2.75rem tall) at the end, the title on the second, and the going count under the RSVP, wrapping at the widths in Layout. Selecting the row or the going count opens the meet-up sheet: the day and time in the display face at 1rem in `club-ink`, the title in `text-lg`, the place, measure and organizer in `ink-3`, a full-width 3rem RSVP, then everyone who's going.
 
 **Message actions.** A small bar on `ground` with a 1px `rule-strong` ring and `elevation-sm` at the message's top right, half above it, on hover and while the keyboard is in the message: five quick reactions, the emoji picker and a menu with the rest (copy, who reacted, edit, delete). Buttons are 2rem, and one you already used is `card` with a `club-ink` ring. On a touch screen, hold the message for half a second to get the same in a sheet. The bar is one Tab stop between the message and its reactions, with the arrow keys inside.
@@ -477,7 +483,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then the account (email, Sign out) below a `rule`.
 
-**Not covered here.** Forms (creating a club or a meet-up), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
+**Not covered here.** Forms (creating a club), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ClubsView } from "@/app/chat/clubs-view";
 import { type ChatSource, createChatSource } from "@/lib/source/chat-source";
-import { createGuestBackend } from "@/lib/source/guest/backend";
+import { createGuestBackend, meetupsFromNow } from "@/lib/source/guest/backend";
 import type { GuestData } from "@/lib/source/guest/data";
 import { tabVisibility } from "@/lib/source/guest/script";
 
@@ -15,6 +15,7 @@ export function GuestApp() {
     const request = new AbortController();
     fetch("/api/guest", { signal: request.signal })
       .then((response) => (response.ok ? (response.json() as Promise<GuestData>) : Promise.reject(response)))
+      .then(meetupsFromNow)
       .then((data) => setLoaded({ data, source: createChatSource(createGuestBackend(data, tabVisibility), data) }))
       .catch(() => !request.signal.aborted && setLoaded("failed"));
     return () => request.abort();

@@ -228,6 +228,63 @@ export const notifications = pgTable(
   ],
 );
 
+/**
+ * A channel's meet-ups. Only the current one is ever shown: the next one, or the last one until someone plans another.
+ * The start is a wall time and a zone. The exact moment is worked out on every read, so a change to a country's clock
+ * rules can't leave an old one behind.
+ */
+export const meetups = pgTable(
+  "meetups",
+  {
+    id: id(),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    isCurrent: boolean("is_current").notNull().default(true),
+    organizerId: text("organizer_id").references(() => profiles.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    place: text("place").notNull(),
+    /** Whatever the club measures: a distance, chapters, a running time. */
+    measure: text("measure").notNull(),
+    startsLocal: timestamp("starts_local", { precision: 0, mode: "string" }).notNull(),
+    timeZone: text("time_zone").notNull(),
+    canceledReason: text("canceled_reason"),
+    /** Goes up with every change, also to who is going. */
+    rev: integer("rev").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("one_current_meetup_per_channel")
+      .on(table.conversationId)
+      .where(sql`${table.isCurrent}`),
+    index().on(table.conversationId),
+    index().on(table.organizerId),
+    check("meetup_title_length", sql`length(${table.title}) between 1 and 80`),
+    check("meetup_place_length", sql`length(${table.place}) between 1 and 80`),
+    check("meetup_measure_length", sql`length(${table.measure}) between 1 and 20`),
+    check("meetup_reason_length", sql`length(${table.canceledReason}) between 1 and 200`),
+    // Postgres reads short names like CET as a fixed offset, and browsers don't.
+    check("meetup_time_zone", sql`${table.timeZone} = 'UTC' or ${table.timeZone} like '%/%'`),
+  ],
+);
+
+/** Who is going, or went. */
+export const meetupGoing = pgTable(
+  "meetup_going",
+  {
+    meetupId: text("meetup_id")
+      .notNull()
+      .references(() => meetups.id, { onDelete: "cascade" }),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    createdAt: moment("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [primaryKey({ columns: [table.meetupId, table.profileId] }), index().on(table.profileId)],
+);
+
 /** Outbox for Ably work that must survive a crash after commit (ADR 0007). */
 export const realtimeJobs = pgTable(
   "realtime_jobs",

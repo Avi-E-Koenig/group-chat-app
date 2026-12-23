@@ -2,6 +2,7 @@ import { asc, desc, eq, ne, type SQL, sql } from "drizzle-orm";
 import type { GivenRole, Home, Role } from "../domain/chat.ts";
 import type { ClubDetails, Entry, Refusal } from "../domain/club.ts";
 import type { Tx } from "./client.ts";
+import { readMeetups } from "./meetups.ts";
 import { clubMembers, clubs, conversationMembers, conversations, messages, profiles } from "./schema.ts";
 
 const staff = (role: Role) => sql`
@@ -77,6 +78,8 @@ export async function readClubs(tx: Tx): Promise<Home> {
       asc(conversations.id),
     );
 
+  const meetups = await readMeetups(tx);
+
   const people = await tx
     .select({ id: profiles.id, name: profiles.displayName, avatarSeed: profiles.avatarSeed })
     .from(profiles);
@@ -96,6 +99,7 @@ export async function readClubs(tx: Tx): Promise<Home> {
             name,
             topic: topic ?? "",
             memberIds,
+            ...(meetups.has(id) && { meetup: meetups.get(id) }),
           })),
         unjoined: own
           .filter(({ joined }) => !joined)
