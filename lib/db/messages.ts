@@ -47,10 +47,11 @@ export class NotAMember extends Error {}
 /** Sends as the current user, and stores the message once however often the client retries. */
 export async function sendMessage(
   tx: Tx,
-  message: { conversationId: string; clientMsgId: string; body: string },
+  message: { conversationId: string; clientMsgId: string; body: string; parentId?: string | null },
 ): Promise<Written> {
+  const { conversationId, clientMsgId, parentId = null } = message;
   const body = cleanBody(message.body);
-  return written(tx, sql`access.send_message(${message.conversationId}, ${message.clientMsgId}, ${body})`);
+  return written(tx, sql`access.send_message(${conversationId}, ${clientMsgId}, ${body}, ${parentId}::text)`);
 }
 
 /** A message to someone in the club. `tell` is both of them when it started a new conversation, and otherwise nobody. */

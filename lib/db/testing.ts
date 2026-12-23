@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { type Database, connect, isLocal } from "./client.ts";
+import { sendMessage } from "./messages.ts";
 import { migrate } from "./migrate.ts";
+import { runAs } from "./with-user.ts";
 
 const OWNER_URL = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:54329/postgres";
 // Roles belong to the whole server, so parallel test files must agree on the password.
@@ -99,32 +101,10 @@ export async function seedTestClubs(owner: pg.Pool): Promise<void> {
 
 export const newClientId = () => randomUUID();
 
-/**
- * Replies to the message with this text, and lets everyone into the thread who should be: its author, whoever replies
- * and whoever is mentioned. Nothing in the app can do this yet. Returns the reply's seq.
- */
+/** Replies to the message with this text. Returns the reply's seq. */
 export async function reply(db: TestDb, authorId: string, parent: string, body: string): Promise<number> {
-  const { rows } = await db.owner.query(
-    `WITH parent AS (SELECT id, conversation_id, author_id FROM messages WHERE body = $2), next AS (
-       UPDATE conversations c SET last_seq = last_seq + 1 FROM parent WHERE c.id = parent.conversation_id RETURNING last_seq
-     ), sent AS (
-       INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, parent_id)
-         SELECT conversation_id, last_seq, $1, uuidv7(), $3, id FROM parent, next RETURNING *
-     ), mentioned AS (
-       SELECT m.profile_id FROM sent JOIN conversation_members m USING (conversation_id)
-         WHERE $3 LIKE '%<@' || m.profile_id || '>%' AND m.profile_id <> $1
-     ), members AS (
-       INSERT INTO thread_members (thread_id, conversation_id, profile_id, last_read_seq)
-         SELECT parent_id, conversation_id, person, seq - 1 FROM sent, (
-           SELECT author_id FROM parent UNION SELECT $1 UNION SELECT profile_id FROM mentioned
-         ) people (person)
-         ON CONFLICT DO NOTHING
-     ), notified AS (
-       INSERT INTO notifications (recipient_id, kind, conversation_id, message_id, seq)
-         SELECT profile_id, 'mention', conversation_id, id, seq FROM sent, mentioned
-     )
-     SELECT seq FROM sent`,
-    [authorId, parent, body],
-  );
-  return rows[0].seq;
+  const { rows } = await db.owner.query("SELECT id, conversation_id FROM messages WHERE body = $1", [parent]);
+  const { id: parentId, conversation_id: conversationId } = rows[0];
+  const message = { conversationId, clientMsgId: newClientId(), body, parentId };
+  return (await runAs(db.app, authorId, (tx) => sendMessage(tx, message))).seq;
 }

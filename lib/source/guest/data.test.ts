@@ -117,13 +117,13 @@ it("drops scripted events from channels the guest can't read, and fields it does
   ]);
 });
 
-it("plays the whole script, but for the agent, the photo and the typing in a thread", () => {
+it("plays the whole script, but for the agent and the photo", () => {
   expect(data.script.slice(0, 5).map(({ type }) => type)).toEqual([
     "presence",
     "typing",
     "message",
     "reaction",
-    "message",
+    "typing",
   ]);
   const said = data.script.flatMap((event) => (event.type === "message" ? [event.message.id] : []));
   expect(said).toEqual(["gs_01", "gs_02", "gs_03", "gs_04", "gs_08", "gs_09", "gs_10", "gs_11", "gs_12", "gs_13"]);

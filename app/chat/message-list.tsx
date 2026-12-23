@@ -34,8 +34,7 @@ type Props = {
   onRetry: (key: string) => void;
   onDiscard: (key: string) => void;
   onEdit: (key: string, body: string) => Promise<boolean>;
-  /** Left out where nothing can be deleted. */
-  onDelete?: (key: string) => Promise<boolean>;
+  onDelete: (key: string) => Promise<boolean>;
   onReact: (key: string, emoji: string, on: boolean) => Promise<boolean>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
@@ -271,7 +270,7 @@ export function MessageList({
     return {
       reactions,
       viewerId,
-      onThread: threads && message.thread && message.id ? () => threads.onOpen(message.id!) : undefined,
+      onReply: threads && message.id ? () => threads.onOpen(message.id!) : undefined,
       onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
       onCopy() {
         setCopied("");
@@ -282,7 +281,7 @@ export function MessageList({
       },
       onWhoReacted: reactions.length > 0 ? () => setAsked({ what: "who", key }) : undefined,
       onEdit: isMine && !isClosed ? () => setEditing(key) : undefined,
-      onDelete: onDelete && (isMine || mayDeleteAny) ? () => setDeleting(key) : undefined,
+      onDelete: isMine || mayDeleteAny ? () => setDeleting(key) : undefined,
     };
   }
 
@@ -556,9 +555,7 @@ export function MessageList({
       {asked?.what === "who" && askedAbout && (
         <WhoReacted {...{ viewerId, people, nameOf }} reactions={askedAbout.reactions ?? []} onClose={closeAsked} />
       )}
-      {deleting !== null && onDelete && (
-        <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />
-      )}
+      {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
       {newFrom?.key === null && (
         <button
           type="button"

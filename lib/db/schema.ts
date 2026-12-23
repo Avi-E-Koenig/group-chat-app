@@ -30,7 +30,7 @@ const id = () =>
 const createdAt = () => moment("created_at").notNull().defaultNow();
 
 export const clubRole = pgEnum("club_role", ["owner", "admin", "member"]);
-export const notificationKind = pgEnum("notification_kind", ["mention", "meetup_changed", "meetup_canceled"]);
+export const notificationKind = pgEnum("notification_kind", ["mention", "meetup_changed", "meetup_canceled", "reply"]);
 export const conversationKind = pgEnum("conversation_kind", ["public", "private", "dm"]);
 
 /** Everyone who appears in the app. For a real account the id is the auth user's; sample authors have no account. */

@@ -1,11 +1,21 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { createTestDb, reply, seedTestClubs } = await import("./testing.ts");
+const { createTestDb, newClientId, reply, seedTestClubs } = await import("./testing.ts");
 const { threadMembers } = await import("./schema.ts");
 const { runAs } = await import("./with-user.ts");
-const { deleteMessage, markRead, markThreadRead, NotAMember, readPage, readThread, readUnread, SNAPSHOT } =
-  await import("./messages.ts");
+const {
+  deleteMessage,
+  editMessage,
+  markRead,
+  markThreadRead,
+  NotAMember,
+  readPage,
+  readThread,
+  readUnread,
+  sendMessage,
+  SNAPSHOT,
+} = await import("./messages.ts");
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
 beforeAll(async () => void (db = await createTestDb()));
@@ -139,5 +149,124 @@ describe("thread positions", () => {
     await runAs(db.app, "ben", (tx) => deleteMessage(tx, rows[0].id));
     expect((await unread("ann"))?.threads).toBeUndefined();
     expect((await thread("ann", "open", "m_open")).replies).toMatchObject([{ deleted: true, body: "" }]);
+  });
+});
+
+describe("replying", () => {
+  const send = (user: string, body: string, parentId: string | null, clientMsgId = newClientId(), channel = "open") =>
+    runAs(db.app, user, (tx) => sendMessage(tx, { conversationId: channel, clientMsgId, body, parentId }));
+  const remove = (user: string, id: string) => runAs(db.app, user, (tx) => deleteMessage(tx, id));
+  const edit = (user: string, id: string, body: string) => runAs(db.app, user, (tx) => editMessage(tx, id, body));
+  const members = async () =>
+    (await db.owner.query("SELECT profile_id FROM thread_members ORDER BY 1")).rows.map(({ profile_id }) => profile_id);
+  const told = async (id: string) => {
+    const { rows } = await db.owner.query("SELECT recipient_id, kind FROM notifications WHERE message_id = $1", [id]);
+    const kinds = Object.fromEntries(rows.map(({ recipient_id, kind }) => [recipient_id, kind]));
+    expect(rows).toHaveLength(Object.keys(kinds).length);
+    return kinds;
+  };
+
+  it("takes the channel's next seq, and lets in whoever is answered, answers or is mentioned", async () => {
+    const first = await send("ben", "one", "m_open");
+    expect(first).toMatchObject({ seq: 2, parentId: "m_open", body: "one", channelId: "open" });
+    expect(await members()).toEqual(["ann", "ben"]);
+    await send("ben", "hey <@cat>", "m_open");
+    expect(await members()).toEqual(["ann", "ben", "cat"]);
+  });
+
+  it.each([
+    ["in another conversation", "m_secret", "open"],
+    ["that doesn't exist", "nothing", "open"],
+    ["in a direct message", "m_dm", "dm"],
+  ])("refuses a parent %s, like a channel they aren't in", async (_name, parent, channel) => {
+    await expect(send("ann", "x", parent, newClientId(), channel)).rejects.toBeInstanceOf(NotAMember);
+    await expect(send("dan", "x", parent, newClientId(), channel)).rejects.toBeInstanceOf(NotAMember);
+    const { rows } = await db.owner.query("SELECT last_seq FROM conversations WHERE id = $1", [channel]);
+    expect(rows[0].last_seq).toBe(1);
+  });
+
+  it("refuses a reply to a reply", async () => {
+    const { id } = await send("ben", "one", "m_open");
+    await expect(send("cat", "two", id)).rejects.toBeInstanceOf(NotAMember);
+  });
+
+  it("can't start below a deleted message, but goes on there", async () => {
+    await send("ben", "one", "m_open");
+    await remove("ann", "m_open");
+    expect(await send("cat", "two", "m_open")).toMatchObject({ parentId: "m_open" });
+    const { id } = await send("ann", "gone", null);
+    await remove("ann", id);
+    await expect(send("cat", "three", id)).rejects.toBeInstanceOf(NotAMember);
+  });
+
+  it("stores a retry once, and refuses one that names another parent", async () => {
+    const clientId = newClientId();
+    const other = await send("ann", "another", null);
+    const sent = await send("ben", "one", "m_open", clientId);
+    expect(await send("ben", "one", "m_open", clientId)).toEqual(sent);
+    for (const parent of [null, other.id])
+      await expect(send("ben", "one", parent, clientId)).rejects.toBeInstanceOf(NotAMember);
+    const own = newClientId();
+    await send("ben", "two", null, own);
+    await expect(send("ben", "two", "m_open", own)).rejects.toBeInstanceOf(NotAMember);
+  });
+
+  it("tells everyone in the thread once, and the others nothing", async () => {
+    await send("ben", "one", "m_open");
+    const { id } = await send("ben", "<@cat> two", "m_open");
+    expect(await told(id)).toEqual({ ann: "reply", cat: "mention" });
+    expect(await told((await send("cat", "three", "m_open")).id)).toEqual({ ann: "reply", ben: "reply" });
+    const lone = await send("ben", "to myself", null);
+    expect(await told((await send("ben", "x", lone.id)).id)).toEqual({});
+  });
+
+  it("keeps to one row each when an edit brings a mention in or takes it out", async () => {
+    const { id } = await send("ben", "one", "m_open");
+    await edit("ben", id, "one <@ann> <@cat>");
+    expect(await told(id)).toEqual({ ann: "mention", cat: "mention" });
+    expect(await members()).toEqual(["ann", "ben", "cat"]);
+    await edit("ben", id, "one again");
+    expect(await told(id)).toEqual({ ann: "reply", cat: "reply" });
+    await remove("ben", id);
+    expect(await told(id)).toEqual({});
+  });
+
+  it("doesn't let someone back in who left, only because an old reply is edited", async () => {
+    const { id } = await send("ben", "one <@cat>", "m_open");
+    await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'open' AND profile_id = 'cat'");
+    await db.owner.query("INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('open', 'cat')");
+    await edit("ben", id, "one more <@cat>");
+    expect(await members()).toEqual(["ann", "ben"]);
+  });
+
+  it("leaves the author who has left the channel out of it", async () => {
+    await db.owner.query("DELETE FROM conversation_members WHERE conversation_id = 'open' AND profile_id = 'ann'");
+    const { id } = await send("ben", "one", "m_open");
+    expect(await members()).toEqual(["ben"]);
+    expect(await told(id)).toEqual({});
+  });
+
+  it("numbers two replies at once without a gap, and lets nobody in twice", async () => {
+    const sent = await Promise.all(Array.from({ length: 12 }, (_, i) => send(i % 2 ? "ben" : "cat", `${i}`, "m_open")));
+    expect(sent.map(({ seq }) => seq).toSorted((a, b) => a - b)).toEqual(sent.map((_, i) => i + 2));
+    expect(await members()).toEqual(["ann", "ben", "cat"]);
+  });
+
+  it("settles when a first reply and the deletion of its parent meet", async () => {
+    for (let round = 0; round < 10; round++) {
+      const { id } = await send("ann", `round ${round}`, null);
+      const [replied] = await Promise.allSettled([send("ben", "yes", id), remove("ann", id)]);
+      const { rows } = await db.owner.query("SELECT FROM messages WHERE parent_id = $1", [id]);
+      // Either it came first and stays, or it was refused.
+      expect(rows).toHaveLength(replied.status === "fulfilled" ? 1 : 0);
+      if (replied.status === "rejected") expect(replied.reason).toBeInstanceOf(NotAMember);
+    }
+  });
+
+  it("can't let anyone in by hand", async () => {
+    const { id } = await send("ben", "one", "m_open");
+    const { sql } = await import("drizzle-orm");
+    const joining = runAs(db.app, "cat", (tx) => tx.execute(sql`SELECT access.join_thread(${id}, ARRAY['cat'])`));
+    await expect(joining).rejects.toMatchObject({ cause: { code: "42501" } });
   });
 });

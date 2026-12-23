@@ -390,6 +390,51 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(replies()[0]!.body).toBe("reply 1");
     });
 
+    it("sends a reply to the thread only, and lets you into it", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      await setup.otherPosts("what time?");
+      const parent = () => channel.getView().messages.find(({ body }) => body === "what time?");
+      await expect.poll(parent).toBeDefined();
+      const before = channel.getView().messages.length;
+      const { thread, replies } = await openThread(setup, parent()!.id!);
+      thread.send("  seven  ");
+      expect(replies()).toMatchObject([{ body: "seven", state: "sending", authorId: setup.source.viewerId }]);
+      const { key } = replies()[0]!;
+      await expect.poll(() => replies()).toMatchObject([{ key, body: "seven", state: "sent" }]);
+      expect(channel.getView().messages).toHaveLength(before);
+      await expect.poll(() => parent()?.thread).toMatchObject({ count: 1, authorIds: [setup.source.viewerId] });
+      setup.resync();
+      await setup.otherReplies("what time?", "thanks");
+      await expect.poll(() => replies().map(({ body }) => body)).toEqual(["seven", "thanks"]);
+      expect(replies()[0]!.key).toBe(key);
+      await expect.poll(() => setup.source.unread.getCounts().get(setup.channelId)?.replies ?? 0).toBeLessThan(2);
+    });
+
+    it("edits, deletes and reacts in a thread, and the channel only learns the count", async () => {
+      const setup = await setUp();
+      const { channel, question, id } = await ask(setup);
+      const { thread, replies } = await openThread(setup, id);
+      thread.send("me");
+      await expect.poll(() => replies()[0]?.state).toBe("sent");
+      const { key } = replies()[0]!;
+      expect(await thread.edit(key, "me too")).toBe(true);
+      expect(replies()[0]).toMatchObject({ body: "me too", edited: true });
+      expect(await thread.react(key, "🔥", true)).toBe(true);
+      expect(replies()[0]!.reactions).toEqual([{ emoji: "🔥", by: [setup.source.viewerId] }]);
+      setup.resync();
+      await setup.otherPosts("meanwhile");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("meanwhile");
+      expect(JSON.stringify(channel.getView())).not.toContain("me too");
+      expect(replies()[0]).toMatchObject({ body: "me too", reactions: [{ emoji: "🔥" }] });
+      // The first message is in both.
+      expect(await thread.edit(question().key, "anyone at all?")).toBe(true);
+      await expect.poll(() => bodies(channel.getView())).toContain("anyone at all?");
+      expect(await thread.remove(key)).toBe(true);
+      expect(replies()[0]).toMatchObject({ deleted: true, body: "" });
+      await expect.poll(() => channel.getView().messages.find((item) => item.id === id)?.thread).toBeUndefined();
+    });
+
     it("never counts your own messages", async () => {
       const setup = await setUp();
       const unread = await count(setup);

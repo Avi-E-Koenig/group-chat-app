@@ -1,5 +1,5 @@
 import { type Row, type ThreadPage } from "../domain/chat.ts";
-import type { Backend, ChannelView, Connection, ViewMessage } from "./chat-source.ts";
+import type { Backend, ChannelView, Connection, MessageHandlers, ViewMessage } from "./chat-source.ts";
 import { NoAccess } from "./no-access.ts";
 import type { createUnread } from "./unread.ts";
 
@@ -11,13 +11,16 @@ export type ChannelNews =
   | { type: "changed"; seq: number }
   /** Rows as the channel loads them, so replies are stubs. */
   | { type: "rows"; rows: readonly Row[] }
-  | { type: "connection" }
+  /** The answer to something the viewer did, whole. It may be about another thread. */
+  | { type: "own"; row: Row }
+  /** Something about how it looks: what is on its way, reactions, who is typing or the connection. */
+  | { type: "view" }
   /** The viewer is no longer in the channel. */
   | { type: "lost" };
 
 export type ThreadView = {
   status: "loading" | "ready" | "no-access";
-  /** The message the thread hangs from, then the replies in order. */
+  /** The message the thread hangs from, the replies in order, then the viewer's own that are still on their way. */
   messages: ViewMessage[];
   /** Without the deleted ones. */
   count: number;
@@ -27,9 +30,10 @@ export type ThreadView = {
   unread: number;
   newFrom: ChannelView["newFrom"];
   connection: Connection;
+  typing: string[];
 };
 
-export type OpenedThread = {
+export type OpenedThread = MessageHandlers & {
   getView: () => ThreadView;
   subscribe: (listener: () => void) => () => void;
   /** As for a channel. */
@@ -43,6 +47,11 @@ type Channel = {
   follow: (listen: (news: ChannelNews) => void) => () => void;
   getConnection: () => Connection;
   toView: (row: Row) => ViewMessage;
+  pendingIn: (threadId: string) => ViewMessage[];
+  typingIn: (threadId: string) => string[];
+  /** These have arrived, so they are no longer on their way. */
+  settlePending: (rows: readonly Row[]) => void;
+  actionsIn: (rows: () => readonly Row[], threadId: string) => MessageHandlers;
   /** People who may be new to the club. */
   meet: (rows: Row[]) => void;
 };
@@ -81,18 +90,49 @@ export function openThread(
     const connection = channel.getConnection();
     if (!page) {
       const status = noAccess ? "no-access" : "loading";
-      return { status, messages: [], count: 0, hasEarlier: false, unread: 0, newFrom: null, connection };
+      const typing: string[] = [];
+      return { status, messages: [], count: 0, hasEarlier: false, unread: 0, newFrom: null, connection, typing };
     }
+    const stored = [page.parent, ...page.replies].map(channel.toView);
+    const keys = new Set(stored.map(({ key }) => key));
     const first = line && newAfter(line.after)[0];
     return {
       status: "ready",
-      messages: [page.parent, ...page.replies].map(channel.toView),
+      messages: [...stored, ...channel.pendingIn(threadId).filter(({ key }) => !keys.has(key))],
       count: page.replies.filter(({ deleted }) => !deleted).length,
       hasEarlier: page.hasEarlier,
       unread: newAfter(readSeq).length,
       newFrom: first ? { key: channel.toView(first).key, count: line!.count } : null,
       connection,
+      typing: channel.typingIn(threadId),
     };
+  }
+
+  /** An answer can be older than what is here already: their own reply, or a change they made. */
+  function merge(next: ThreadPage): ThreadPage {
+    if (!page) return next;
+    const before = new Map([page.parent, ...page.replies].map((row) => [row.id, row]));
+    const newer = (row: Row) => {
+      const had = before.get(row.id);
+      return had && had.rev > row.rev ? had : row;
+    };
+    const later = page.replies.filter(({ seq }) => seq > next.latestSeq);
+    return { ...next, parent: newer(next.parent), replies: [...next.replies.map(newer), ...later] };
+  }
+
+  /** Puts the answer to what the viewer did in its place. */
+  function put(row: Row) {
+    if (row.id !== threadId && row.parentId !== threadId) return;
+    // The answer that is on its way may be from before this.
+    if (!page) return void (loading && missed.push({ type: "rows", rows: [row] }));
+    if (row.id === threadId) page = { ...page, parent: row.rev >= page.parent.rev ? row : page.parent };
+    else {
+      const had = page.replies.find(({ id }) => id === row.id);
+      if (had && had.rev > row.rev) return;
+      const others = page.replies.filter(({ id }) => id !== row.id);
+      page = { ...page, replies: [...others, row].toSorted((a, b) => a.seq - b.seq) };
+    }
+    changed();
   }
 
   function changed() {
@@ -136,7 +176,8 @@ export function openThread(
       failures = 0;
       noAccess = false;
       const isFirst = !page;
-      page = next;
+      page = merge(next);
+      channel.settlePending(page.replies);
       readSeq = Math.max(readSeq, next.readSeq ?? 0, reads.threadReadUpTo(threadId));
       if (isFirst) {
         if (next.readSeq === null) readSeq = next.latestSeq;
@@ -171,7 +212,8 @@ export function openThread(
       noAccess = true;
       return changed();
     }
-    if (news.type === "connection") return changed();
+    if (news.type === "view") return changed();
+    if (news.type === "own") return put(news.row);
     // Also while access may be coming back: the answer can be older than this.
     if (loading) return void missed.push(news);
     // Until we know it is back, only a resync is a reason to ask.
@@ -181,6 +223,7 @@ export function openThread(
   }
 
   const opened: OpenedThread = {
+    ...channel.actionsIn(() => (page ? [page.parent, ...page.replies] : []), threadId),
     getView: () => view,
 
     subscribe(listener) {

@@ -22,10 +22,13 @@ export const LINK_BUTTON = "focus-ring min-h-11 rounded-xs underline underline-o
 const COUNT_FROM = MAX_BODY - 200;
 
 type Props = {
-  to: string;
+  /** Where the message goes. Left out in a thread, whose column is narrower. */
+  to?: string;
   suggestFrom: SuggestFrom;
   onSend: (body: string) => void;
   onTyped?: () => void;
+  /** Where it goes is still loading, so what they write waits in the field. */
+  isWaiting?: boolean;
   autoFocus?: boolean;
   /** What they had already written in the field that this one replaces. */
   initial?: Draft;
@@ -40,6 +43,7 @@ export function Composer({
   suggestFrom,
   onSend,
   onTyped,
+  isWaiting = false,
   autoFocus,
   initial = EMPTY_DRAFT,
   onDraft,
@@ -50,6 +54,7 @@ export function Composer({
   );
   const [saving, setSaving] = useState<"no" | "saving" | "failed">("no");
   const id = useId();
+  const label = to === undefined ? "Reply in this thread" : `Message ${to}`;
   const [caret, setCaret] = useState(initial.text.length);
   const [active, setActive] = useState(0);
   /** Where the "@" is whose suggestions they closed. */
@@ -97,7 +102,7 @@ export function Composer({
   }
 
   function send() {
-    if (body === "" || left < 0 || saving === "saving") return;
+    if (body === "" || left < 0 || saving === "saving" || isWaiting) return;
     if (editing) return void save(editing);
     onSend(body);
     change(EMPTY_DRAFT);
@@ -152,14 +157,14 @@ export function Composer({
         event.preventDefault();
         send();
       }}
-      className={editing ? "relative py-1" : "relative px-4 pb-4 tablet:px-6 desktop:px-8"}
+      className={editing ? "relative py-1" : `relative px-4 pb-4 tablet:px-6 ${to === undefined ? "" : "desktop:px-8"}`}
     >
       {isOpen && (
         <ul
           id={`${id}-list`}
           role="listbox"
           aria-label={search!.sign === "@" ? "People" : "Channels"}
-          className={`absolute bottom-full z-10 mb-1 rounded-lg bg-ground p-1.5 shadow-lg ring-1 ring-rule tablet:max-w-96 ${editing ? "inset-x-0" : "inset-x-4 tablet:inset-x-6 desktop:inset-x-8"}`}
+          className={`absolute bottom-full z-10 mb-1 rounded-lg bg-ground p-1.5 shadow-lg ring-1 ring-rule tablet:max-w-96 ${editing ? "inset-x-0" : `inset-x-4 tablet:inset-x-6 ${to === undefined ? "" : "desktop:inset-x-8"}`}`}
         >
           {suggestions.map((suggestion, index) => (
             <li
@@ -209,13 +214,13 @@ export function Composer({
           onSelect={({ currentTarget }) => setCaret(currentTarget.selectionStart)}
           onKeyDown={onKeyDown}
           onBlur={() => setClosedAt(search?.start ?? null)}
-          aria-label={editing ? "Edit message" : `Message ${to}`}
+          aria-label={editing ? "Edit message" : label}
           aria-invalid={left < 0}
           aria-describedby={left <= 200 ? `${id}-left` : undefined}
           aria-autocomplete="list"
           aria-controls={isOpen ? `${id}-list` : undefined}
           aria-activedescendant={isOpen ? `${id}-${chosen}` : undefined}
-          placeholder={`Message ${to}`}
+          placeholder={label}
           enterKeyHint="send"
           className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-1.5 text-base outline-none placeholder:text-ink-3"
         />
@@ -223,6 +228,7 @@ export function Composer({
           <button
             type="submit"
             aria-label="Send"
+            aria-disabled={isWaiting || undefined}
             className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
           >
             <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />

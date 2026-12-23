@@ -83,8 +83,8 @@ export type Row = {
  * What the channel needs to know of a reply: that its seq isn't missing, and what its parent says about the thread. The
  * text stays in the thread.
  */
-export const stubOf = ({ id, seq, authorId, createdAt, deleted, rev, parentId }: Row): Row => ({
-  ...{ id, seq, authorId, createdAt, deleted, rev, parentId },
+export const stubOf = ({ id, seq, authorId, createdAt, deleted, rev, parentId, clientMsgId }: Row): Row => ({
+  ...{ id, seq, authorId, createdAt, deleted, rev, parentId, ...(clientMsgId && { clientMsgId }) },
   body: "",
   edited: false,
 });

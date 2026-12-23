@@ -1,6 +1,13 @@
 import { createClient, type PresenceMessage, type RealtimeChannel } from "@ably/pubsub-device";
 import { clubChannel, hintsChannel, liveChannel, userChannel } from "../../realtime/contracts/channels.ts";
-import { type Hint, parseHint, parseReadNotice, parseThreadReadNotice } from "../../realtime/contracts/hint.ts";
+import {
+  type Hint,
+  parseHint,
+  parseReadNotice,
+  parseThreadReadNotice,
+  parseThreadTyping,
+  THREAD_TYPING,
+} from "../../realtime/contracts/hint.ts";
 import type { Backend, BackendEvent, Connection, WatchEvent } from "../chat-source.ts";
 import type { PresenceState } from "../presence.ts";
 import { watchIdle } from "../idle.ts";
@@ -186,7 +193,14 @@ export function createLive(
       const onTyping = ({ clientId }: { clientId?: string }) => {
         if (clientId) listen({ type: "typing", userId: clientId });
       };
-      const stopTrying = join(ably, live, () => void live.subscribe("typing", onTyping).catch(ignore));
+      const onThreadTyping = ({ clientId, data }: { clientId?: string; data?: unknown }) => {
+        const thread = parseThreadTyping(data);
+        if (clientId && thread) listen({ type: "typing", userId: clientId, ...thread });
+      };
+      const stopTrying = join(ably, live, () => {
+        live.subscribe("typing", onTyping).catch(ignore);
+        live.subscribe(THREAD_TYPING, onThreadTyping).catch(ignore);
+      });
 
       const stopWaking = onWake(() => {
         onConnection();
@@ -202,6 +216,7 @@ export function createLive(
         ably.connection.off(onConnection);
         stopHints();
         live.unsubscribe("typing", onTyping);
+        live.unsubscribe(THREAD_TYPING, onThreadTyping);
         live.detach().catch(ignore);
         release();
       };
@@ -360,8 +375,10 @@ export function createLive(
       };
     },
 
-    sendTyping(channelId) {
-      client?.channels.get(liveChannel(channelId)).publish("typing", null).catch(ignore);
+    sendTyping(channelId, parentId) {
+      const live = client?.channels.get(liveChannel(channelId));
+      const sent = parentId === undefined ? live?.publish("typing", null) : live?.publish(THREAD_TYPING, { parentId });
+      sent?.catch(ignore);
     },
   };
 }
