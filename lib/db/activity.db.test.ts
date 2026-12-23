@@ -6,7 +6,7 @@ const { createTestDb, newClientId, reply, seedTestClubs } = await import("./test
 const { runAs } = await import("./with-user.ts");
 const { deleteMessage, editMessage, readUnread, sendMessage, SNAPSHOT } = await import("./messages.ts");
 const { removeFromChannel } = await import("./channels.ts");
-const { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } = await import("./meetups.ts");
+const { cancelMeetup, editMeetup, planMeetup, readMeetups, seeMeetups, setGoing } = await import("./meetups.ts");
 const { setLevel } = await import("./notify.ts");
 const { readActivity } = await import("./activity.ts");
 
@@ -139,6 +139,22 @@ describe("Activity", () => {
     await runAs(db.app, "cat", (tx) => seeMeetups(tx, "open", items[0]!.createdAt));
     expect((await page("cat")).items).toMatchObject([{ seen: true }]);
   });
+});
+
+it("counts every meet-up they have a row about, also two in one channel", async () => {
+  for (const title of ["one", "two"]) {
+    const meetup = await plan(title);
+    await runAs(db.app, "ann", (tx) => cancelMeetup(tx, meetup, "Storm"));
+  }
+  const third = await plan("three");
+  const news = async () => (await runAs(db.app, "cat", readMeetups)).get("open")?.newsRows;
+  expect(await news()).toEqual({ all: 2, canceled: 2 });
+  await runAs(db.app, "ann", (tx) => editMeetup(tx, third, details(4)));
+  expect(await news()).toEqual({ all: 3, canceled: 2 });
+  const { items } = await page("cat");
+  expect(items).toHaveLength(3);
+  await runAs(db.app, "cat", (tx) => seeMeetups(tx, "open", items[0]!.createdAt));
+  expect(await news()).toBeUndefined();
 });
 
 it("counts the replies of a thread that are in Activity apart from those that came while it was muted", async () => {

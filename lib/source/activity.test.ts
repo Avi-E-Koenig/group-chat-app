@@ -29,14 +29,31 @@ function start(first: ActivityPage = page("a")) {
   return { ...activity, fetchActivity, channels, read, stop, ids };
 }
 
-it("shows what is new until it is read, without waiting for the server", async () => {
-  const { store, look, read, fetchActivity } = start();
+it("shows what is new until it is read, without asking the server", async () => {
+  const { store, refresh, read, fetchActivity } = start();
   await flush();
   expect(store.getView().items[0]!.isNew).toBe(true);
   read.add("a");
-  fetchActivity.mockReturnValueOnce(new Promise(() => {}));
-  look();
+  refresh();
   expect(store.getView().items[0]!.isNew).toBe(false);
+  expect(fetchActivity).toHaveBeenCalledTimes(1);
+});
+
+it("looks at once after the first hint, then once in a while, and a last time at the end", async () => {
+  const { look, fetchActivity, ids } = start();
+  await flush();
+  fetchActivity.mockClear();
+  look();
+  expect(fetchActivity).toHaveBeenCalledTimes(1);
+  for (let i = 0; i < 39; i++) {
+    await vi.advanceTimersByTimeAsync(100);
+    look();
+  }
+  expect(fetchActivity).toHaveBeenCalledTimes(2);
+  fetchActivity.mockResolvedValue(page("b", "a"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetchActivity).toHaveBeenCalledTimes(3);
+  expect(ids()).toEqual(["b", "a"]);
 });
 
 it("looks once more when something happens while it is looking", async () => {
@@ -47,6 +64,47 @@ it("looks once more when something happens while it is looking", async () => {
   await flush();
   expect(fetchActivity).toHaveBeenCalledTimes(2);
   expect(ids()).toEqual(["b", "a"]);
+});
+
+it("doesn't bring back what they lost when they leave a channel and return while it loads", async () => {
+  const { look, drop, settle, fetchActivity, ids } = start();
+  await flush();
+  const slow = Promise.withResolvers<ActivityPage>();
+  fetchActivity.mockReturnValueOnce(slow.promise);
+  look();
+  drop("secret");
+  settle("secret");
+  slow.resolve({ items: [item("a"), item("b", "secret")], hasMore: false });
+  await flush();
+  expect(ids()).toEqual(["a"]);
+});
+
+it("lets go of what it couldn't read again, and gets it back later", async () => {
+  const { store, look, fetchActivity, ids } = start(more("a", "gone"));
+  await flush();
+  fetchActivity.mockResolvedValueOnce(page("b"));
+  store.loadMore();
+  await flush();
+  fetchActivity.mockResolvedValueOnce(more("a")).mockRejectedValueOnce(new Error("offline"));
+  look();
+  await flush();
+  expect(ids()).toEqual(["a"]);
+  expect(store.getView()).toMatchObject({ status: "ready", hasMore: true, more: "failed" });
+  fetchActivity.mockResolvedValueOnce(more("a")).mockResolvedValueOnce(page("b"));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(ids()).toEqual(["a", "b"]);
+});
+
+it("loads as many pages as they had when they come back", async () => {
+  const { store, stop, fetchActivity, ids } = start();
+  await flush();
+  stop();
+  fetchActivity.mockResolvedValueOnce(more("a")).mockResolvedValueOnce(more("b"));
+  store.restore(2);
+  store.subscribe(() => {});
+  await flush();
+  expect(ids()).toEqual(["a", "b"]);
+  expect(store.getView().pages).toBe(2);
 });
 
 it("reads every page again that is on screen, so nothing deleted stays", async () => {
@@ -77,7 +135,7 @@ it("drops a lost channel at once, also from an answer that was on its way", asyn
   await flush();
   expect(ids()).toEqual(["a"]);
   settle("secret");
-  await flush();
+  await vi.advanceTimersByTimeAsync(2_000);
   expect(ids()).toEqual(["a", "b"]);
 });
 

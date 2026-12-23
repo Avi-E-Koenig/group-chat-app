@@ -120,12 +120,12 @@ describe("threads", () => {
 });
 
 describe("the badge of Activity", () => {
-  const channel = (id: string, news?: MeetupNews) => ({ id, name: id, meetup: { news } }) as unknown as OpenChannel;
-  const clubs = [{ channels: [channel("a", "changed"), channel("b")] }, { channels: [channel("c", "canceled")] }];
+  const channel = (all: number, canceled: number) => ({ name: "a", meetup: { newsRows: { all, canceled } } });
+  const clubs = [{ channels: [channel(3, 2), { name: "b" }] }, { channels: [channel(1, 0)] }] as unknown as Club[];
 
   it("adds up messages and meet-ups, and in quiet hours leaves only the canceled ones", () => {
-    expect(newActivity(3, clubs as Club[], false)).toBe(5);
-    expect(newActivity(3, clubs as Club[], true)).toBe(1);
+    expect(newActivity(3, clubs, false)).toBe(7);
+    expect(newActivity(3, clubs, true)).toBe(2);
     expect(newActivity(0, [], false)).toBe(0);
   });
 });

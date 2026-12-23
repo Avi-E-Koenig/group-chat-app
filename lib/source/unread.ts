@@ -1,4 +1,4 @@
-import type { Row, Unread } from "../domain/chat.ts";
+import { COUNT_LIMIT, type Row, type Unread } from "../domain/chat.ts";
 import type { Backend } from "./chat-source.ts";
 
 type Watched = Pick<Backend, "fetchUnread" | "markRead" | "markThreadRead" | "watch">;
@@ -39,17 +39,24 @@ type Listeners = {
   onThreadRead: (channelId: string, threadId: string, seq: number) => void;
   /** Their clubs or channels may have changed, or a meet-up in them, or what may interrupt them. */
   onClubs: () => void;
-  /** Anything at all may have changed in one of their channels, or how far they have read there. */
-  onAny: () => void;
+  /** What is unread may have changed. */
+  onPositions: () => void;
+  /** Something in Activity may be new, changed or gone. Not for just any new message. */
+  onActivity: () => void;
   /** Nothing new can come into this one. */
   isClosed: (channelId: string) => boolean;
 };
 
-export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, onAny, isClosed }: Listeners) {
+export function createUnread(
+  backend: Watched,
+  { onRead, onThreadRead, onClubs, onPositions, onActivity, isClosed }: Listeners,
+) {
   let rows: Unread[] = [];
   let counts = NONE;
   let threads = NO_THREADS;
   let activity = 0;
+  /** What the server last counted of it. */
+  let counted = "";
   let moved = NOTHING_MOVED;
   let moves = 0;
   const latest = new Map<string, number>();
@@ -104,7 +111,7 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
       }
       if (sum.count + replies > 0) next.set(channelId, replies > 0 ? { ...sum, replies } : sum);
     }
-    onAny();
+    onPositions();
     if (isSame(next, counts) && isSame(nextThreads, threads) && nextActivity === activity) return;
     activity = nextActivity;
     counts = next;
@@ -119,6 +126,20 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
     if (news.length === 0) return;
     moved = new Map([...moved, ...news.map(({ channelId }): [string, number] => [channelId, ++moves])]);
     for (const listener of listeners) listener();
+  }
+
+  /** A new message only matters to Activity when it adds to it. Beyond the limit nobody counts, so any may do that. */
+  function noticeActivity() {
+    const now = JSON.stringify(
+      rows.map(({ channelId, mentions, latestSeq, threads = [] }) => [
+        channelId,
+        mentions < COUNT_LIMIT ? mentions : latestSeq,
+        threads.map((thread) => [thread.id, thread.activity < COUNT_LIMIT ? thread.activity : thread.latestSeq]),
+      ]),
+    );
+    if (now === counted) return;
+    counted = now;
+    onActivity();
   }
 
   function learnThread(channelId: string, threadId: string, seq: number): boolean {
@@ -190,6 +211,7 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
       }
       watch?.follow(rows.map(({ channelId }) => channelId).filter((id) => !isClosed(id)));
       noticeMoves();
+      noticeActivity();
       changed();
       saveThreads();
       // The server already had the position, so this answer was simply older. Otherwise saving it asks again.
@@ -241,6 +263,9 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
       listeners.add(listener);
       if (!watch) {
         watch = backend.watch((event) => {
+          // Reading elsewhere can hide from the counts that something was added.
+          if (event.type === "read" || event.type === "thread" || event.type === "clubs") onActivity();
+          else if (event.type === "changed" && !event.onlyNew) onActivity();
           if (event.type === "read") {
             if (learn(event.channelId, event.seq)) changed();
             const row = rows.find(({ channelId }) => channelId === event.channelId);

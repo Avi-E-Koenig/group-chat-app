@@ -140,7 +140,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     rows.push(row);
     joinThread(channelId, row);
     tellGuest(channelId, row);
-    for (const listen of watchers) listen({ type: "changed" });
+    for (const listen of watchers) listen({ type: "changed", onlyNew: true });
     return row;
   }
 

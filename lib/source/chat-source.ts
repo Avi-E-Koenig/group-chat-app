@@ -52,8 +52,11 @@ export type BackendEvent =
 
 /** What happens in any of their channels, open or not. */
 export type WatchEvent =
-  /** Something may be new: a message, a fresh connection, or the tab came back. */
-  | { type: "changed" }
+  /**
+   * Something may be new: a message, a fresh connection, or the tab came back. `onlyNew` is a new message, so nothing
+   * else has changed.
+   */
+  | { type: "changed"; onlyNew?: true }
   /** Their clubs, channels or role may have changed, and anything above may have too. */
   | { type: "clubs" }
   /** A meet-up in one of their channels was planned or changed. */
@@ -203,6 +206,14 @@ const openIds = ({ clubs }: Home) =>
     ),
   );
 
+/** What Activity shows of them, and what they were told about them. */
+const meetupsIn = ({ clubs }: Home) =>
+  JSON.stringify(
+    clubs.flatMap(({ channels }) =>
+      channels.filter(isOpen).map(({ id, meetup }) => [id, meetup && { ...meetup, goingIds: null, rev: null }]),
+    ),
+  );
+
 /** They saw it here a moment ago, which the server may not know yet. */
 const hasNews = ({ clubs }: Home, channelId: string) =>
   clubs.some(({ channels }) => channels.some((item) => item.id === channelId && isOpen(item) && item.meetup?.news));
@@ -226,7 +237,8 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     const now = clubs.store.getHome();
     settleDrafts(now);
     presence.follow();
-    activity.look();
+    if (meetupsIn(before) !== meetupsIn(now)) activity.look();
+    activity.refresh();
     const [had, has] = [openIds(before), openIds(now)];
     const closed = [...has].filter((id) => isClosedIn(now, id) && !isClosedIn(before, id));
     if (closed.length === 0 && had.size === has.size && [...had].every((id) => has.has(id))) return;
@@ -270,7 +282,8 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onThreadRead: (channelId, threadId, seq) => threads.get(channelId)?.get(threadId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
-    onAny: () => activity.look(),
+    onPositions: () => activity.refresh(),
+    onActivity: () => activity.look(),
     isClosed: (channelId) => isClosedIn(clubs.store.getHome(), channelId),
   });
 

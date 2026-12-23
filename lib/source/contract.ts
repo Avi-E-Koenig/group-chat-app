@@ -294,6 +294,8 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await expect.poll(() => thread.getView().messages.at(-1)?.body).toBe("one more");
     });
 
+    /** It doesn't read again at every hint. */
+    const SOON = { timeout: 5_000 };
     /** Activity as it is on screen, without what was there before. */
     async function watchActivity({ source, channelId }: ContractSetup) {
       const { activity, unread } = source;
@@ -317,24 +319,24 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await setup.otherPosts("not about you");
       await setup.otherPosts(mention);
       await setup.otherReplies("anyone in?", "me");
-      await expect.poll(activity).toEqual([
+      await expect.poll(activity, SOON).toEqual([
         ["reply", "me", true],
         ["mention", mention, true],
       ]);
       expect(unread.getActivity()).toBe(2);
       channel.looked(true);
-      await expect.poll(activity).toEqual([
+      await expect.poll(activity, SOON).toEqual([
         ["reply", "me", true],
         ["mention", mention, false],
       ]);
       const { thread } = await openThread(setup, id);
       thread.looked(true);
-      await expect.poll(activity).toEqual([
+      await expect.poll(activity, SOON).toEqual([
         ["reply", "me", false],
         ["mention", mention, false],
       ]);
       expect(unread.getActivity()).toBe(0);
-    });
+    }, 20_000);
 
     it("keeps replies in a muted channel out of Activity for good, but not a mention", async () => {
       const setup = await setUp();
@@ -345,13 +347,13 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(await clubs.setLevel(setup.channelId, "muted")).toBe(true);
       await setup.otherReplies("anyone in?", "me");
       await setup.otherReplies("anyone in?", `<@${viewerId}> and you?`);
-      await expect.poll(activity).toEqual([["mention", `<@${viewerId}> and you?`, true]]);
+      await expect.poll(activity, SOON).toEqual([["mention", `<@${viewerId}> and you?`, true]]);
       expect(await clubs.setLevel(setup.channelId, "everything")).toBe(true);
       setup.resync();
       await expect.poll(() => unread.getCounts().get(setup.channelId)?.replies).toBe(2);
       expect(activity()).toHaveLength(1);
       expect(unread.getActivity()).toBe(1);
-    });
+    }, 20_000);
 
     it("loads Activity 30 at a time", async () => {
       const setup = await setUp();
@@ -369,7 +371,7 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(items.length).toBeGreaterThanOrEqual(ACTIVITY_PAGE + 5);
       expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
       expect(items[0]).toMatchObject({ row: { body: `<@${setup.source.viewerId}> ${ACTIVITY_PAGE + 5}` } });
-    });
+    }, 20_000);
 
     it("takes everything of a channel they leave out of Activity at once, and coming back doesn't restore it", async () => {
       const setup = await setUp();
@@ -378,13 +380,13 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       onTestFinished(setup.source.unread.subscribe(() => {}));
       onTestFinished(activity.subscribe(() => {}));
       const here = () => activity.getView().items.filter(({ channelId }) => channelId === setup.channelId).length;
-      await expect.poll(here).toBeGreaterThan(0);
+      await expect.poll(here, SOON).toBeGreaterThan(0);
       expect(await clubs.removeFromChannel(setup.channelId, viewerId)).toBeTruthy();
       expect(here()).toBe(0);
       expect(await clubs.addToChannel(setup.channelId, viewerId)).toBeTruthy();
       await setup.otherPosts(`<@${viewerId}> after`);
-      await expect.poll(here).toBe(1);
-    });
+      await expect.poll(here, SOON).toBe(1);
+    }, 20_000);
 
     it("clears a thread that was read on another device, but not the channel with it", async () => {
       const setup = await setUp();

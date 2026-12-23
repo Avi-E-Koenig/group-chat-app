@@ -148,6 +148,28 @@ test("a list that doesn't load says so, and the rest comes on demand", async ({ 
   await page.getByRole("button", { name: "Show more" }).press("Enter");
   await expect(rows(page)).toHaveCount(32);
   await expect(rows(page).nth(30).getByRole("link")).toBeFocused();
+
+  // Back leads to the row they came from, on the second page.
+  const last = rows(page).nth(31).getByRole("link");
+  await last.press("Enter");
+  await expect(target(page)).toBeFocused();
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(32);
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await page.goForward();
+  await expect(target(page)).toBeFocused();
+
+  // Whoever goes elsewhere while the rest loads stays there.
+  await page.route("**/api/activity?*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.goto("/app/activity");
+  await page.getByRole("button", { name: "Show more" }).press("Enter");
+  await rows(page).nth(29).getByRole("link").focus();
+  await expect(rows(page)).toHaveCount(32);
+  await expect(rows(page).nth(29).getByRole("link")).toBeFocused();
   await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
   await Promise.all([ann, ben].map(({ context }) => context.close()));
 });

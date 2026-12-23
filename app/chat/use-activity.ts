@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { ActivityView } from "@/lib/source/activity";
 import type { ChatSource } from "@/lib/source/chat-source";
 
-const loading: ActivityView = { status: "loading", items: [], hasMore: false, more: "idle" };
+const loading: ActivityView = { status: "loading", items: [], hasMore: false, more: "idle", pages: 0 };
 
 /** Loaded for as long as it is on screen. */
 export const useActivity = ({ activity }: ChatSource): ActivityView =>

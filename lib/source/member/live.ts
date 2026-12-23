@@ -239,6 +239,7 @@ export function createLive(
       const { ably, release } = hold();
       const followed = new Map<string, () => void>();
       const changed = () => listen({ type: "changed" });
+      const isNew = () => listen({ type: "changed", onlyNew: true });
 
       const own = ably.channels.get(userChannel(viewerId));
       // As with hints: something may have been missed before this.
@@ -270,7 +271,8 @@ export function createLive(
         }
         for (const id of channelIds) {
           if (followed.has(id)) continue;
-          const onHint = ({ type }: Hint) => (type === "meetup" ? listen({ type: "meetup" }) : changed());
+          const onHint = ({ type }: Hint) =>
+            type === "meetup" ? listen({ type: "meetup" }) : type === "message" ? isNew() : changed();
           // A meet-up may have been missed as well as a message.
           followed.set(id, onHints(id, { onHint, onGap: clubsChanged }));
         }

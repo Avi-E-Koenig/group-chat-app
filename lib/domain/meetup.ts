@@ -21,6 +21,8 @@ export type Meetup = {
   newsAt?: string;
   /** What that news is. A cancellation among it counts for more than any other change. */
   news?: MeetupNews;
+  /** In how many rows of Activity that is, and how many of them are cancellations. */
+  newsRows?: { all: number; canceled: number };
 };
 export type MeetupNews = "changed" | "canceled";
 /** What says when it is, and whether it still is. */

@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarClock, CalendarX2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/app/ui/button";
 import { type Activity, activityText } from "@/lib/domain/activity";
 import type { Club, Person } from "@/lib/domain/chat";
@@ -25,9 +25,15 @@ type Props = {
   onGo: (path: string) => void;
 };
 
+/** Kept in the history entry of the list, so Back finds the place again. */
+type Left = { id: string; pages: number };
+const leftFrom = (): Left | undefined => (typeof window === "undefined" ? undefined : window.history.state?.activity);
+
 /** What was about them, from all of their clubs. */
 export function ActivityPage({ source, base, onGo }: Props) {
   const { clubs, people } = useHome(source);
+  // Before the list starts to load.
+  useEffect(() => source.activity.restore(leftFrom()?.pages ?? 1), [source]);
   const view = useActivity(source);
   const { status, items, hasMore, more } = view;
   const now = useNow((now) => {
@@ -35,17 +41,37 @@ export function ActivityPage({ source, base, onGo }: Props) {
     return Math.min(...looks.map((meetup) => lookAt(meetup, now, viewerZone()).lookAgainAt ?? Infinity));
   });
   const list = useRef<HTMLUListElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const rowOf = (id: string) => list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`);
+
   /** The last row when they asked for more. The button may be gone afterwards, so the next row takes the focus. */
   const goOnAfter = useRef<string | null>(null);
   useEffect(() => {
-    const index = items.findIndex(({ id }) => id === goOnAfter.current);
-    if (index === -1 || index === items.length - 1) return;
+    if (goOnAfter.current === null || more === "loading") return;
+    const next = rowOf(goOnAfter.current)?.nextElementSibling;
     goOnAfter.current = null;
-    list.current?.children[index + 1]?.querySelector("a")?.focus();
-  }, [items]);
+    next?.querySelector("a")?.focus();
+  }, [items, more]);
   function loadMore() {
-    goOnAfter.current = items.at(-1)?.id ?? null;
+    // Not when it wasn't theirs: Safari doesn't focus a button that is clicked.
+    if (document.activeElement === button.current) goOnAfter.current = items.at(-1)?.id ?? null;
     source.activity.loadMore();
+  }
+
+  /** The row they left from, when they come back to it. Everything until there loads first. */
+  const [cameFrom] = useState(leftFrom);
+  const backTo = useRef(cameFrom?.id);
+  useEffect(() => {
+    if (backTo.current === undefined || status === "loading") return;
+    const row = rowOf(backTo.current)?.querySelector("a");
+    // It may have gone, or they went elsewhere meanwhile.
+    if (row || more !== "failed") backTo.current = undefined;
+    if (document.activeElement === document.body || document.activeElement?.tagName === "H1") row?.focus();
+  }, [items, status, more]);
+  function go(id: string, path: string) {
+    const left: Left = { id, pages: view.pages };
+    window.history.replaceState({ ...window.history.state, activity: left }, "");
+    onGo(path);
   }
   const clubOf = new Map(
     clubs.flatMap((club) => [...club.channels, ...club.directMessages].map(({ id }) => [id, club])),
@@ -59,8 +85,12 @@ export function ActivityPage({ source, base, onGo }: Props) {
             const club = clubOf.get(item.channelId);
             return (
               club && (
-                <li key={item.id} className="border-t border-rule first:border-t-0">
-                  <ActivityRow {...{ item, club, people, now, base, onGo }} viewerId={source.viewerId} />
+                <li key={item.id} data-row={item.id} className="border-t border-rule first:border-t-0">
+                  <ActivityRow
+                    {...{ item, club, people, now, base }}
+                    onGo={(path) => go(item.id, path)}
+                    viewerId={source.viewerId}
+                  />
                 </li>
               )
             );
@@ -74,7 +104,14 @@ export function ActivityPage({ source, base, onGo }: Props) {
               The rest didn’t load. Check your connection and try again.
             </p>
           )}
-          <Button look="secondary" aria-disabled={more === "loading"} onClick={loadMore}>
+          <Button
+            ref={button}
+            look="secondary"
+            aria-disabled={more === "loading"}
+            onClick={loadMore}
+            // Not called when the button goes, only when they leave it. It keeps the focus while the window is away.
+            onBlur={() => document.activeElement !== button.current && (goOnAfter.current = null)}
+          >
             {more === "loading" ? "Loading more…" : "Show more"}
           </Button>
         </div>
