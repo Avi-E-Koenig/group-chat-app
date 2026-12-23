@@ -659,6 +659,8 @@ it("takes the link from the stored direct message, not from a second try that sa
 it("has a code for a failed query, and nothing of what it was given", async () => {
   const secret = "https://race.example/?token=secret";
   const error = await as("ann")((tx) => planCard(tx, "m", secret, "\0")).catch((reason: unknown) => reason);
-  expect(String(error)).toContain(secret);
+  // The database's own error keeps it out as well (`private-errors.ts`).
+  expect(String(error)).toContain("Failed query");
+  expect(String(error)).not.toContain(secret);
   expect(codeOf(error)).toBe("22021");
 });
