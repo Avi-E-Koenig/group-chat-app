@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { createTestDb, type TestDb } from "../../db/testing.ts";
 import { createAbly } from "../../realtime/server/ably.ts";
-import { testUser } from "../../realtime/testing.ts";
+import { onlyTestUsers, type TestUser } from "../../realtime/testing.ts";
 import { issueToken } from "../../realtime/server/token.ts";
 import type { BackendEvent } from "../chat-source.ts";
 import { createLive } from "./live.ts";
 
 const run = randomUUID().slice(0, 8);
 // The channel is new in each run, the person is not: Ably counts them.
-const [ann, open] = [testUser("ann"), `open-${run}`];
+const ann: TestUser = "test-ann";
+const open = `open-${run}`;
 
 let db: TestDb;
 let ably: ReturnType<typeof createAbly>;
@@ -40,7 +41,7 @@ it("hears everything in a channel that was opened while Ably was still refusing 
   const opened = new Promise<void>((resolve) => (letThrough = resolve));
   const getToken = vi.fn(async () => {
     if (getToken.mock.calls.length > 1) await opened;
-    const token = await issueToken(db.app, { id: "s", userId: ann }, ably.mint);
+    const token = await issueToken(db.app, { id: "s", userId: ann }, onlyTestUsers(ably.mint));
     if (!token) throw new Error("Signed out");
     return token;
   });

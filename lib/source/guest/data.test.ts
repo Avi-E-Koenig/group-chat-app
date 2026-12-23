@@ -90,16 +90,26 @@ it("never leaves a raw mention token, and hides the private channel's name", () 
 it("drops scripted events from channels the guest can't read, and fields it doesn't know", () => {
   const message = { id: "x", channelId: "ch_film_private", authorId: "u_ollie", body: "secret" };
   const readable = new Set(["open"]);
-  expect(pickEvent({ at: 1, type: "message", message }, readable)).toEqual([]);
-  expect(pickEvent({ at: 1, type: "typing", channelId: "ch_film_private", userId: "u", seconds: 1 }, readable)).toEqual(
-    [],
-  );
+  const loaded = new Set(["m1"]);
+  const reaction = { at: 1, type: "reaction", emoji: "🔥", userId: "u" } as const;
+  expect(pickEvent({ ...reaction, messageId: "secret" }, readable, loaded)).toEqual([]);
+  expect(pickEvent({ ...reaction, messageId: "m1" }, readable, loaded)).toHaveLength(1);
+  expect(pickEvent({ at: 1, type: "message", message }, readable, loaded)).toEqual([]);
+  expect(
+    pickEvent({ at: 1, type: "typing", channelId: "ch_film_private", userId: "u", seconds: 1 }, readable, loaded),
+  ).toEqual([]);
   const extra = { ...message, channelId: "open", note: "private" };
-  expect(pickEvent({ at: 1, type: "message", message: extra }, readable)).toEqual([
+  expect(pickEvent({ at: 1, type: "message", message: extra }, readable, loaded)).toEqual([
     { at: 1, type: "message", message: { ...message, channelId: "open" } },
   ]);
 });
 
-it("starts with an arrival, typing and a message", () => {
-  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message"]);
+it("starts with an arrival, typing, a message and a reaction", () => {
+  expect(data.script.map(({ type }) => type)).toEqual(["presence", "typing", "message", "reaction"]);
+});
+
+it("shows reactions by people only", () => {
+  const reactions = allMessages.flatMap(({ reactions = [] }) => reactions);
+  expect(reactions.length).toBeGreaterThan(20);
+  expect(reactions.flatMap(({ by }) => by).filter((id) => !people.has(id))).toEqual([]);
 });

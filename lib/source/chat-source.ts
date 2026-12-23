@@ -1,3 +1,4 @@
+import { hasReacted, type Reaction, setReaction } from "../domain/reactions.ts";
 import { type Home, isOpen, NEW_CONTEXT, type Page, type Row, type Unread } from "../domain/chat.ts";
 import {
   type ChannelEvent,
@@ -18,7 +19,7 @@ export type Connection = "connected" | "reconnecting" | "offline";
 /** What happens in a channel while it is open. Content never arrives this way: a hint only says "look again". */
 export type BackendEvent =
   | { type: "hint"; seq: number }
-  /** An earlier message was edited or deleted. */
+  /** An earlier message was edited or deleted, or someone reacted to it. */
   | { type: "change"; seq: number }
   /** Something may have been missed: just attached, reconnected, or back in view. */
   | { type: "resync" }
@@ -51,6 +52,8 @@ export type Backend = {
   /** Both change the viewer's own message, and are safe to repeat. */
   edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
   remove: (message: { channelId: string; id: string }) => Promise<Row>;
+  /** Puts the viewer's reaction on, or takes it off. Safe to repeat. */
+  react: (reaction: { channelId: string; id: string; emoji: string; on: boolean }) => Promise<Row>;
   connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
   sendTyping: (channelId: string) => void;
   /** Every channel they are in. */
@@ -74,6 +77,7 @@ export type ViewMessage = {
   /** Only the place it had is left, without its text. */
   deleted: boolean;
   hiddenChannels?: string[];
+  reactions?: Reaction[];
 };
 
 export type ChannelView = {
@@ -106,9 +110,13 @@ export type OpenedChannel = {
   /** Change or erase one of their own. False when it didn't work, and then nothing has changed. */
   edit: (key: string, body: string) => Promise<boolean>;
   remove: (key: string) => Promise<boolean>;
+  /** Shows at once, and is taken back when it didn't work. Then the answer is false. */
+  react: (key: string, emoji: string, on: boolean) => Promise<boolean>;
   /** Call on every keystroke; it tells the others at most every two seconds. */
   typed: () => void;
 };
+
+type Wish = { id: string; emoji: string; on: boolean; done: Promise<boolean> };
 
 /** The one interface the screens talk to, for members and guests alike. */
 export type ChatSource = {
@@ -231,6 +239,8 @@ function openChannelView(
   let line: { after: number; count: number } | null = null;
   let online: string[] = [];
   let pending: ViewMessage[] = [];
+  /** Reactions on their way, by message and emoji: how the viewer wants theirs to be. */
+  const wishes = new Map<string, Wish>();
   let failures = 0;
   /** Changes when the channel closes, so an answer from an earlier visit is ignored. */
   let visit = 0;
@@ -247,6 +257,15 @@ function openChannelView(
   /** Other people's loaded messages after a seq. */
   function newAfter(seq: number) {
     return state.messages.filter((row) => row.seq > seq && row.authorId !== backend.viewerId && !row.deleted);
+  }
+
+  function reactionsOf(row: Row): Reaction[] | undefined {
+    const wished = row.deleted ? [] : [...wishes.values()].filter(({ id }) => id === row.id);
+    if (wished.length === 0) return row.reactions;
+    return wished.reduce(
+      (reactions, { emoji, on }) => setReaction(reactions, emoji, backend.viewerId, on),
+      row.reactions ?? [],
+    );
   }
 
   function findLine(): ChannelView["newFrom"] {
@@ -269,6 +288,7 @@ function openChannelView(
           edited: row.edited,
           deleted: row.deleted,
           hiddenChannels: row.hiddenChannels,
+          reactions: reactionsOf(row),
         })),
         ...pending,
       ],
@@ -398,6 +418,7 @@ function openChannelView(
     forget();
     reads.drop(channelId);
     pending = [];
+    wishes.clear();
     online = [];
     for (const userId of [...typing.keys()]) stopTyping(userId);
     changed();
@@ -486,6 +507,33 @@ function openChannelView(
     }
   }
 
+  /**
+   * One request at a time for each emoji, so the last press wins, whatever order the answers would come in. That goes on
+   * when they leave the channel and come back meanwhile.
+   */
+  async function sendReaction(wish: Wish, wishKey: string): Promise<boolean> {
+    for (;;) {
+      const { on } = wish;
+      let row: Row | null = null;
+      let refused = false;
+      try {
+        row = await backend.react({ channelId, id: wish.id, emoji: wish.emoji, on });
+      } catch (error) {
+        refused = error instanceof NoAccess;
+      }
+      // Gone if access was lost meanwhile.
+      if (wishes.get(wishKey) !== wish) return false;
+      // Also after a failure, which may have reached the server.
+      if (wish.on !== on && !refused) continue;
+      wishes.delete(wishKey);
+      if (row && state.cursor !== null) apply({ type: "refreshed", rows: [row], ends: false });
+      else changed();
+      if (refused) lookAfterRefusal();
+      // Someone else may have taken the last place.
+      return row !== null && (!on || hasReacted(row.reactions ?? [], wish.emoji, backend.viewerId));
+    }
+  }
+
   /** Perhaps they are no longer in here and the notice got lost. The ordinary fetch decides. */
   function lookAfterRefusal() {
     if (disconnect && !noAccess) hear({ type: "resync" });
@@ -570,6 +618,22 @@ function openChannelView(
       // The owner and admins may delete anyone's.
       const any = state.messages.find((row) => (mine(row) ?? row.id) === key);
       return change(any, (id) => backend.remove({ channelId, id }));
+    },
+
+    react(key, emoji, on) {
+      const row = state.messages.find((item) => (mine(item) ?? item.id) === key);
+      if (!row || row.deleted) return Promise.resolve(false);
+      const wishKey = `${row.id} ${emoji}`;
+      const current = wishes.get(wishKey);
+      if (current) {
+        current.on = on;
+        changed();
+        return current.done;
+      }
+      const wish: Wish = { id: row.id, emoji, on, done: Promise.resolve(false) };
+      wishes.set(wishKey, wish);
+      changed();
+      return (wish.done = sendReaction(wish, wishKey));
     },
 
     typed() {

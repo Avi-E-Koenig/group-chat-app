@@ -92,6 +92,7 @@ export function Conversation(props: Props) {
             onDiscard={opened.discard}
             onEdit={opened.edit}
             onDelete={opened.remove}
+            onReact={opened.react}
             mayDeleteAny={channel !== undefined && club.role !== "member"}
             onPerson={onPerson}
             isClosed={isClosed}

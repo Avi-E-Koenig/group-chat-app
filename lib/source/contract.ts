@@ -10,6 +10,8 @@ export type ContractSetup = {
   forbiddenId: string;
   /** Someone else posts. `silently` loses the live hint. */
   otherPosts: (body: string, options?: { silently?: boolean }) => Promise<void>;
+  /** Someone else, whose id is "ann", reacts to the message with this text. */
+  otherReacts: (body: string, emoji: string) => Promise<void>;
   /** The viewer reads everything in the channel on another device. */
   readElsewhere: () => Promise<void>;
   /** The connection comes back, or the tab is looked at again. */
@@ -155,6 +157,48 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
 
       const theirs = channel.getView().messages.at(-1)!.key;
       expect([await channel.edit(theirs, "mine now"), await channel.remove(theirs)]).toEqual([false, false]);
+    });
+
+    it("shows reactions at once, yours and other people's, until the message is deleted", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      const me = setup.source.viewerId;
+      await setup.otherPosts("who's in?");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("who's in?");
+      const { key } = channel.getView().messages.at(-1)!;
+      const message = () => channel.getView().messages.find((item) => item.key === key)!;
+
+      const reacting = channel.react(key, "🔥", true);
+      expect(message().reactions).toEqual([{ emoji: "🔥", by: [me] }]);
+      expect(await reacting).toBe(true);
+      await setup.otherReacts("who's in?", "🔥");
+      await setup.otherReacts("who's in?", "👍");
+      await expect.poll(() => message().reactions?.length).toBe(2);
+      expect(message()).toMatchObject({
+        edited: false,
+        reactions: [
+          { emoji: "🔥", by: [me, "ann"] },
+          { emoji: "👍", by: ["ann"] },
+        ],
+      });
+      // The last press wins, however quickly they follow each other.
+      const presses = [false, true, false].map((on) => channel.react(key, "🔥", on));
+      expect(await Promise.all(presses)).toEqual([true, true, true]);
+      setup.resync();
+      await setup.otherPosts("later");
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("later");
+      expect(message().reactions?.[0]).toEqual({ emoji: "🔥", by: ["ann"] });
+
+      channel.send("mine");
+      await expect.poll(() => channel.getView().messages.at(-1)?.state).toBe("sent");
+      const own = channel.getView().messages.at(-1)!.key;
+      expect(await channel.react(own, "👍", true)).toBe(true);
+      expect(channel.getView().messages.at(-1)).toMatchObject({ key: own, reactions: [{ emoji: "👍", by: [me] }] });
+      expect(await channel.edit(own, "mine, better")).toBe(true);
+      expect(channel.getView().messages.at(-1)!.reactions).toHaveLength(1);
+      expect(await channel.remove(own)).toBe(true);
+      expect(channel.getView().messages.at(-1)!.reactions ?? []).toEqual([]);
+      expect(await channel.react(own, "👍", true)).toBe(false);
     });
 
     it("counts a mention of the viewer apart, and not one of someone else", async () => {

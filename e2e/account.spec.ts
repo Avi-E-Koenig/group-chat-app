@@ -1,13 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { linkFrom, newEmail, PASSWORD, signUp } from "./mailbox";
+import { stayOffline } from "./offline";
 
 // A deployed site allows five new accounts an hour, and these would use them up.
 test.skip(Boolean(process.env.E2E_BASE_URL), "creates accounts");
-
-/** Ably counts every account that connects, so new ones don't, unless a test is about that. */
-const stayOffline = (context: BrowserContext) =>
-  context.route("**/api/ably/token", (route) => route.fulfill({ status: 503 }));
 
 const newAddress = () => {
   const part = () => Math.floor(Math.random() * 254) + 1;

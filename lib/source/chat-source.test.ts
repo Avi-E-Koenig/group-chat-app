@@ -19,7 +19,7 @@ const row = (seq: number, extra: Partial<Row> = {}): Row => ({
 });
 
 function open(
-  overrides: Partial<Pick<Backend, "send">> & { fetchMessages?: Mock<Backend["fetchMessages"]> } = {},
+  overrides: Partial<Pick<Backend, "send" | "react">> & { fetchMessages?: Mock<Backend["fetchMessages"]> } = {},
   home: Home = NO_CLUBS,
 ) {
   let listen: (event: BackendEvent) => void = () => {};
@@ -46,6 +46,9 @@ function open(
     fetchOlder: vi.fn<Backend["fetchOlder"]>(async (_id, before) => ({ rows: [row(before - 1)] })),
     edit: vi.fn<Backend["edit"]>(async ({ body }) => row(1, { authorId: "ann", body, edited: true, rev: 1 })),
     remove: vi.fn<Backend["remove"]>(async () => row(1, { authorId: "ann", body: "", deleted: true, rev: 1 })),
+    react: vi.fn<Backend["react"]>(async ({ emoji, on }) =>
+      row(1, { rev: 1, ...(on && { reactions: [{ emoji, by: ["ann"] }] }) }),
+    ),
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),
@@ -497,5 +500,120 @@ describe("writing to someone for the first time", () => {
     Object.assign(backend.clubs, { fetchHome: async () => NO_CLUBS });
     await source.clubs.setRole("run", "ben", "member");
     expect(source.draft("run", "ben").getView().messages).toEqual([]);
+  });
+});
+
+describe("reacting", () => {
+  const mine = [{ emoji: "🔥", by: ["ann"] }];
+  const reactions = ({ channel }: ReturnType<typeof open>) => channel.getView().messages[0]!.reactions ?? [];
+
+  it("takes it back when it didn't work", async () => {
+    const page = open({ react: vi.fn<Backend["react"]>().mockRejectedValue(new Error("offline")) });
+    await flush();
+    const done = page.channel.react("m1", "🔥", true);
+    expect(reactions(page)).toEqual(mine);
+    expect(await done).toBe(false);
+    expect(reactions(page)).toEqual([]);
+  });
+
+  it("asks once at a time, and only again when they changed their mind", async () => {
+    const answers: (() => void)[] = [];
+    const react = vi.fn<Backend["react"]>(
+      ({ emoji, on }) =>
+        new Promise((resolve) => {
+          const answer = row(1, { rev: answers.length + 1, ...(on && { reactions: [{ emoji, by: ["ann"] }] }) });
+          answers.push(() => resolve(answer));
+        }),
+    );
+    const page = open({ react });
+    await flush();
+    const first = page.channel.react("m1", "🔥", true);
+    void page.channel.react("m1", "🔥", false);
+    void page.channel.react("m1", "🔥", true);
+    answers[0]!();
+    expect(await first).toBe(true);
+    expect(react).toHaveBeenCalledTimes(1);
+
+    const second = page.channel.react("m1", "🔥", false);
+    void page.channel.react("m1", "🔥", true);
+    void page.channel.react("m1", "🔥", false);
+    void page.channel.react("m1", "🔥", true);
+    expect(reactions(page)).toEqual(mine);
+    answers[1]!();
+    await flush();
+    expect(react.mock.calls.map(([{ on }]) => on)).toEqual([true, false, true]);
+    expect(reactions(page)).toEqual(mine);
+    answers[2]!();
+    expect(await second).toBe(true);
+    expect(reactions(page)).toEqual(mine);
+  });
+
+  it("isn't lost from view when an older copy of the message arrives meanwhile", async () => {
+    let answer: (row: Row) => void;
+    const page = open({ react: vi.fn<Backend["react"]>(() => new Promise((resolve) => (answer = resolve))) });
+    await flush();
+    void page.channel.react("m1", "🔥", true);
+    page.hear({ type: "resync" });
+    await flush();
+    expect(reactions(page)).toEqual(mine);
+    answer!(row(1, { rev: 1, reactions: mine }));
+    await flush();
+    page.hear({ type: "resync" });
+    await flush();
+    expect(reactions(page)).toEqual(mine);
+  });
+
+  it("still sends the last press when the one before it failed", async () => {
+    let fail = () => {};
+    const react = vi
+      .fn<Backend["react"]>(async () => row(1, { rev: 2 }))
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(new Error("offline")))));
+    const page = open({ react });
+    await flush();
+    const done = page.channel.react("m1", "🔥", true);
+    void page.channel.react("m1", "🔥", false);
+    fail();
+    expect(await done).toBe(true);
+    expect(react.mock.calls.map(([{ on }]) => on)).toEqual([true, false]);
+  });
+
+  it("says so when someone else took the last place", async () => {
+    const page = open({ react: vi.fn<Backend["react"]>(async () => row(1, { rev: 1 })) });
+    await flush();
+    expect(await page.channel.react("m1", "🔥", true)).toBe(false);
+    expect(reactions(page)).toEqual([]);
+  });
+
+  it("keeps the last press when they leave the channel and come back meanwhile", async () => {
+    const answers: (() => void)[] = [];
+    const react = vi.fn<Backend["react"]>(
+      ({ emoji, on }) =>
+        new Promise((resolve) => {
+          const answer = row(1, { rev: answers.length + 1, ...(on && { reactions: [{ emoji, by: ["ann"] }] }) });
+          answers.push(() => resolve(answer));
+        }),
+    );
+    const page = open({ react });
+    await flush();
+    void page.channel.react("m1", "🔥", true);
+    page.stop();
+    page.channel.subscribe(() => {});
+    await flush();
+    void page.channel.react("m1", "🔥", false);
+    answers[0]!();
+    await flush();
+    answers[1]!();
+    await flush();
+    expect(react.mock.calls.map(([{ on }]) => on)).toEqual([true, false]);
+    expect(reactions(page)).toEqual([]);
+  });
+
+  it("leaves nothing behind when access is lost", async () => {
+    const page = open({ react: vi.fn<Backend["react"]>().mockRejectedValue(new NoAccess()) });
+    await flush();
+    page.backend.fetchMessages.mockRejectedValue(new NoAccess());
+    expect(await page.channel.react("m1", "🔥", true)).toBe(false);
+    await flush();
+    expect(page.channel.getView()).toMatchObject({ status: "no-access", messages: [] });
   });
 });

@@ -81,6 +81,7 @@ export function NewDirect({
           onDiscard={discard}
           onEdit={async () => false}
           onDelete={async () => false}
+          onReact={async () => false}
           onPerson={onPerson}
           mayDeleteAny={false}
           suggestFrom={suggestFrom}

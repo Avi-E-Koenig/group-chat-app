@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, gte, lt, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, type SQL, sql } from "drizzle-orm";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { firstPageStart, MAX_BODY, MAX_PAGE, type Page, PAGE_SIZE, type Row, type Unread } from "../domain/chat.ts";
 import type { Refusal } from "../domain/club.ts";
 import { markHidden } from "./channels.ts";
 import type { Tx } from "./client.ts";
-import { conversations, messages } from "./schema.ts";
+import { conversations, messageReactions, messages } from "./schema.ts";
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
@@ -64,6 +64,10 @@ export const editMessage = (tx: Tx, messageId: string, body: string): Promise<Wr
 export const deleteMessage = (tx: Tx, messageId: string): Promise<Written> =>
   written(tx, sql`access.delete_message(${messageId})`);
 
+/** Puts the user's own reaction on a message, or takes it off. Beyond the most a message can have, it stays as it was. */
+export const reactToMessage = (tx: Tx, messageId: string, emoji: string, on: boolean): Promise<Written> =>
+  written(tx, sql`access.set_reaction(${messageId}, ${emoji}, ${on})`);
+
 function cleanBody(text: string): string {
   const body = text.trim();
   if (body.length === 0 || body.length > MAX_BODY) throw new RangeError(`A message has 1 to ${MAX_BODY} characters`);
@@ -91,8 +95,39 @@ async function written(tx: Tx, call: SQL): Promise<Written> {
     .from(sql`${call} as done`);
   if (!row) throw new NotAMember();
   const { channelId, ...stored } = row;
-  const [marked] = await markHidden(tx, channelId, [toRow(stored)]);
+  const [marked] = await complete(tx, channelId, [toRow(stored)]);
   return { ...marked!, channelId };
+}
+
+/**
+ * What a message shows besides its own row. Every answer needs it: the browser replaces the whole message. A change
+ * holds the conversation's lock until its answer is ready, so nothing can come between the row and this.
+ */
+async function complete(tx: Tx, conversationId: string, rows: Row[]): Promise<Row[]> {
+  const marked = await markHidden(tx, conversationId, rows);
+  if (rows.length === 0) return marked;
+  const found = await tx
+    .select({
+      messageId: messageReactions.messageId,
+      emoji: messageReactions.emoji,
+      by: sql<
+        string[]
+      >`array_agg(${messageReactions.profileId} order by ${messageReactions.createdAt}, ${messageReactions.profileId})`,
+    })
+    .from(messageReactions)
+    .where(
+      inArray(
+        messageReactions.messageId,
+        rows.map(({ id }) => id),
+      ),
+    )
+    .groupBy(messageReactions.messageId, messageReactions.emoji)
+    .orderBy(sql`min(${messageReactions.createdAt})`, messageReactions.emoji);
+  const byMessage = Map.groupBy(found, ({ messageId }) => messageId);
+  return marked.map((row) => {
+    const reactions = byMessage.get(row.id)?.map(({ emoji, by }) => ({ emoji, by }));
+    return reactions ? { ...row, reactions } : row;
+  });
 }
 
 /**
@@ -109,7 +144,7 @@ export async function readPage(tx: Tx, conversationId: string, after: number | n
     .where(and(eq(messages.conversationId, conversationId), gte(messages.seq, from)))
     .orderBy(asc(messages.seq))
     .limit(unread ? MAX_PAGE : PAGE_SIZE);
-  return { rows: await markHidden(tx, conversationId, rows.map(toRow)), latestSeq, ...(unread && { unread }) };
+  return { rows: await complete(tx, conversationId, rows.map(toRow)), latestSeq, ...(unread && { unread }) };
 }
 
 /** The page of messages just before a seq, oldest first. With `from`, everything back to there, up to `MAX_PAGE`. */
@@ -126,7 +161,7 @@ export async function readOlder(
     .where(and(eq(messages.conversationId, conversationId), lt(messages.seq, before), gte(messages.seq, from ?? 1)))
     .orderBy(desc(messages.seq))
     .limit(from === null ? PAGE_SIZE : MAX_PAGE);
-  return { rows: await markHidden(tx, conversationId, rows.reverse().map(toRow)) };
+  return { rows: await complete(tx, conversationId, rows.reverse().map(toRow)) };
 }
 
 /** Throws for a non-member, so an empty answer always means there is nothing there. */

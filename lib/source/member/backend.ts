@@ -69,6 +69,7 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
     send: ({ channelId, ...message }) => write("POST", `${pathOf(channelId)}/messages`, message),
     edit: ({ id, body }) => write("PATCH", `/api/messages/${encodeURIComponent(id)}`, { body }),
     remove: ({ id }) => write("DELETE", `/api/messages/${encodeURIComponent(id)}`),
+    react: ({ id, emoji, on }) => write("PUT", `/api/messages/${encodeURIComponent(id)}/reactions`, { emoji, on }),
     ...createLive(viewerId, { getToken: () => get("/api/ably/token") }),
   };
 }

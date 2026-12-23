@@ -12,3 +12,4 @@ guidance/
 pnpm-lock.yaml
 spike/
 drizzle/meta/
+lib/domain/emoji.json

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
+import { choose, chooseByKeyboard, openMenu } from "./actions";
 import { signUp } from "./mailbox";
 
 // Against a deployed site, set E2E_PASSWORD to the demo accounts' password.
@@ -203,10 +204,7 @@ test("an edited message changes for everyone, and a deleted one leaves its place
 
   // By keyboard: from the field back to the message, then to its actions.
   const sent = message(avery, text);
-  await sent.focus();
-  await avery.keyboard.press("Tab");
-  await expect(avery.getByRole("button", { name: "Edit message" }).and(avery.locator(":focus"))).toBeVisible();
-  await avery.keyboard.press("Enter");
+  await chooseByKeyboard(sent, "Edit message");
   const form = avery.getByRole("textbox", { name: "Edit message" });
   await expect(form).toBeFocused();
   await expect(form).toHaveValue(text);
@@ -214,8 +212,7 @@ test("an edited message changes for everyone, and a deleted one leaves its place
   await avery.keyboard.press("Escape");
   await expect(sent).toBeFocused();
 
-  await avery.keyboard.press("Tab");
-  await avery.keyboard.press("Enter");
+  await chooseByKeyboard(sent, "Edit message");
   const better = text.replace("sevn", "seven");
   await form.fill(better);
   await avery.keyboard.press("Enter");
@@ -223,27 +220,51 @@ test("an edited message changes for everyone, and a deleted one leaves its place
   await expect(message(avery, better)).toContainText("(edited)");
   await expect(message(billie, better)).toContainText("(edited)");
   // Only your own can be changed.
-  await message(billie, better).click();
-  await expect(message(billie, better).getByRole("button")).toHaveCount(0);
+  await expect((await openMenu(message(billie, better))).getByRole("menuitem")).toHaveText(["Copy text"]);
+  await billie.keyboard.press("Escape");
 
-  await avery.keyboard.press("Tab");
-  await avery.keyboard.press("Tab");
-  await avery.keyboard.press("Enter");
+  await chooseByKeyboard(message(avery, better), "Delete message");
   const dialog = avery.getByRole("dialog", { name: "Delete this message?" });
   await expect(dialog.getByRole("button", { name: "Keep it" })).toBeFocused();
   expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
   await avery.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(message(avery, better)).toBeFocused();
-  await avery.keyboard.press("Tab");
-  await avery.keyboard.press("Tab");
-  await avery.keyboard.press("Enter");
+  await chooseByKeyboard(message(avery, better), "Delete message");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
   for (const page of [avery, billie]) {
     await expect(message(page, better)).toHaveCount(0);
     await expect(page.getByRole("article").last()).toContainText("Message deleted");
   }
   await expect(avery.getByRole("article").last()).toBeFocused();
+});
+
+test("a reaction shows for the other person at once, and both ways", async () => {
+  const text = unique("who is bringing cake");
+  await messageField(avery).fill(text);
+  await avery.keyboard.press("Enter");
+  await message(billie, text).hover();
+  await message(billie, text).getByRole("button", { name: "React with fire" }).click();
+  const fire = (page: Page, count: number) =>
+    message(page, text).getByRole("button", { name: `${count} fire ${count === 1 ? "reaction" : "reactions"}` });
+  await expect(fire(billie, 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(fire(avery, 1)).toHaveAttribute("aria-pressed", "false");
+  await fire(avery, 1).click();
+  for (const page of [avery, billie]) await expect(fire(page, 2)).toHaveAttribute("aria-pressed", "true");
+  await choose(message(avery, text), "Who reacted");
+  await expect(avery.getByRole("dialog").getByRole("listitem")).toHaveText(["You", "Billie Demo"]);
+  await avery.keyboard.press("Escape");
+  await fire(billie, 2).click();
+  await expect(fire(avery, 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(message(avery, text)).not.toContainText("(edited)");
+
+  // Taken back when it doesn't get through, and it says so.
+  await billie.route("**/reactions", (route) => route.abort());
+  await message(billie, text).hover();
+  await message(billie, text).getByRole("button", { name: "React with red heart" }).click();
+  await expect(message(billie, text).getByRole("alert")).toContainText("didn’t get through");
+  await expect(message(billie, text).getByRole("button", { name: /red heart reaction/ })).toHaveCount(0);
+  await billie.unroute("**/reactions");
 });
 
 test("changes missed while offline show up after reconnecting", async () => {
@@ -255,15 +276,15 @@ test("changes missed while offline show up after reconnecting", async () => {
   await avery.context().setOffline(true);
   await expect(avery.getByText("You’re offline. New messages will wait.")).toBeVisible();
 
-  // On a phone, a tap on the message shows its actions.
-  await message(billie, text).click();
-  await message(billie, text).getByRole("button", { name: "Edit message" }).click();
+  await choose(message(billie, text), "Edit message");
   await billie.getByRole("textbox", { name: "Edit message" }).fill(`${text}, please`);
   await billie.getByRole("button", { name: "Save" }).click();
   await expect(message(billie, `${text}, please`)).toContainText("(edited)");
 
   await avery.context().setOffline(false);
   await expect(message(avery, `${text}, please`)).toContainText("(edited)", { timeout: 15_000 });
+  await expect(avery.getByText("You’re offline. New messages will wait.")).toBeHidden();
+  await expect(avery.getByText("Reconnecting…")).toBeHidden({ timeout: 15_000 });
 });
 
 test("is accessible, and never scrolls sideways", async () => {
@@ -465,14 +486,14 @@ test("gives roles, removes someone while they watch, and deletes the club", asyn
   // Only once Billie is an admin can Billie delete Avery's message, without loading the page again.
   const oops = unique("oops");
   await say(avery, oops);
-  await message(billie, oops).focus();
-  await expect(message(billie, oops).getByRole("button", { name: "Delete message" })).toHaveCount(0);
+  await expect((await openMenu(message(billie, oops))).getByRole("menuitem")).toHaveText(["Copy text"]);
+  await billie.keyboard.press("Escape");
   await avery.getByRole("button", { name: "2 members", exact: true }).press("Enter");
   expect((await new AxeBuilder({ page: avery }).analyze()).violations).toEqual([]);
   await dialog(avery).getByRole("button", { name: "Manage Billie Demo" }).press("Enter");
   await dialog(avery).getByRole("button", { name: "Make admin" }).press("Enter");
   await expect(dialog(avery).getByRole("status")).toHaveText("Billie Demo is an admin now.");
-  await message(billie, oops).getByRole("button", { name: "Delete message" }).click();
+  await choose(message(billie, oops), "Delete message");
   await dialog(billie).getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog(billie)).toHaveCount(0);
   await expect(message(avery, oops)).toHaveCount(0);
@@ -576,7 +597,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   // In Billie's open tab, without a refresh.
   await expect(billie.getByRole("link", { name: /^Avery Demo.*2 unread$/ })).toBeVisible();
   await expect(billie.getByRole("link", { name: `${name}, 2 unread` })).toBeAttached();
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-list.png" });
   await billie.getByRole("link", { name: "Avery Demo" }).click();
   await expect(message(billie, text)).toBeInViewport();
   // The conversation is new to Ably as well, so the first moments may pass without this.
@@ -589,14 +609,12 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await billie.keyboard.press("Enter");
   await expect(message(avery, "back at you")).toBeInViewport();
   // The owner's right to delete ends here.
-  await message(avery, "back at you").hover();
-  await expect(message(avery, "back at you").getByRole("button", { name: "Delete message" })).toHaveCount(0);
+  await expect((await openMenu(message(avery, "back at you"))).getByRole("menuitem")).toHaveText(["Copy text"]);
+  await avery.keyboard.press("Escape");
   for (const page of [avery, billie]) {
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html}`)).toEqual([]);
   }
-  await avery.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-open.png" });
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-phone.png" });
 
   // Cara is in the club, and there is no trace of it.
   const home = await (await cara.get("/api/clubs")).text();
@@ -610,7 +628,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   }
   expect(hidden[0]).toEqual(hidden[1]);
   expect(hidden[0]![0]).toBe(404);
-  expect(await (await cara.get("/api/ably/token")).text()).not.toContain(channelId);
 
   // From a message's author, the same conversation.
   await avery.getByRole("link", { name: "general" }).click();
@@ -619,7 +636,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await billie.goto(`/app/${clubId}`);
   await billie.getByRole("link", { name: /^general/ }).click();
   await message(billie, "hello all").getByRole("button", { name: "Avery Demo" }).click();
-  await billie.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-card.png" });
   await billie.getByRole("dialog").getByRole("button", { name: "Message" }).click();
   await expect(billie).toHaveURL(new RegExp(`${channelId}$`));
 
@@ -637,7 +653,6 @@ test("two people write to each other in private", async ({ playwright, baseURL }
   await expect(avery.getByRole("heading", { level: 1, name: "Former member" })).toBeVisible();
   await expect(message(avery, text)).toBeVisible();
   await expect(field).toHaveCount(0);
-  await avery.screenshot({ path: "/tmp/claude-1000/s/725994663067/scratchpad/shots/dm-closed.png" });
   await expect(billie.getByRole("heading", { level: 1, name: /nothing here/ })).toBeVisible();
   await expect(billie.locator("body")).not.toContainText(text);
   await avery.reload();
@@ -687,6 +702,8 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
   expect(await write("POST", messages, text)).toBe(404);
   expect(await write("POST", messages, { body: "no id" })).toBe(400);
   for (const target of [mine, crypto.randomUUID()]) {
+    expect(await write("PUT", `/api/messages/${target}/reactions`, { emoji: "👍", on: true })).toBe(404);
+    expect(await write("PUT", `/api/messages/${target}/reactions`, { emoji: "not one", on: true })).toBe(400);
     expect(await write("PATCH", `/api/messages/${target}`, { body: "changed" })).toBe(404);
     expect(await write("DELETE", `/api/messages/${target}`, {})).toBe(404);
     expect(await write("DELETE", `/api/messages/${target}`, {}, "someone-else")).toBe(401);
@@ -716,8 +733,8 @@ test("gives a stranger nothing, signed in or not", async ({ playwright, baseURL,
   expect(await write("POST", `/api/clubs/${club}/channels`, { name: "mine", topic: "", isPrivate: true })).toBe(404);
   expect(await write("POST", "/api/clubs", { ...details, crest: "skull" })).toBe(400);
   expect(await (await ask(dan, "/api/clubs", danId)).json()).toMatchObject({ clubs: [] });
-  const token = await (await ask(dan, "/api/ably/token", danId)).json();
-  expect(Object.keys(JSON.parse(token.capability))).toEqual([`user:${danId}`]);
+  // The test server gives live access to nobody outside TEST_USERS, because Ably would count them.
+  expect((await ask(dan, "/api/ably/token", danId)).status()).toBe(500);
   // A page opened by someone else, whose browser Dan has since signed in with.
   expect((await ask(dan, "/api/ably/token", "someone-else")).status()).toBe(401);
   await dan.dispose();

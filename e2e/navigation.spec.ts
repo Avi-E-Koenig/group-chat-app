@@ -63,8 +63,11 @@ test("jumps to any club, channel or person, by keyboard and by touch", async ({ 
   const dialog = page.getByRole("dialog", { name: "Jump to" });
   const field = dialog.getByRole("combobox");
   const options = dialog.getByRole("option");
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(field).toBeFocused();
+  // The shortcut works once the page's scripts have started.
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.keyboard.press("ControlOrMeta+k");
+    await expect(field).toBeFocused({ timeout: 500 });
+  }).toPass();
   // Unread first, and what is addressed to the guest before the rest.
   await expect(options.first()).toContainText(/direct|mentions|unread/);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

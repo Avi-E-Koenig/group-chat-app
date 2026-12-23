@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Response } from "@playwright/test";
+import { choose } from "./actions";
 
 // The stage's demo: someone comes online, types, and their message lands, without signing in.
 test("shows the club coming alive", async ({ page }) => {
@@ -66,8 +67,7 @@ test("edits and deletes your own message, with its mentions kept", async ({ page
   await page.keyboard.type("are you in?");
   await page.keyboard.press("Enter");
   const mine = page.getByRole("article").filter({ hasText: "are you in?" });
-  await mine.click();
-  await mine.getByRole("button", { name: "Edit message" }).click();
+  await choose(mine, "Edit message");
   const form = page.getByRole("textbox", { name: "Edit message" });
   await expect(page.getByRole("button", { name: "Save" })).toBeInViewport({ ratio: 1 });
   await expect(form).toHaveValue("@Fran Whitlock are you in?");
@@ -79,7 +79,7 @@ test("edits and deletes your own message, with its mentions kept", async ({ page
   await page.getByRole("button", { name: "Save" }).click();
   await expect(mine).toContainText("@Fran Whitlock are you in? Bring @nel (edited)");
   await expect(mine.getByText("@Fran Whitlock", { exact: true })).toBeVisible();
-  await mine.getByRole("button", { name: "Delete message" }).click();
+  await choose(mine, "Delete message");
   await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
   await expect(mine).toHaveCount(0);
   await expect(page.getByRole("article").filter({ hasText: "Message deleted" })).toBeVisible();
@@ -127,11 +127,20 @@ test("moves through messages with the arrow keys, as one Tab stop", async ({ pag
   await expect(messages.last()).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(messages.nth(-2)).toBeFocused();
+  // By its key, because the script adds messages meanwhile.
+  const chosen = page.locator(`[data-message="${await messages.nth(-2).getAttribute("data-message")}"]`);
   // Its author, and Escape gives the focus back.
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(messages.nth(-2)).toBeFocused();
+  await expect(chosen).toBeFocused();
+  // Its actions are one stop more, then its reactions, and then it's on to the composer.
+  await page.keyboard.press("Tab");
+  await expect(chosen.getByRole("button", { name: "React with thumbs up" })).toBeFocused();
+  for (const pill of await chosen.getByRole("list", { name: "Reactions" }).getByRole("button").all()) {
+    await page.keyboard.press("Tab");
+    await expect(pill).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   await expect(page.getByRole("textbox")).toBeFocused();
 });

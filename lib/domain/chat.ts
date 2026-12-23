@@ -1,3 +1,5 @@
+import type { Reaction } from "./reactions.ts";
+
 export type Person = { id: string; name: string; avatarSeed: string };
 
 export type OpenChannel = {
@@ -64,6 +66,8 @@ export type Row = {
   deleted: boolean;
   /** Private channels it mentions that the viewer isn't in. */
   hiddenChannels?: string[];
+  /** In the order they first came. Left out when there are none. */
+  reactions?: Reaction[];
   /** Goes up with every change, so the newest copy of a message is known. */
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */

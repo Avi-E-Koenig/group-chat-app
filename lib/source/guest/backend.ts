@@ -7,6 +7,7 @@ import {
   type Row,
   type Unread,
 } from "../../domain/chat.ts";
+import { setReaction } from "../../domain/reactions.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
@@ -70,16 +71,25 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
 
   /** A new object each time, so a copy that was read earlier stays as it was. */
   function change(channelId: string, id: string, changes: Partial<Row>): Row {
-    const rows = rowsOf(channelId);
-    const index = rows.findIndex((row) => row.id === id && row.authorId === data.viewerId && !row.deleted);
-    const row = rows[index];
+    const row = rowsOf(channelId).find((row) => row.id === id && row.authorId === data.viewerId && !row.deleted);
     if (!row) throw new Error("Not theirs to change");
-    if (changes.body === row.body) return row;
+    return changes.body === row.body ? row : replace(channelId, row, changes);
+  }
+
+  function replace(channelId: string, row: Row, changes: Partial<Row>): Row {
     const next = { ...row, ...changes, rev: row.rev + 1 };
-    rows[index] = next;
+    messages.get(channelId)![row.seq - 1] = next;
     tell({ type: "change", seq: next.seq }, channelId);
     for (const listen of watchers) listen({ type: "changed" });
     return next;
+  }
+
+  /** Nothing happens when it is that way already, or the message has no room for another emoji. */
+  function react(channelId: string, row: Row, emoji: string, personId: string, on: boolean): Row {
+    const before = row.reactions ?? [];
+    const reactions = setReaction(before, emoji, personId, on);
+    const isSame = JSON.stringify(reactions) === JSON.stringify(before);
+    return isSame ? row : replace(channelId, row, { reactions });
   }
 
   function unreadIn(channelId: string): Unread {
@@ -103,6 +113,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
         const { channelId, ...message } = event.message;
         if (!messages.has(channelId)) return;
         return tell({ type: "hint", seq: store(channelId, message).seq }, channelId);
+      }
+      case "reaction": {
+        const { messageId, emoji, userId } = event;
+        for (const [channelId, rows] of messages) {
+          const row = rows.find(({ id, deleted }) => id === messageId && !deleted);
+          if (row) react(channelId, row, emoji, userId, true);
+        }
       }
     }
   }
@@ -143,7 +160,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility): Bac
       if (!body || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
       return change(channelId, id, { body, edited: true });
     },
-    remove: async ({ channelId, id }) => change(channelId, id, { body: "", deleted: true }),
+    remove: async ({ channelId, id }) => change(channelId, id, { body: "", deleted: true, reactions: undefined }),
+    async react({ channelId, id, emoji, on }) {
+      const row = rowsOf(channelId).find((item) => item.id === id && !item.deleted);
+      if (!row || guestClubs.isClosed(channelId)) throw new NoAccess();
+      return react(channelId, row, emoji, data.viewerId, on);
+    },
 
     connect(channelId, listen) {
       connections.set(listen, channelId);
