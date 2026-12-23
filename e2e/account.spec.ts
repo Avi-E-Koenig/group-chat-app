@@ -72,7 +72,13 @@ async function pretendToBeGoogle(page: Page, claims: GoogleClaims) {
 }
 
 test("continues with Google, signs out, and finds the account again", async ({ page }) => {
-  const claims = { sub: crypto.randomUUID(), email: newEmail(), email_verified: true, name: "Gail Example" };
+  const claims = {
+    sub: crypto.randomUUID(),
+    email: newEmail(),
+    hd: "example.com",
+    email_verified: true,
+    name: "Gail Example",
+  };
   await pretendToBeGoogle(page, claims);
   await page.goto("/sign-up");
   for (let i = 0; i < 2; i++) {
@@ -91,7 +97,13 @@ test("continues with Google, signs out, and finds the account again", async ({ p
 test("comes back from Google with the reason and the invite when it doesn't work", async ({ page, context }) => {
   const { email } = await signUp(context.request, "Ann Example");
   await context.clearCookies();
-  await pretendToBeGoogle(page, { sub: crypto.randomUUID(), email, email_verified: true, name: "Ann" });
+  await pretendToBeGoogle(page, {
+    sub: crypto.randomUUID(),
+    email,
+    hd: "example.com",
+    email_verified: true,
+    name: "Ann",
+  });
   const invite = `/join/${"0".repeat(32)}`;
   const button = page.getByRole("button", { name: "Continue with Google" });
   await page.goto(`/sign-in?${new URLSearchParams({ next: invite })}`);

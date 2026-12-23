@@ -20,6 +20,22 @@ export function nameFrom(given: unknown): string {
   return name.trim() || "New member";
 }
 
+/**
+ * Whether Google itself runs this address: Gmail, or a company's Workspace (`hd`). It also calls others confirmed, but
+ * that can be years ago, and the address may be someone else's by now. They'd share the account with its new owner.
+ */
+function isGooglesOwn({
+  email,
+  email_verified: confirmed,
+  hd,
+}: {
+  email?: string;
+  email_verified?: unknown;
+  hd?: string;
+}) {
+  return confirmed === true && Boolean(hd || /@(gmail|googlemail)\.com$/i.test(email ?? ""));
+}
+
 export function googleProvider(
   keys: GoogleKeys,
   { signUpOpen }: { signUpOpen: boolean },
@@ -32,10 +48,10 @@ export function googleProvider(
     // Otherwise Google signs the last person in again without asking, also on a shared computer.
     prompt: "select_account",
     includeGrantedScopes: false,
-    mapProfileToUser: ({ name, email, email_verified: confirmed }) => ({
-      name: nameFrom(name),
+    mapProfileToUser: (profile) => ({
+      name: nameFrom(profile.name),
       // Without an address Better Auth stops here, before it looks for an account or makes one.
-      email: confirmed === true ? email : undefined,
+      email: isGooglesOwn(profile) ? profile.email : undefined,
       image: undefined,
     }),
   };

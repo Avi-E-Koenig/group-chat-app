@@ -9,9 +9,10 @@ export const metadata: Metadata = { title: "Sign in · Usuals" };
 const PROBLEMS: Record<string, string> = {
   access_denied: "You didn’t finish signing in with Google. Try again, or use your password.",
   account_not_linked:
-    "This email address already has an account that signs in with a password. Use that, or choose a new one with “Forgot your password?”",
+    "This email address already has an account. Sign in the way you did before, or choose a new password with “Forgot your password?”",
   signup_disabled: "New accounts are closed at the moment.",
-  email_not_found: "Google hasn’t confirmed your email address, so we can’t use it to sign you in.",
+  email_not_found:
+    "This only works with Gmail and Google Workspace addresses. For any other address, create an account with your email instead.",
   too_many_attempts: "Too many attempts. Wait a while, then try again.",
 };
 /** Anything can be in the address, so only our own words are ever shown. */

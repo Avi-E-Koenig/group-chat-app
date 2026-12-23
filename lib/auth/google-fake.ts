@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 
 /** Tests only: what Google says about someone. */
-export type GoogleClaims = { sub: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
+export type GoogleClaims = {
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+  picture?: string;
+  hd?: string;
+};
 
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");

@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, pgSchema, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, pgSchema, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** Better Auth's own tables, and the email log. The field names are its; only the `usuals_auth` role may touch them. */
 export const auth = pgSchema("auth");
@@ -54,7 +54,8 @@ export const account = auth.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index().on(table.userId)],
+  // One Google account is one person here, also when two sign-ins arrive at the same time.
+  (table) => [index().on(table.userId), uniqueIndex().on(table.providerId, table.accountId)],
 );
 
 export const verification = auth.table(

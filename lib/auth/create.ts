@@ -27,6 +27,15 @@ const before = createAuthMiddleware(async (ctx) => {
   }
 });
 
+/** Without the details: a failed query comes with its values, which can be an address or a name. */
+function log(level: string, message: string, ...details: unknown[]) {
+  const reasons = details.map((detail) => {
+    const { code, name, cause } = (detail ?? {}) as { code?: unknown; name?: unknown; cause?: { code?: unknown } };
+    return detail instanceof Error ? (cause?.code ?? code ?? name) : undefined;
+  });
+  console[level === "error" ? "error" : "warn"]("Better Auth:", message, ...reasons.filter(Boolean));
+}
+
 /** Longer than any sign-in takes. */
 const JUST_NOW_MS = 5 * 60 * 1000;
 
@@ -151,6 +160,7 @@ export function createAuth(
       // Already the default, except under a test runner, where Better Auth would quietly turn it off.
       disableOriginCheck: false,
     },
+    logger: { level: "warn", log },
     telemetry: { enabled: false },
   });
 }

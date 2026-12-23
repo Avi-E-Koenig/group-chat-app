@@ -24,7 +24,14 @@ beforeEach(async () => {
   site = authFor(db);
 });
 
-const ann = { sub: "google-ann", email: "Ann@example.com", email_verified: true, name: "Ann", picture: "https://x/y" };
+const ann = {
+  sub: "google-ann",
+  email: "Ann@example.com",
+  hd: "example.com",
+  email_verified: true,
+  name: "Ann",
+  picture: "https://x/y",
+};
 const password = "correct horse";
 const INVITE = `/join/${"a1".repeat(16)}`;
 const count = async (table: string) => (await db.owner.query(`SELECT FROM ${table}`)).rowCount;
@@ -110,6 +117,43 @@ describe("what is refused", () => {
     await newcomer(site, { name: "Ann", email: "ann@example.com", password });
     await db.owner.query("DELETE FROM auth.session");
     await expectRefused(await comeBack({ ...ann, email_verified: false }), "email_not_found");
+  });
+
+  it("an address that Google doesn't run, though it once confirmed it", async () => {
+    const outside = { ...ann, hd: undefined };
+    await expectRefused(await comeBack(outside), "email_not_found");
+    await expectRefused(await comeBack({ ...outside, email: "ann@gmail.com.example" }), "email_not_found");
+    await expectRefused(await comeBack({ ...outside, email: "ann@notgmail.com" }), "email_not_found");
+    expect(await count(`auth."user"`)).toBe(0);
+    expect(goesTo(await comeBack({ ...outside, email: "Ann@Gmail.com" }))).toBe("/app");
+  });
+
+  it("a second account for the same person, when two sign-ins arrive at once", async () => {
+    const both = ["one@example.com", "two@example.com", "three@example.com"];
+    await Promise.all(both.map((email) => comeBack({ ...ann, email })));
+    expect(await count("auth.account")).toBe(1);
+    expect(await count(`auth."user"`)).toBe(1);
+    expect(await count("profiles")).toBe(1);
+  });
+
+  it("the same extras under another spelling of the path", async () => {
+    for (const path of ["/sign-in/social/", "//sign-in/social", "/sign-in/%73ocial", "/Sign-In/social"]) {
+      expect((await site.post(path, { ...ask, scopes: ["x"] })).ok, path).toBe(false);
+    }
+    expect(await count("auth.verification")).toBe(0);
+  });
+
+  it("showing an address in the log", async () => {
+    const lines = vi.spyOn(console, "error").mockImplementation(() => {});
+    await db.owner.query("ALTER TABLE profiles ADD CONSTRAINT broken CHECK (display_name <> 'Ann')");
+    try {
+      await expectRefused(await comeBack(ann), "unable_to_create_user");
+      expect(lines.mock.calls).toEqual([["Better Auth:", expect.any(String), "23514"], expect.any(Array)]);
+      expect(JSON.stringify(lines.mock.calls)).not.toMatch(/ann/i);
+    } finally {
+      lines.mockRestore();
+      await db.owner.query("ALTER TABLE profiles DROP CONSTRAINT broken");
+    }
   });
 
   it.each([true, false])("an address with a password account (confirmed: %s)", async (confirmed) => {
