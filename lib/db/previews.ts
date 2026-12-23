@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { ImageType } from "../domain/image-type.ts";
 import { firstLink, type LinkPreview } from "../domain/links.ts";
 import type { PhotoRefusal } from "../domain/photo.ts";
 import type { Database, Tx } from "./client.ts";
-import { messagePreviews } from "./schema.ts";
+import { messagePreviews, messages } from "./schema.ts";
 
 /** Off by default. Without it nothing is fetched and no card is read, and what is stored stays. */
 export const previewsOn = () => process.env.LINK_PREVIEWS_ON === "true";
@@ -31,13 +31,13 @@ export async function readCards(tx: Tx, messageIds: string[]): Promise<Map<strin
 /** Call it before the message changes, in the same transaction. Its card goes unless the first link stays the same. */
 export async function keepCard(tx: Tx, messageId: string, newBody: string): Promise<void> {
   const link = firstLink(newBody, []);
-  await tx.execute(sql`select access.keep_card(${messageId}, ${link && hashOf(link)})`);
+  await tx.execute(sql`select access.keep_card(${messageId}, ${link && hashOf(link)}, ${newBody})`);
 }
 
 export type Step =
-  { step: "fetch"; preview: string } | { step: "wait" } | { step: "ready"; preview: string; took: number };
+  { step: "fetch"; preview: string } | { step: "wait" } | { step: "ready" | "failed"; preview: string; took: number };
 
-/** What to do about the first link of their own message. Null when it gets no card. */
+/** What to do about the first link of their own message. Null when it is too much, or not theirs. */
 export async function startPreview(tx: Tx, messageId: string, hash: string): Promise<Step | null> {
   const [step] = await call<Step>(tx, sql`access.start_preview(${messageId}, ${hash})`);
   return step ?? null;
@@ -46,11 +46,11 @@ export async function startPreview(tx: Tx, messageId: string, hash: string): Pro
 export type StoredImage = { type: ImageType; bytes: number; width: number; height: number };
 
 /** Where to store the image of a link that is being fetched. Null when it can't be. */
-export async function planLinkImage(tx: Tx, preview: string, messageId: string, image: StoredImage) {
+export async function planLinkImage(tx: Tx, preview: string, image: StoredImage) {
   const { type, bytes, width, height } = image;
   const [row] = await call<{ key: string | null }>(
     tx,
-    sql`access.plan_link_image(${preview}, ${messageId}, ${type}, ${bytes}, ${width}, ${height}) as planned(key)`,
+    sql`access.plan_link_image(${preview}, ${type}, ${bytes}, ${width}, ${height}) as planned(key)`,
   );
   return row?.key ?? null;
 }
@@ -83,6 +83,25 @@ export async function showCard(tx: Tx, card: string, hasImage: boolean) {
   return row ? { channelId: row.conversation_id, id: row.id, seq: row.seq } : null;
 }
 
+/** Nothing is left to do for this link. */
+export async function endPreview(tx: Tx, messageId: string, hash: string): Promise<void> {
+  await tx.execute(sql`select access.end_preview(${messageId}, ${hash})`);
+}
+
+/** Messages whose link was never finished, and who wrote them. Acts for nobody, and never answers with one twice. */
+export async function claimUnfinished(db: Database): Promise<{ profile: string; message: string }[]> {
+  return call(db, sql`access.claim_unfinished_previews()`);
+}
+
+/** What to try again with. Null when the message is gone or they can't see it any more. */
+export async function readForRetry(tx: Tx, messageId: string) {
+  const [row] = await tx
+    .select({ id: messages.id, body: messages.body, channelId: messages.conversationId, seq: messages.seq })
+    .from(messages)
+    .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+  return row ? { ...row, hasCard: (await readCards(tx, [messageId])).size > 0 } : null;
+}
+
 /** The files behind the cards they may see. Like `readPhotoFiles`: sign the links before the transaction ends. */
 export async function readCardFiles(
   tx: Tx,
@@ -101,6 +120,6 @@ export async function sweepPreviews(db: Database): Promise<void> {
   await db.execute(sql`select access.sweep_previews()`);
 }
 
-async function call<Row>(tx: Tx, name: ReturnType<typeof sql>): Promise<Row[]> {
+async function call<Row>(tx: Pick<Tx, "execute">, name: ReturnType<typeof sql>): Promise<Row[]> {
   return ((await tx.execute(sql`select * from ${name}`)) as unknown as { rows: Row[] }).rows;
 }

@@ -37,9 +37,11 @@ export function splitLinks(text: string): LinkPart[] {
   let done = 0;
   for (const { 0: found, index } of text.matchAll(LINK)) {
     const link = trimLink(found);
-    if (!URL.canParse(link)) continue;
+    const url = URL.parse(link);
+    // With a name before an "@" it looks like a link to somewhere else.
+    if (!url || url.username || url.password) continue;
     if (index > done) parts.push({ text: text.slice(done, index) });
-    parts.push({ text: link, url: new URL(link).href });
+    parts.push({ text: link, url: url.href });
     done = index + link.length;
   }
   if (done < text.length) parts.push({ text: text.slice(done) });

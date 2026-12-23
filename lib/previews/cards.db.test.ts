@@ -2,15 +2,23 @@ import { Readable } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { removeFromChannel } from "../db/channels.ts";
 import type { Tx } from "../db/client.ts";
-import { deleteMessage, editMessage, readPage, readThread, sendMessage, SNAPSHOT } from "../db/messages.ts";
-import { hashOf, planCard, readCardFiles, showCard, startPreview, sweepPreviews } from "../db/previews.ts";
+import { deleteMessage, editMessage, readPage, readThread, sendDirect, sendMessage, SNAPSHOT } from "../db/messages.ts";
+import {
+  claimUnfinished,
+  hashOf,
+  planCard,
+  readCardFiles,
+  showCard,
+  startPreview,
+  sweepPreviews,
+} from "../db/previews.ts";
 import { readWindow } from "../db/search.ts";
 import { createTestDb, newClientId, seedTestClubs, type TestDb } from "../db/testing.ts";
 import { runAs } from "../db/with-user.ts";
-import { gif, jpeg, png } from "../domain/image-testing.ts";
+import { app1, exif, gif, GPS, jpeg, png } from "../domain/image-testing.ts";
 import { runDeletions } from "../storage/outbox.ts";
 import { createTestStorage, type TestStorage } from "../storage/testing.ts";
-import { type CardStorage, createCards } from "./cards.ts";
+import { type CardStorage, codeOf, createCards } from "./cards.ts";
 import { createFetcher } from "./fetch.ts";
 
 let db: TestDb;
@@ -34,6 +42,7 @@ const as =
   <T>(work: (tx: Tx) => Promise<T>) =>
     runAs(db.app, user, work);
 
+type Told = { channelId: string; id: string; seq: number };
 const RACE = "https://race.example/";
 const IMAGE = jpeg(1200, 630);
 const page = (title: string, image = "/i.jpg") =>
@@ -62,16 +71,19 @@ function setUp(web: Record<string, string | Uint8Array> = {}, using: CardStorage
     log: () => {},
   });
   const waits: number[] = [];
-  const addCard = createCards({
-    fetchPreview,
-    storage: using,
-    ownHosts: ["usuals.example"],
-    sleep: async (ms) => {
-      waits.push(ms);
-      // Enough for the others to get on with it.
-      await new Promise((done) => setTimeout(done, 5));
-    },
-  });
+  /** One of these for each message, so what it tells can be told apart. */
+  const cardsThat = (tell: (changed: Told) => Promise<boolean>) =>
+    createCards({
+      fetchPreview,
+      storage: using,
+      ownHosts: ["usuals.example"],
+      tell,
+      sleep: async (ms) => {
+        waits.push(ms);
+        // Enough for the others to get on with it.
+        await new Promise((done) => setTimeout(done, 5));
+      },
+    });
   return {
     fetched,
     waits,
@@ -82,7 +94,22 @@ function setUp(web: Record<string, string | Uint8Array> = {}, using: CardStorage
       gate = promise;
       return resolve;
     },
-    add: (user: string, message: { id: string; body: string }) => addCard(as(user), message),
+    /** Answers with what the others were told, or null. */
+    async add(user: string, message: { id: string; body: string }, isTold = true) {
+      let told: Told | null = null;
+      await cardsThat(async (changed) => {
+        told = changed;
+        return isTold;
+      }).addCard(as(user), message);
+      return told as Told | null;
+    },
+    /** What the sweep does. Answers with everything it told. */
+    async retry() {
+      const told: Told[] = [];
+      const { retryCard } = cardsThat(async (changed) => Boolean(told.push(changed)));
+      for (const { profile, message } of await claimUnfinished(db.app)) await retryCard(as(profile), message);
+      return told;
+    },
   };
 }
 
@@ -95,6 +122,8 @@ const filesOf = async (user: string, ids: string[]) => {
   const files = await as(user)((tx) => readCardFiles(tx, ids));
   return "refusal" in files ? files.refusal : files;
 };
+const usedBy = async (user: string): Promise<number> =>
+  (await db.owner.query("SELECT bytes FROM photo_days WHERE profile_id = $1", [user])).rows[0]?.bytes;
 const count = async (table: string) => (await db.owner.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
 const clean = async () => {
   await db.owner.query("UPDATE storage_jobs SET due_at = now() - interval '1 second', writable_until = NULL");
@@ -161,9 +190,19 @@ describe("a card", () => {
     expect(await cardOf("ann", sent.id)).toBeUndefined();
   });
 
-  it("goes without an image that isn't one, is a GIF or would be huge", async () => {
+  it("goes without an image that isn't one, may say where it was taken, is a GIF or would be huge", async () => {
     const { add, sites } = setUp();
-    for (const [i, bad] of [gif(600, 400), png(20_000, 10), IMAGE.slice(0, 30), Buffer.from("<svg/>")].entries()) {
+    const placed = [
+      jpeg(600, 400, app1("Exif\0\0", exif(GPS))),
+      jpeg(600, 400, app1("http://ns.adobe.com/xap/1.0/\0")),
+    ];
+    for (const [i, bad] of [
+      ...placed,
+      gif(600, 400),
+      png(20_000, 10),
+      IMAGE.slice(0, 30),
+      Buffer.from("<svg/>"),
+    ].entries()) {
       sites[`https://${i}.example/`] = page("The race");
       sites[`https://${i}.example/i.jpg`] = bad;
       const sent = await send("ann", `https://${i}.example/`);
@@ -273,16 +312,55 @@ describe("one fetch for everyone", () => {
 
   it("can't be told from the limits: a known link counts as much as a new one", async () => {
     const { add } = setUp();
-    const used = async (user: string) =>
-      (await db.owner.query("SELECT bytes FROM photo_days WHERE profile_id = $1", [user])).rows[0]?.bytes;
     await add("ann", await send("ann", RACE));
     await add("dan", await send("dan", RACE, "films"));
-    expect(await used("ann")).toBe(2 * IMAGE.length);
-    expect(await used("dan")).toBe(2 * IMAGE.length);
+    expect(await usedBy("ann")).toBe(2 * IMAGE.length);
+    expect(await usedBy("dan")).toBe(2 * IMAGE.length);
     expect((await db.owner.query("SELECT profile_id FROM preview_requests ORDER BY 1")).rows).toEqual([
       { profile_id: "ann" },
       { profile_id: "dan" },
     ]);
+  });
+
+  it("holds the same allowance for a known link as for a new one, and before it fetches anything", async () => {
+    const { add, fetched, hold } = setUp();
+    const release = hold();
+    const adding = add("ann", await send("ann", RACE));
+    await vi.waitFor(() => expect(fetched).toHaveLength(1));
+    expect(await usedBy("ann")).toBe(2 * 1024 * 1024);
+    release();
+    await adding;
+    expect(await usedBy("ann")).toBe(2 * IMAGE.length);
+
+    // Not enough for two images, though it is for one: the known link must not get by with less than a new one.
+    const almost = 41_943_040 - 2 * 1024 * 1024 + 1;
+    await db.owner.query(
+      "INSERT INTO photo_days (profile_id, day, bytes) SELECT p, (now() AT TIME ZONE 'UTC')::date, $1 FROM unnest(ARRAY['ben', 'dan']) p",
+      [almost],
+    );
+    const [known, fresh] = [await send("ben", RACE), await send("dan", "https://film.example/", "films")];
+    await add("ben", known);
+    await add("dan", fresh);
+    expect(await cardOf("ben", known.id)).toEqual({ ...CARD, image: null });
+    expect((await rowOf("dan", fresh.id, "films"))?.preview).toMatchObject({ title: "The film", image: null });
+    expect([await usedBy("ben"), await usedBy("dan")]).toEqual([almost, almost]);
+
+    // Nobody else goes without the image because of them.
+    const other = await send("ann", "https://film.example/");
+    await add("ann", other);
+    expect(await cardOf("ann", other.id)).toMatchObject({ image: { width: 300, height: 300 } });
+  });
+
+  it("gives the allowance back when there is no card, after as long as the first time", async () => {
+    const { add, waits, fetched } = setUp();
+    const gone = "https://race.example/gone";
+    await add("ann", await send("ann", gone));
+    await db.owner.query("UPDATE link_previews SET started_at = finished_at - interval '4 seconds'");
+    waits.length = 0;
+    await add("ben", await send("ben", gone));
+    expect(fetched).toEqual([gone]);
+    expect(waits[0]).toBeGreaterThan(3000);
+    expect([await usedBy("ann"), await usedBy("ben")]).toEqual([0, 0]);
   });
 
   it("shows nobody the cache, the address or when a card was made", async () => {
@@ -372,12 +450,21 @@ describe("a message that changes", () => {
     expect((await storage.keys()).every((key) => key.startsWith("links/"))).toBe(true);
   });
 
+  it("loses its card when the site from before there were cards changes it", async () => {
+    const { add } = setUp();
+    const sent = await send("ann", RACE);
+    await add("ann", sent);
+    await as("ann")((tx) => tx.execute(`select access.edit_message('${sent.id}', 'https://film.example/')`));
+    expect(await cardOf("ann", sent.id)).toBeUndefined();
+    expect(await count("message_previews")).toBe(0);
+  });
+
   it("can't lose its card to someone who isn't its author", async () => {
     const sent = await send("ann", RACE);
     await setUp().add("ann", sent);
     await expect(as("ben")((tx) => editMessage(tx, sent.id, "mine"))).rejects.toThrow();
-    await db.app.transaction((tx) => tx.execute(`select access.keep_card('${sent.id}', null)`));
-    await as("ben")((tx) => tx.execute(`select access.keep_card('${sent.id}', null)`));
+    await db.app.transaction((tx) => tx.execute(`select access.keep_card('${sent.id}', null, 'mine')`));
+    await as("ben")((tx) => tx.execute(`select access.keep_card('${sent.id}', null, 'mine')`));
     expect(await cardOf("ben", sent.id)).toEqual(CARD);
   });
 
@@ -504,4 +591,74 @@ describe("the sweep", () => {
     expect([await count("link_previews"), await count("message_previews")]).toEqual([1, 1]);
     expect(await as("ann")((tx) => showCard(tx, card!.card, true))).toBeNull();
   });
+});
+
+describe("unfinished work", () => {
+  const later = (by = "3 minutes") => db.owner.query("UPDATE preview_requests SET at = at - $1::interval", [by]);
+  const crash: CardStorage = { write: () => new Promise(() => {}), copy: () => new Promise(() => {}) };
+
+  it("is done by the sweep after a crash, once and for the same allowance", async () => {
+    const sent = await send("ann", RACE);
+    void setUp({}, crash).add("ann", sent);
+    await vi.waitFor(async () => expect(await count("link_previews WHERE image_key IS NOT NULL")).toBe(1));
+    const { retry } = setUp();
+    // It may still be running.
+    expect(await retry()).toEqual([]);
+    await later();
+    await db.owner.query("UPDATE link_previews SET started_at = started_at - interval '3 minutes'");
+    expect(await retry()).toEqual([{ channelId: "open", id: sent.id, seq: sent.seq }]);
+    expect(await cardOf("cat", sent.id)).toEqual(CARD);
+    expect(await usedBy("ann")).toBe(2 * IMAGE.length);
+    expect(await count("preview_requests")).toBe(1);
+    expect(await retry()).toEqual([]);
+  });
+
+  it("is only the hint when that got lost, and is not tried a third time", async () => {
+    const { add, retry, fetched } = setUp();
+    const sent = await send("ann", RACE);
+    await add("ann", sent, false);
+    await add("ben", await send("ben", RACE));
+    await later();
+    const { rev } = (await rowOf("ann", sent.id))!;
+    fetched.length = 0;
+    expect((await retry()).map(({ id }) => id)).toEqual([sent.id]);
+    expect((await rowOf("ann", sent.id))!.rev).toBe(rev);
+    expect(fetched).toEqual([]);
+    await db.owner.query("UPDATE preview_requests SET is_done = false");
+    expect((await claimUnfinished(db.app)).map(({ profile }) => profile)).toEqual(["ben"]);
+    expect(await claimUnfinished(db.app)).toEqual([]);
+  });
+
+  it("is left when the message is gone, or its author is", async () => {
+    const { retry, fetched } = setUp();
+    const [deleted, left] = [await send("ann", RACE), await send("ben", RACE, "secret")];
+    for (const [user, { id }] of [
+      ["ann", deleted],
+      ["ben", left],
+    ] as const)
+      await as(user)((tx) => startPreview(tx, id, hashOf(RACE)));
+    await as("ann")((tx) => deleteMessage(tx, deleted.id));
+    await as("ann")((tx) => removeFromChannel(tx, "secret", "ben"));
+    await later();
+    expect(await retry()).toEqual([]);
+    expect(fetched).toEqual([]);
+    // What was held for them goes back.
+    await later("1 hour");
+    await sweepPreviews(db.app);
+    expect([await usedBy("ann"), await usedBy("ben")]).toEqual([0, 0]);
+  });
+});
+
+it("takes the link from the stored direct message, not from a second try that says something else", async () => {
+  const message = { clubId: "run", personId: "ben", clientMsgId: newClientId() };
+  const first = await as("ann")((tx) => sendDirect(tx, { ...message, body: "hello" }));
+  const second = await as("ann")((tx) => sendDirect(tx, { ...message, body: RACE }));
+  expect(second).toMatchObject({ id: (first as { id: string }).id, body: "hello" });
+});
+
+it("has a code for a failed query, and nothing of what it was given", async () => {
+  const secret = "https://race.example/?token=secret";
+  const error = await as("ann")((tx) => planCard(tx, "m", secret, "\0")).catch((reason: unknown) => reason);
+  expect(String(error)).toContain(secret);
+  expect(codeOf(error)).toBe("22021");
 });

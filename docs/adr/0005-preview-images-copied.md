@@ -32,6 +32,9 @@ An address may hold a secret, so nobody may learn that someone else has shared a
 
 - **The cache is out of reach.** The app's database role can't read `link_previews`. It has a hash of the address, never the address.
 - **Every message has a card of its own**, with its own random id and its own copy of the image. With a shared file, its id or date would tell that the link was known. It costs storage, and the 4 GB limit counts both.
-- **A known link behaves like a new one.** It counts against the hourly limit and the daily upload limit just the same, and its card waits as long as the first fetch took.
+- **A known link behaves like a new one.** Before anyone looks whether it is known, it counts against the hourly limit and 2 MB of the daily upload limit are held. What the image didn't need goes back once the card is made. The card, or its absence, waits as long as the first fetch took.
+- **Someone without allowance gets cards without images.** What they fetch is kept apart, and only for others without allowance.
+- **An image that may say where it was taken is refused**, as for photos. That includes any with XMP data in it.
+- **Unfinished work is tried once more**, by the sweep that runs every 30 minutes. It covers a hint that got lost, but not a server that stops before the first query.
 - **Left open:** the cache shows a page as it was up to 30 days ago. Someone who controls the page, or sees its visitors, can tell that it wasn't fetched again.
-- **Images go after 90 days**, and the card stays without one. A deleted message, or an edit that changes the first link, deletes both at once.
+- **Images go after 90 days**, and the card stays without one. A deleted message, or an edit that changes the first link, deletes the card at once and the file right after.

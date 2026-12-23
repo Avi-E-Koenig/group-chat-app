@@ -72,7 +72,7 @@ export async function sendMessage(
 export async function sendDirect(
   tx: Tx,
   message: { clubId: string; personId: string; clientMsgId: string; body: string },
-): Promise<{ refusal: Refusal } | { channelId: string; id: string; seq: number; tell: string[] }> {
+): Promise<{ refusal: Refusal } | { channelId: string; id: string; seq: number; body: string; tell: string[] }> {
   const { clubId, personId, clientMsgId } = message;
   const { rows } = (await tx.execute(sql`
     select conversation as "channelId", message as id, seq, refusal, tell
@@ -81,7 +81,10 @@ export async function sendDirect(
   };
   if (!rows[0]) throw new NotAMember();
   const { refusal, ...sent } = rows[0];
-  return refusal ? { refusal } : sent;
+  if (refusal) return { refusal };
+  // From the database: a second try with the same `clientMsgId` finds the first message, whatever it says itself.
+  const [stored] = await tx.select({ body: messages.body }).from(messages).where(eq(messages.id, sent.id));
+  return { ...sent, body: stored?.body ?? "" };
 }
 
 /** Changes the user's own message, while they are in the conversation. Throws `NotAMember` for any other. */

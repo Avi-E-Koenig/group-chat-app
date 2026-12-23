@@ -1,8 +1,9 @@
 import "server-only";
-import { withUser } from "@/lib/db";
-import { previewsOn, readCardFiles } from "@/lib/db/previews";
+import { dbWithoutUser, withUser } from "@/lib/db";
+import { claimUnfinished, previewsOn, readCardFiles } from "@/lib/db/previews";
+import { hint } from "@/lib/realtime/server";
 import { cardStorage } from "@/lib/storage";
-import { createCards } from "./cards.ts";
+import { codeOf, createCards } from "./cards.ts";
 import { connect, resolve } from "./connect.ts";
 import { createFetcher } from "./fetch.ts";
 import { readOwnHosts } from "./own-hosts.ts";
@@ -12,20 +13,41 @@ export type { Preview, PreviewImage, PreviewOptions, PreviewResult, Reason } fro
 /** Never throws. Takes 8 seconds at most, so it runs after the answer to whoever sent the link. */
 export const fetchPreview = createFetcher({ resolve, connect: (request) => connect(request) });
 
-let addCard: ReturnType<typeof createCards> | undefined;
+let cards: ReturnType<typeof createCards> | undefined;
+const getCards = () =>
+  (cards ??= createCards({
+    fetchPreview,
+    storage: cardStorage(),
+    ownHosts: readOwnHosts(process.env),
+    tell: (changed) => hint({ type: "changed", ...changed }),
+  }));
 
 /**
- * Gives someone's own message the card of its first link, and returns the message when there is something new to see.
- * Never throws: a message without a card is still a message.
+ * Gives someone's own message the card of its first link, and tells the others. Never throws: a message without a card is
+ * still a message.
  */
-export async function previewLink(userId: string, message: { id: string; body: string }) {
-  if (!previewsOn()) return null;
+export async function addPreview(userId: string, message: { id: string; body: string }): Promise<void> {
+  if (previewsOn()) await attempt(message.id, () => getCards().addCard((work) => withUser(userId, work), message));
+}
+
+/** Once more for each message whose card or hint never went out, for example because the server stopped. */
+export async function retryPreviews(): Promise<void> {
+  if (!previewsOn()) return;
+  await attempt("any", async () => {
+    const unfinished = await claimUnfinished(dbWithoutUser());
+    await Promise.all(
+      unfinished.map(({ profile, message }) =>
+        attempt(message, () => getCards().retryCard((work) => withUser(profile, work), message)),
+      ),
+    );
+  });
+}
+
+async function attempt(messageId: string, work: () => Promise<void>) {
   try {
-    addCard ??= createCards({ fetchPreview, storage: cardStorage(), ownHosts: readOwnHosts(process.env) });
-    return await addCard((work) => withUser(userId, work), message);
+    await work();
   } catch (error) {
-    console.error("Link preview not made", error);
-    return null;
+    console.error(`No link preview for message ${messageId}: ${codeOf(error)}`);
   }
 }
 

@@ -124,13 +124,21 @@ test.describe("for members", () => {
     for (const path of ["race", "club", "plain", "broken"])
       await expect.poll(async () => (await cardOf(ids[path]!))?.title, { timeout: 15_000 }).toBeTruthy();
     expect(await cardOf(ids.missing!)).toBeUndefined();
+    expect((await cardOf(ids.race!)).image).toEqual({ width: 1200, height: 630 });
 
     await open();
     const messageOf = (path: string) => page.locator("[data-message]", { hasText: `links.example/${path}` });
     const race = messageOf("race").locator("[data-card]");
-    await race.scrollIntoViewIfNeeded();
-    await expect(race.locator("img")).toHaveJSProperty("naturalWidth", 1200);
+    // On a slow computer the list goes to its newest message only after the first scroll.
+    await expect(async () => {
+      await race.scrollIntoViewIfNeeded();
+      await expect(race.locator("img")).toHaveJSProperty("naturalWidth", 1200, { timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
     await expect(race.getByRole("link")).toHaveAttribute("href", "https://www.links.example/race#here");
+    // Whatever the page calls itself.
+    await expect(race).toContainText("www.links.example");
+    await expect(race).toContainText("Riverside Races");
+    await messageOf("club").locator("[data-card]").scrollIntoViewIfNeeded();
     await expect(messageOf("club").locator("[data-card] img")).toHaveJSProperty("naturalWidth", 200);
     await expect(messageOf("plain").locator("[data-card]")).toContainText("www.links.example");
     await expect(messageOf("broken").locator("[data-card]")).toBeVisible();
@@ -144,11 +152,15 @@ test.describe("for members", () => {
     expect((await links("someone-else", [card])).status()).toBe(401);
     expect((await links(id, "all")).status()).toBe(400);
 
+    const [{ url: file }] = (await (await links(id, [card])).json()).links;
+    expect((await fetch(file)).status).toBe(200);
     const body = "Rather https://www.links.example/club";
     expect(
       await (await ask(page.request, id, "PATCH", `/api/messages/${ids.race}`, { body })).json(),
     ).not.toHaveProperty("preview");
     await expect.poll(async () => (await cardOf(ids.race!))?.title).toBe("Lockside Runners");
+    // The old card's file is gone at once, although its link still works for a minute.
+    await expect.poll(async () => (await fetch(file)).status).toBe(404);
     await ask(page.request, id, "DELETE", `/api/messages/${ids.race}`);
     expect(await cardOf(ids.race!)).toBeUndefined();
     expect((await (await links(id, [card])).json()).links).toEqual([]);

@@ -504,6 +504,8 @@ export const linkPreviews = pgTable(
     startedAt: moment("started_at")
       .notNull()
       .default(sql`clock_timestamp()`),
+    /** Not for someone without allowance. Those who have some don't get their result, or its image would be missing. */
+    wantsImage: boolean("wants_image").notNull(),
     /** Without a title there was nothing to show. */
     finishedAt: moment("finished_at"),
     ...previewColumns(),
@@ -532,8 +534,12 @@ export const previewRequests = pgTable(
     messageId: text("message_id").notNull(),
     urlHash: text("url_hash").notNull(),
     at: moment("at").notNull().defaultNow(),
-    /** They fetched the page, and its image has counted for them. */
-    hasPaid: boolean("has_paid").notNull().default(false),
+    /** Bytes of their daily allowance that are held for the card. 0 when there weren't enough, null when it's settled. */
+    reserved: integer("reserved"),
+    reservedOn: date("reserved_on"),
+    /** The card and the hint are out, or there will be none. The sweep tries once more for the others. */
+    isDone: boolean("is_done").notNull().default(false),
+    isRetried: boolean("is_retried").notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.profileId, table.messageId, table.urlHash] }), index().on(table.at)],
 );
@@ -553,6 +559,8 @@ export const messagePreviews = pgTable(
       .unique()
       .default(sql`gen_random_uuid()::text`),
     urlHash: text("url_hash").notNull(),
+    /** Of the text it was made for. With any other text the card goes. */
+    bodyHash: text("body_hash").notNull(),
     /** Not while its image is still being copied. */
     isShown: boolean("is_shown").notNull().default(false),
     createdAt: createdAt(),

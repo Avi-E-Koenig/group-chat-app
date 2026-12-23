@@ -1,5 +1,5 @@
 {
-  "id": "0b520855-0990-4473-84e1-df2372c84c77",
+  "id": "85f3523f-8d87-43bd-b628-a41f01dc463d",
   "prevId": "c66a86ff-4d62-4934-9eb0-78b580a47f14",
   "version": "7",
   "dialect": "postgresql",
@@ -851,6 +851,12 @@
           "notNull": true,
           "default": "clock_timestamp()"
         },
+        "wants_image": {
+          "name": "wants_image",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
         "finished_at": {
           "name": "finished_at",
           "type": "timestamp (3) with time zone",
@@ -1279,6 +1285,12 @@
         },
         "url_hash": {
           "name": "url_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body_hash": {
+          "name": "body_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -2049,8 +2061,27 @@
           "notNull": true,
           "default": "now()"
         },
-        "has_paid": {
-          "name": "has_paid",
+        "reserved": {
+          "name": "reserved",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reserved_on": {
+          "name": "reserved_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_done": {
+          "name": "is_done",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "is_retried": {
+          "name": "is_retried",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -4,7 +4,7 @@ import { NotAMember, sendDirect } from "@/lib/db/messages";
 import { MAX_BODY } from "@/lib/domain/chat";
 import { UUID } from "@/lib/domain/ids";
 import { hint } from "@/lib/realtime/server";
-import { addPreview } from "@/lib/write-message";
+import { addPreview } from "@/lib/previews";
 
 /**
  * `{ personId, clientMsgId, body }`: a message to someone in the club, which starts their conversation if there is
@@ -22,9 +22,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/club
         throw error;
       });
       if (!sent || "refusal" in sent) return sent;
-      const { channelId, id, seq, tell } = sent;
+      const { channelId, id, seq, tell, body: stored } = sent;
       after(() => hint({ type: "message", channelId, id, seq }));
-      after(() => addPreview(userId, { id, body: body.trim() }));
+      after(() => addPreview(userId, { id, body: stored }));
       return { channelId, tell };
     };
   });

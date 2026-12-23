@@ -3,7 +3,7 @@ import { getSessionOf } from "./auth";
 import { withUser } from "./db";
 import type { Tx } from "./db/client";
 import { NotAMember, type Written } from "./db/messages";
-import { previewLink } from "./previews";
+import { addPreview } from "./previews";
 import type { MessageHint } from "./realtime/contracts/hint";
 import { hint } from "./realtime/server";
 
@@ -37,12 +37,6 @@ export async function writeMessage(
     if (error instanceof RangeError) return answer({ error: error.message }, 400);
     throw error;
   }
-}
-
-/** The message is there already, and its card follows as a change. */
-export async function addPreview(userId: string, message: Pick<Written, "id" | "body">): Promise<void> {
-  const changed = await previewLink(userId, message);
-  if (changed) await hint({ type: "changed", ...changed });
 }
 
 const answer = (body: unknown, status = 200) =>
