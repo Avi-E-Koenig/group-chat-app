@@ -57,6 +57,7 @@ If there's no `DESIGN.md`, the developer is starting their own design: work from
   - Tests that connect to Ably reuse the ids from `lib/realtime/testing.ts`, never random ones: the plan covers 500 users a month. Without `ABLY_API_KEY` they skip.
   - Ably charges for every user id it sees in a month. Tests connect only as the ids in `TEST_USERS` (`lib/realtime/testing.ts`); anyone else gets no token. A browser test that isn't about live events uses `stayOffline`. Ask before adding an id
   - `pnpm check:session`: rejects session-level Postgres settings (ADR 0008)
+  - `node scripts/speed.mjs <base URL>`: Lighthouse on `/` and `/guest`, and sending in a channel of 500 messages. Fails below the targets. Run it at the end of a stage; CI doesn't
 - **Styles:** `app/globals.css` imports `starter/tailwind.css` and points its font tokens at `next/font`. The starter files stay as provided.
 - **CI:** a new job needs an answer in `scripts/ci/classify.mjs` and a place in `all-checks`' `needs`, or the gate fails.
 - **Deploys:** a merge to `main` runs every check, then migrates, deploys and smoke-tests production. Each PR's preview gets its own copy of the preview database. If you change a migration the PR has already applied, close and reopen the PR for a fresh copy.

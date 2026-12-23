@@ -1,39 +1,25 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
-import {
-  type ComponentProps,
-  type KeyboardEvent,
-  use,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { type BodyPart, bodyText, type Mentionable, messageText, parseBody } from "@/lib/domain/body";
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { type KeyboardEvent, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { bodyText, type Mentionable, messageText, parseBody } from "@/lib/domain/body";
 import { countLabel, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
-import { splitLinks } from "@/lib/domain/links";
-import { PHOTO_REFUSALS } from "@/lib/domain/photo";
 import { canReact } from "@/lib/domain/reactions";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import type { ThreadCounts } from "@/lib/source/unread";
-import { Avatar } from "./avatar";
-import { Composer, LINK_BUTTON } from "./composer";
+import { Composer } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
-import { LinkCard, linkOut } from "./link-card";
 import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
-import { altOf, MessagePhotos } from "./message-photos";
+import { altsOf, isSameData, MessageRow, type RowHandlers } from "./message-row";
 import { FORMER_MEMBER } from "./people-list";
 import { PhotoViewer } from "./photo-viewer";
 import { presenceWord, usePresent } from "./use-presence";
-import { ReactionPills, WhoReacted } from "./reactions";
-import { ThreadSummary } from "./thread-summary";
+import { WhoReacted } from "./reactions";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
+import { useViewerZone } from "./use-now";
 import { PhotoPlace } from "./use-photos";
 
 export type MessageListProps = {
@@ -84,8 +70,8 @@ const PEEK_PX = 16;
 export function MessageList({
   messages,
   viewerId,
-  people,
-  channels,
+  people: givenPeople,
+  channels: givenChannels,
   older,
   onOlder,
   unread,
@@ -109,6 +95,9 @@ export function MessageList({
   takesFocus = false,
   part,
 }: MessageListProps) {
+  // Both are made anew with every change in the club, such as someone who is coming to a meet-up.
+  const people = useSame(givenPeople, (before, after) => isSameData([...before], [...after]));
+  const channels = useSame(givenChannels, (before, after) => isSameData(before.map(namesOf), after.map(namesOf)));
   const present = usePresent();
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
@@ -132,9 +121,13 @@ export function MessageList({
   const place = use(PhotoPlace)?.name;
   const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
   const [copied, setCopied] = useState("");
-  const emoji = useEmoji(messages.some(({ reactions }) => reactions?.some(({ emoji }) => !isQuick(emoji)))).list;
+  const emoji = useEmoji(messages.some(needsNames)).list;
   const nameOf = (character: string) => nameOfEmoji(character, emoji);
-  const placed = useMemo(() => placeMessages(messages), [messages]);
+  const today = todayIs();
+  // Times and days are others in another time zone.
+  const zone = useViewerZone();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const placed = useMemo(() => placeMessages(messages), [messages, zone]);
   const firstKey = messages[0]?.key;
   const last = messages.at(-1);
   const top = useRef<{ key: string; offset: number } | null>(null);
@@ -273,7 +266,8 @@ export function MessageList({
   });
   const onVisibility = useEffectEvent(() => look());
   useEffect(() => onVisibility(), [isCovered]);
-  useEffect(() => {
+  // Not useEffect, which stops only after the page has been drawn without the list. The observer sees it go before that.
+  useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
     const observer = new ResizeObserver(() => onResize());
@@ -300,8 +294,8 @@ export function MessageList({
     if (below < NEAR_TOP_PX && newer === "more") part!.onNewer();
   }
 
-  async function react(message: ViewMessage, character: string, on: boolean) {
-    const { key, reactions = [] } = message;
+  async function react(key: string, character: string, on: boolean) {
+    const { reactions = [] } = messages.find((message) => message.key === key) ?? {};
     // The pill goes away with the last one, and the focus with it.
     if (!on && reactions.find((item) => item.emoji === character)?.by.length === 1) focusMessage(key);
     setNotice(null);
@@ -322,7 +316,7 @@ export function MessageList({
       reactions,
       viewerId,
       onReply: threads && message.id ? () => threads.onOpen(message.id!) : undefined,
-      onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
+      onReact: isClosed ? undefined : (character, on) => void react(key, character, on),
       onCopy: message.body
         ? () => {
             setCopied("");
@@ -338,7 +332,6 @@ export function MessageList({
     };
   }
 
-  const isThere = (message?: ViewMessage) => message?.state === "sent" && !message.deleted;
   const hold = useHold("[data-message]", ({ dataset }) => {
     const key = dataset.message!;
     if (key !== editing && isThere(messages.find((message) => message.key === key))) setAsked({ what: "sheet", key });
@@ -346,10 +339,6 @@ export function MessageList({
   const askedAbout = asked && messages.find((message) => message.key === asked.key && isThere(message));
 
   const viewed = viewing && messages.find(({ key }) => key === viewing.key);
-  const altsOf = ({ authorId, photos = [] }: ViewMessage) => {
-    const name = authorId === viewerId ? "you" : (people.get(authorId)?.name.split(" ")[0] ?? "a former member");
-    return photos.map((photo) => altOf(photo, name, place));
-  };
   function closeViewer({ key, index }: NonNullable<typeof viewing>) {
     setViewing(null);
     // One that failed meanwhile is no button any more.
@@ -362,6 +351,26 @@ export function MessageList({
     setAsked(null);
     focusMessage(asked?.key);
   }
+
+  const on = useSteady<RowHandlers>({
+    focus: setActive,
+    enter: setHovered,
+    leave: (key) => setHovered((hovered) => (hovered === key ? null : hovered)),
+    person: onPerson,
+    actions: (key) => setAsked({ what: "sheet", key }),
+    photo: (key, index) => setViewing({ key, index }),
+    react: (key, character, on) => void react(key, character, on),
+    thread: (messageId) => threads?.onOpen(messageId),
+    loadCardImage: async (cardId) => (await loadCardImage?.(cardId)) ?? null,
+    retry(key) {
+      focusMessage(key);
+      onRetry(key);
+    },
+    discard(key) {
+      focusMessage(messages[messages.findIndex((message) => message.key === key) - 1]?.key);
+      onDiscard(key);
+    },
+  });
 
   function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
     const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-message]")];
@@ -426,206 +435,61 @@ export function MessageList({
           aria-label={repliesLabel === undefined ? "Messages" : "Thread"}
           className={`flex min-h-full max-w-log flex-col px-1 tablet:px-3 ${repliesLabel === undefined ? "justify-end desktop:px-5" : ""}`}
         >
-          {placed.map(({ message, startsDay, grouped: follows }, index) => {
-            const isFirstNew = message.key === newFrom?.key;
+          {placed.map(({ message, startsDay, grouped }, index) => {
+            const { key, authorId } = message;
+            const isFirstNew = key === newFrom?.key;
             const isFirstReply = repliesLabel !== undefined && older === "none" && index === 1;
-            const isTarget = message.key === part?.target;
-            const grouped = follows && !isFirstNew && !isFirstReply;
             const canAct = isThere(message);
-            const isEdited = canAct && !isClosed && editing === message.key;
-            const isStop = message.key === stop;
+            const isEdited = canAct && !isClosed && editing === key;
+            const isStop = key === stop;
             // Only where it can be seen: a hundred of these would be slow.
-            const hasBar =
-              canAct && !isEdited && ((isStop && isFocused) || message.key === hovered || message.key === open);
-            const author = people.get(message.authorId) ?? FORMER_MEMBER;
-            const state = present.get(author.id);
-            const word = author.id && presenceWord(present, author.id);
+            const hasBar = canAct && !isEdited && ((isStop && isFocused) || key === hovered || key === open);
+            const isMember = people.has(authorId);
             return (
-              <li key={message.key}>
-                {isFirstReply && (
-                  <p className="flex items-center gap-3 px-3 pt-4 pb-1 text-xs text-ink-2 after:h-px after:flex-1 after:bg-rule">
-                    {repliesLabel}
-                  </p>
-                )}
-                {startsDay && (
-                  <p className="flex items-center gap-3 px-3 py-4 font-display text-display-xs text-ink-3 uppercase before:h-px before:flex-1 before:bg-rule after:h-px after:flex-1 after:bg-rule">
-                    {dayLabel(message.createdAt)}
-                  </p>
-                )}
-                {isFirstNew && (
-                  <p
-                    data-new-line
-                    className="flex items-center gap-2 px-3 pt-2 before:h-px before:flex-1 before:bg-rule-strong"
-                  >
-                    <span className="rounded-xs bg-accent px-1.5 py-1 font-display text-display-2xs text-on-accent uppercase">
-                      New<span className="sr-only"> messages</span>
-                    </span>
-                  </p>
-                )}
-                <article
-                  data-message={message.key}
-                  tabIndex={isStop ? 0 : -1}
-                  aria-current={isTarget || undefined}
-                  onFocus={() => setActive(message.key)}
-                  onPointerEnter={({ pointerType }) => pointerType !== "touch" && setHovered(message.key)}
-                  onPointerLeave={() => setHovered((key) => (key === message.key ? null : key))}
-                  className={`group focus-ring relative flex scroll-my-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
-                    message.state === "failed"
-                      ? "bg-danger-tint [--edge:var(--danger-tint)]"
-                      : isTarget
-                        ? "bg-card shadow-[inset_0.1875rem_0_0_var(--club-ink)] [--edge:var(--card)]"
-                        : "hover:bg-card hover:[--edge:var(--card)]"
-                  } ${grouped ? "" : "mt-2"}`}
-                >
-                  {hasBar && (
+              // Whatever is new on every render belongs in `bar` or `form`, which few rows have. Any other prop like that
+              // would draw all of them again.
+              <MessageRow
+                key={key}
+                {...{ message, startsDay, isFirstNew, canAct, isStop, viewerId, people, channels, place, today, zone }}
+                grouped={grouped && !isFirstNew && !isFirstReply}
+                emoji={needsNames(message) ? emoji : null}
+                repliesLabel={isFirstReply ? repliesLabel : undefined}
+                isTarget={key === part?.target}
+                isActive={isStop && isFocused}
+                isClosed={isClosed}
+                state={isMember ? present.get(authorId) : undefined}
+                word={isMember ? presenceWord(present, authorId) : null}
+                hasThreads={threads !== undefined}
+                unread={message.id ? threads?.unread.get(message.id) : undefined}
+                hasCards={loadCardImage !== undefined}
+                notice={notice?.key === key ? notice.text : undefined}
+                on={on}
+                bar={
+                  hasBar && (
                     <ActionBar
                       {...actionsFor(message)}
-                      isOpen={message.key === open}
-                      onOpenChange={(isOpen) => setOpen(isOpen ? message.key : null)}
-                      onDone={() => focusMessage(message.key)}
+                      isOpen={key === open}
+                      onOpenChange={(isOpen) => setOpen(isOpen ? key : null)}
+                      onDone={() => focusMessage(key)}
                     />
-                  )}
-                  {canAct && !isEdited && (
-                    // For screen readers, which can't hover, and don't always move the focus or hold.
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setAsked({ what: "sheet", key: message.key })}
-                      className="sr-only"
-                    >
-                      Open message actions
-                    </button>
-                  )}
-                  {grouped ? (
-                    <span className="flex w-8 shrink-0 justify-center pt-1.5 font-display text-display-2xs text-ink-3 opacity-0 group-hover:opacity-100 group-focus:opacity-100 tablet:w-10">
-                      <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
-                    </span>
-                  ) : (
-                    // The same as the name next to it. By keyboard it's Enter on the message, which keeps the list one Tab stop.
-                    <span onClick={() => author.id && onPerson(author.id)} className={author.id && "cursor-pointer"}>
-                      <Avatar person={author} state={state} />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <h2 className={grouped ? "sr-only" : "flex items-baseline gap-2 text-base-strong"}>
-                      {author.id && !grouped ? (
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          onClick={() => onPerson(author.id)}
-                          className="focus-ring min-w-0 rounded-xs text-left break-words hover:underline"
-                        >
-                          {author.name}
-                        </button>
-                      ) : (
-                        <span className="min-w-0 break-words">{author.name}</span>
-                      )}
-                      {word && !grouped && <span className="sr-only">, {word.toLowerCase()}</span>}
-                      {!grouped && (
-                        <time dateTime={message.createdAt} className="font-display text-display-xs text-ink-3">
-                          {clockTime(message.createdAt)}
-                        </time>
-                      )}
-                    </h2>
-                    {isEdited ? (
-                      <Composer
-                        to=""
-                        suggestFrom={suggestFrom}
-                        onSend={() => {}}
-                        editing={{
-                          body: message.body,
-                          mayBeEmpty: message.photos !== undefined,
-                          onSave: (body) => onEdit(message.key, body),
-                          onClose: () => finish(message.key),
-                        }}
-                      />
-                    ) : message.deleted ? (
-                      <p className="text-base text-ink-2 italic">Message deleted</p>
-                    ) : message.photos && !message.body && !message.edited ? null : (
-                      <p
-                        className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
-                      >
-                        <Body
-                          parts={parseBody(message.body, people, channels, message.hiddenChannels)}
-                          isStop={isStop && isFocused}
-                        />
-                        {message.edited && <span className="text-xs text-ink-2"> (edited)</span>}
-                        {message.state === "sending" && !message.photos && <span className="text-xs"> Sending…</span>}
-                      </p>
-                    )}
-                    {!message.deleted && message.photos && (
-                      <MessagePhotos
-                        message={message}
-                        photos={message.photos}
-                        alts={altsOf(message)}
-                        isStop={isStop && isFocused}
-                        onOpen={(index) => setViewing({ key: message.key, index })}
-                      />
-                    )}
-                    {!isEdited && !message.deleted && message.preview && loadCardImage && (
-                      <Card
-                        card={message.preview}
-                        body={message.body}
-                        isStop={isStop && isFocused}
-                        loadImage={loadCardImage}
-                      />
-                    )}
-                    {!isEdited && !message.deleted && message.reactions && message.reactions.length > 0 && (
-                      <ReactionPills
-                        {...{ viewerId, people, nameOf }}
-                        isStop={isStop && isFocused}
-                        reactions={message.reactions}
-                        onToggle={isClosed ? undefined : (character, on) => void react(message, character, on)}
-                      />
-                    )}
-                    {threads && message.thread && message.id && (
-                      <ThreadSummary
-                        threadId={message.id}
-                        summary={message.thread}
-                        people={people}
-                        unread={threads.unread.get(message.id)}
-                        isStop={isStop && isFocused}
-                        onOpen={() => threads.onOpen(message.id!)}
-                      />
-                    )}
-                    {notice?.key === message.key && (
-                      <p role="alert" className="pt-1 text-sm text-danger">
-                        {notice.text}
-                      </p>
-                    )}
-                    {message.state === "failed" && (
-                      <p className="flex flex-wrap items-center gap-x-3 text-sm-strong text-danger">
-                        <span className="flex items-center gap-1.5">
-                          <CircleAlert aria-hidden size={16} strokeWidth={1.75} />
-                          Not sent.{message.refusal && ` ${PHOTO_REFUSALS[message.refusal]}`}
-                        </span>
-                        {!isClosed && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              focusMessage(message.key);
-                              onRetry(message.key);
-                            }}
-                            className={LINK_BUTTON}
-                          >
-                            Try again
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            focusMessage(messages[messages.indexOf(message) - 1]?.key);
-                            onDiscard(message.key);
-                          }}
-                          className={LINK_BUTTON}
-                        >
-                          Delete
-                        </button>
-                      </p>
-                    )}
-                  </div>
-                </article>
-              </li>
+                  )
+                }
+                form={
+                  isEdited && (
+                    <Composer
+                      to=""
+                      suggestFrom={suggestFrom}
+                      onSend={() => {}}
+                      editing={{
+                        body: message.body,
+                        mayBeEmpty: message.photos !== undefined,
+                        onSave: (body) => onEdit(key, body),
+                        onClose: () => finish(key),
+                      }}
+                    />
+                  )
+                }
+              />
             );
           })}
         </ol>
@@ -673,7 +537,7 @@ export function MessageList({
       {viewing && viewed?.photos?.[viewing.index] && !viewed.deleted && (
         <PhotoViewer
           photos={viewed.photos}
-          alts={altsOf(viewed)}
+          alts={altsOf(viewed, viewerId, people, place)}
           index={viewing.index}
           onIndex={(index) => setViewing({ ...viewing, index })}
           caption={`${(people.get(viewed.authorId) ?? FORMER_MEMBER).name}, ${dayLabel(viewed.createdAt)} ${clockTime(viewed.createdAt)}`}
@@ -724,48 +588,36 @@ const LOUD = "bg-accent text-on-accent";
 const PLAIN = "bg-club text-on-club hover:bg-club-active";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 
-/** The card belongs to the first link, and leads to the same place, with the "#" part it may have. */
-function Card({ body, ...props }: Omit<ComponentProps<typeof LinkCard>, "url"> & { body: string }) {
-  const url = splitLinks(body).find((part) => part.url)?.url;
-  return url && <LinkCard {...props} url={url} />;
+const isThere = (message?: ViewMessage) => message?.state === "sent" && !message.deleted;
+/** Those of the quick reactions are always there. */
+const needsNames = ({ reactions }: ViewMessage) => reactions?.some(({ emoji }) => !isQuick(emoji)) ?? false;
+const namesOf = ({ id, isPrivate, ...channel }: Mentionable) => ({
+  id,
+  isPrivate,
+  name: "name" in channel ? channel.name : undefined,
+});
+const todayIs = () => new Date().toDateString();
+
+/** The same functions for as long as the list is there. Each does what the latest one given for it would. */
+function useSteady<Handlers extends object>(latest: Handlers): Handlers {
+  const current = useRef(latest);
+  useLayoutEffect(() => {
+    current.current = latest;
+  });
+  const [steady] = useState(() => {
+    const call =
+      (name: keyof Handlers) =>
+      (...args: unknown[]) =>
+        (current.current[name] as (...args: unknown[]) => unknown)(...args);
+    return Object.fromEntries(Object.keys(latest).map((name) => [name, call(name as keyof Handlers)])) as Handlers;
+  });
+  return steady;
 }
 
-function Body({ parts, isStop }: { parts: BodyPart[]; isStop: boolean }) {
-  return parts.map((part, index) => {
-    if (part.type === "text") {
-      return splitLinks(part.text).map(({ text, url }, at) =>
-        url === undefined ? (
-          text
-        ) : (
-          <a
-            key={`${index} ${at}`}
-            {...linkOut(url)}
-            // On its own, so that nothing around it can turn the order of its letters around.
-            dir="ltr"
-            tabIndex={isStop ? 0 : -1}
-            className="focus-ring rounded-xs wrap-anywhere text-club-ink underline underline-offset-4"
-          >
-            {text}
-          </a>
-        ),
-      );
-    }
-    if (part.type === "person") {
-      return (
-        <span key={index} className="rounded-xs bg-mention px-0.5 font-semibold">
-          @{part.name}
-        </span>
-      );
-    }
-    return (
-      <span key={index} className="font-semibold text-club-ink">
-        {part.isPrivate ? (
-          <Lock role="img" aria-label="Private:" size={14} className="mr-0.5 inline align-baseline" />
-        ) : (
-          "#"
-        )}
-        {part.name}
-      </span>
-    );
-  });
+/** The value it had before, for as long as nothing in it is different. */
+function useSame<Value>(value: Value, isSame: (before: Value, after: Value) => boolean): Value {
+  const [kept, setKept] = useState(value);
+  if (kept === value || isSame(kept, value)) return kept;
+  setKept(value);
+  return value;
 }

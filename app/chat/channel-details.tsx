@@ -1,7 +1,7 @@
 "use client";
 
 import { Users } from "lucide-react";
-import { useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { Button } from "@/app/ui/button";
 import { ConfirmDialog } from "@/app/ui/confirm-dialog";
 import { Dialog } from "@/app/ui/dialog";
@@ -10,6 +10,7 @@ import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
 import { mayRemove, REFUSALS } from "@/lib/domain/club";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { ChannelForm } from "./channel-form";
+import { clubMutedText, type LevelChoice, LevelChoices, useFocusMovesOn } from "./level-control";
 import { PeopleList, PersonRow, ROW_BUTTON, sortPeople } from "./people-list";
 
 type Props = {
@@ -17,6 +18,9 @@ type Props = {
   club: Club;
   channel: OpenChannel;
   people: ReadonlyMap<string, Person>;
+  /** On a phone, the bell's choices are in here. */
+  choice: LevelChoice;
+  button: RefObject<HTMLButtonElement | null>;
   /** They left it, or it's deleted. */
   onGone: () => void;
   onPerson: (id: string) => void;
@@ -25,8 +29,11 @@ type Props = {
 type View = "details" | "add" | "edit" | "leave" | "delete" | { remove: Person };
 
 /** Who is in the channel, and everything that can be done to it. */
-export function ChannelDetails({ source, club, channel, people, onGone, onPerson }: Props) {
+export function ChannelDetails({ source, club, channel, people, choice, button, onGone, onPerson }: Props) {
   const [view, setView] = useState<View | null>(null);
+  const levels = useRef<HTMLElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useFocusMovesOn(levels, closeButton);
   const { clubs, viewerId } = source;
   // The sample channels don't count the guest.
   const memberIds = channel.memberIds.includes(viewerId) ? channel.memberIds : [viewerId, ...channel.memberIds];
@@ -45,6 +52,7 @@ export function ChannelDetails({ source, club, channel, people, onGone, onPerson
   return (
     <>
       <button
+        ref={button}
         type="button"
         onClick={back}
         className="focus-ring flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm-strong hover:bg-club-active tablet:hover:bg-card"
@@ -58,6 +66,15 @@ export function ChannelDetails({ source, club, channel, people, onGone, onPerson
         <Dialog key="details" title={label} text={channel.topic || undefined} onClose={close}>
           {(done) => (
             <div className="flex flex-col gap-4 pt-4">
+              <section
+                ref={levels}
+                aria-label="Notifications"
+                className="flex flex-col gap-2 border-b border-rule pb-4 tablet:hidden"
+              >
+                <h3 className="text-sm-strong">Notifications</h3>
+                {club.isMuted && <p className="text-sm text-ink-2">{clubMutedText(club)}</p>}
+                <LevelChoices {...{ channel, choice }} />
+              </section>
               <h3 className="text-sm-strong">In this channel</h3>
               <PeopleList label="Members">
                 {members.map((person) => (
@@ -94,7 +111,7 @@ export function ChannelDetails({ source, club, channel, people, onGone, onPerson
                     Delete
                   </Button>
                 )}
-                <Button onClick={done} className="ml-auto">
+                <Button ref={closeButton} onClick={done} className="ml-auto">
                   Close
                 </Button>
               </div>
@@ -167,7 +184,11 @@ export function ChannelDetails({ source, club, channel, people, onGone, onPerson
   );
 }
 
-type AddPeopleProps = Omit<Props, "onGone" | "onPerson"> & { viewerId: string; label: string; onClose: () => void };
+type AddPeopleProps = Omit<Props, "choice" | "button" | "onGone" | "onPerson"> & {
+  viewerId: string;
+  label: string;
+  onClose: () => void;
+};
 
 function AddPeople({ source, club, channel, people, viewerId, label, onClose }: AddPeopleProps) {
   const [search, setSearch] = useState("");

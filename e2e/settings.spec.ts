@@ -112,18 +112,29 @@ test("muting a channel shows on your other device too", async ({ browser, viewpo
   test.skip(!process.env.ABLY_API_KEY, "needs Ably");
   test.skip(viewport!.width < 760, "runs once");
   const email = "smoke@avi-koenig.dev";
-  const [desk, other] = [await signIn(browser, email, "/app"), await signIn(browser, email, "/app")];
-  const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Notifications: / });
+  const [desk, other] = [
+    await signIn(browser, email, "/app"),
+    await signIn(browser, email, "/app", { viewport: PHONE }),
+  ];
+  // A phone's header has a mark instead of the bell, and the choices in the channel's details.
+  const mark = other
+    .locator("header")
+    .filter({ has: other.getByRole("heading", { level: 1 }) })
+    .getByRole("img", { name: "(muted)" });
   const choose = async (level: string) => {
-    await bell(desk).click();
+    await desk
+      .getByRole("main")
+      .getByRole("button", { name: /^Notifications: / })
+      .click();
     await desk.getByRole("dialog").getByRole("radio", { name: level }).click();
     await desk.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   };
 
-  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await expect(other.getByRole("button", { name: /^Channel details/ })).toBeVisible();
+  await expect(mark).toHaveCount(0);
   await choose("Muted");
-  await expect(bell(other)).toHaveAccessibleName("Notifications: Muted");
+  await expect(mark).toBeVisible();
   await choose("Everything");
-  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await expect(mark).toHaveCount(0);
   await Promise.all([desk, other].map((page) => page.context().close()));
 });

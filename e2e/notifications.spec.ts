@@ -10,6 +10,16 @@ const channel = (page: Page, name: string) =>
 const club = (page: Page) =>
   page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link", { name: /^Lockside Runners/ });
 const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Notifications: / });
+const details = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Channel details/ });
+/** What opens a channel's three choices. A direct message has the bell at any width. */
+const opener = (page: Page) => (isPhone(page) ? details(page) : bell(page));
+/** Beside the title. The channel list has the same ones. */
+const mark = (page: Page) =>
+  page
+    .getByRole("main")
+    .locator("header")
+    .filter({ has: page.getByRole("heading", { level: 1 }) })
+    .getByRole("img", { name: "(muted)" });
 const toList = async (page: Page) => {
   if (isPhone(page)) await page.getByRole("button", { name: "Back to channels" }).click();
   await expect(channel(page, "routes")).toBeVisible();
@@ -27,10 +37,23 @@ async function isSound(page: Page) {
   expect({ scrollWidth, scrollHeight }).toEqual({ scrollWidth: 0, scrollHeight: 0 });
 }
 async function setLevel(page: Page, level: string) {
-  await bell(page).click();
+  await opener(page).click();
   await page.getByRole("dialog").getByRole("radio", { name: level }).click();
   await expect(page.getByRole("dialog").getByRole("radio", { name: level })).toBeChecked();
-  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: isPhone(page) ? "Close" : "Done" })
+    .click();
+}
+/** The bell tells a channel's level. On a phone only a mark for "Muted" does, and the details have the rest. */
+async function isAtLevel(page: Page, level: string) {
+  await expect(opener(page)).toBeVisible();
+  if (!isPhone(page)) return expect(bell(page)).toHaveAccessibleName(`Notifications: ${level}`);
+  await expect(mark(page)).toHaveCount(level === "Muted" ? 1 : 0);
+  await details(page).click();
+  await expect(page.getByRole("dialog").getByRole("radio", { name: level })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 }
 /** From and to so many hours from now, by the clock of this computer, which is also the browser's. */
 async function setQuiet(page: Page, from: number, to: number) {
@@ -50,12 +73,12 @@ async function setQuiet(page: Page, from: number, to: number) {
 
 test("a channel shows as much as its level lets through", async ({ page }) => {
   await page.goto("/guest/club_run/ch_run_race_day");
-  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
-  await bell(page).click();
+  await isAtLevel(page, "Everything");
+  await opener(page).click();
   await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(3);
   await isSound(page);
   await page.keyboard.press("Escape");
-  await expect(bell(page)).toBeFocused();
+  await expect(opener(page)).toBeFocused();
 
   await page.goto("/guest/club_run/ch_run_kit_swap");
   await toList(page);
@@ -71,10 +94,97 @@ test("a channel shows as much as its level lets through", async ({ page }) => {
   await expect(channel(page, "race-day")).toHaveAccessibleName(/4 unread$/);
 });
 
+test("a phone's header leaves the bell to the channel's details, and marks what is muted", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto(RUN);
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(details(page)).toBeVisible();
+  await expect(bell(page)).toHaveCount(0);
+  await expect(mark(page)).toHaveCount(0);
+  await setLevel(page, "Muted");
+  await expect(mark(page)).toBeVisible();
+  await expect(title).toHaveAccessibleName("thursday-run");
+  await isSound(page);
+
+  // The club's own mute counts as well, and the details say so.
+  await setLevel(page, "Everything");
+  await expect(mark(page)).toHaveCount(0);
+  await toList(page);
+  await page.getByRole("button", { name: "Mute club" }).click();
+  await channel(page, "thursday-run").click();
+  await expect(mark(page)).toBeVisible();
+  await details(page).click();
+  await expect(page.getByRole("dialog")).toContainText("Lockside Runners is muted");
+  await expect(page.getByRole("dialog").getByRole("radio", { name: "Everything" })).toBeChecked();
+  await page.keyboard.press("Escape");
+
+  // A direct message has no details to put it in.
+  await toList(page);
+  await page.getByRole("link", { name: /^Fran/ }).click();
+  await expect(bell(page)).toBeVisible();
+  await expect(details(page)).toHaveCount(0);
+});
+
+test("a name too long for a phone ends in an ellipsis, and is still read out in full", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(RUN);
+  await toList(page);
+  await page.getByRole("button", { name: "New channel" }).click();
+  const name = "early-morning-canal-loop-and-coffee-club";
+  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Create channel" }).click();
+  const title = page.getByRole("heading", { level: 1 });
+  await expect(title).toHaveAccessibleName(name);
+  await setLevel(page, "Muted");
+  const text = title.getByText(name);
+  await expect(text).toHaveCSS("text-overflow", "ellipsis");
+  expect(await text.evaluate((span) => span.scrollWidth > span.clientWidth)).toBe(true);
+  // Nothing beside it is pushed out.
+  await expect(mark(page)).toBeInViewport({ ratio: 1 });
+  await expect(details(page)).toBeInViewport({ ratio: 1 });
+  await isSound(page);
+  await details(page).click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+  expect(await page.getByRole("dialog").evaluate((it) => it.scrollWidth - it.clientWidth)).toBe(0);
+});
+
+test("the focus stays in reach when the window crosses the phone's width", async ({ page }) => {
+  test.skip(isPhone(page), "a phone's window has one width");
+  const [wide, narrow] = [
+    { width: 1280, height: 800 },
+    { width: 375, height: 740 },
+  ];
+  await page.setViewportSize(wide);
+  await page.goto(RUN);
+  await bell(page).focus();
+  await page.setViewportSize(narrow);
+  await expect(details(page)).toBeFocused();
+
+  // The bell's dialog stays open, and gives the focus to what is there now.
+  await page.setViewportSize(wide);
+  await bell(page).click();
+  await page.setViewportSize(narrow);
+  await page.getByRole("dialog").getByRole("radio", { name: "Muted" }).click();
+  await page.keyboard.press("Escape");
+  await expect(details(page)).toBeFocused();
+  await expect(mark(page)).toBeVisible();
+
+  // The other way round, the choices leave the open dialog.
+  await details(page).click();
+  await page.getByRole("dialog").getByRole("radio", { name: "Muted" }).focus();
+  await page.setViewportSize(wide);
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(details(page)).toBeFocused();
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Muted");
+  await expect(mark(page)).toHaveCount(0);
+});
+
 test("the settings list what differs from the default, and take it back", async ({ page }) => {
   await page.goto(RUN);
   await setLevel(page, "Mentions only");
-  await expect(bell(page)).toHaveAccessibleName("Notifications: Mentions only");
+  await isAtLevel(page, "Mentions only");
   await toList(page);
   await page.getByRole("button", { name: "Mute club" }).click();
   await page.getByRole("link", { name: "Settings" }).click();
@@ -93,8 +203,9 @@ test("the settings list what differs from the default, and take it back", async 
   await page.getByRole("button", { name: "Reset Lockside Runners" }).press("Enter");
   await expect(page.getByText("Everything counts, everywhere.")).toBeVisible();
   await page.goBack();
-  if (isPhone(page)) await page.goto(RUN);
-  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
+  // Not a new page: that would start over with everything at its default.
+  if (isPhone(page)) await channel(page, "thursday-run").click();
+  await isAtLevel(page, "Everything");
 });
 
 test("quiet hours hide every count and leave names bold, until they end", async ({ page }) => {
@@ -196,7 +307,7 @@ test("a member's settings are kept, and only a clubmate sees until when they are
   await ann.page.goto(`/app/${clubId}/${channelId}`);
   await setLevel(ann.page, "Muted");
   await ann.page.reload();
-  await expect(bell(ann.page)).toHaveAccessibleName("Notifications: Muted");
+  await isAtLevel(ann.page, "Muted");
   expect(JSON.stringify(await ben.get("/api/clubs"))).not.toContain('"level"');
 
   await ann.page.goto("/app/settings");
@@ -298,15 +409,18 @@ test("a level that couldn't be saved is said, also once the dialog is closed", a
     await route.abort();
   });
   await setLevel(page, "Muted");
-  await expect(bell(page)).toHaveAccessibleName("Notifications: Muted");
+  await isAtLevel(page, "Muted");
   fail();
   const alert = page.getByRole("main").getByRole("alert").filter({ hasText: "Your choice for #general wasn’t saved." });
   await expect(alert).toBeVisible();
-  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
+  await isAtLevel(page, "Everything");
   await isSound(page);
   await alert.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(alert).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(3);
+  await page.keyboard.press("Escape");
+  await expect(opener(page)).toBeFocused();
   await Promise.all([ann, ben].map(({ context }) => context.close()));
 });
 

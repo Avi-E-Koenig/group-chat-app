@@ -180,13 +180,21 @@ describe("the guest script", () => {
       change: (() => {}) as (isAway: boolean) => void,
       watch: (listen: (isAway: boolean) => void) => ((idle.change = listen), () => {}),
     };
-    const source = createChatSource(createGuestBackend(data(script), tab.visibility, idle.watch), data());
+    const backend = createGuestBackend(data(script), tab.visibility, idle.watch);
+    const source = createChatSource(backend, data());
     const channel = source.channel("open");
     const stop = channel.subscribe(() => {});
     source.presence.show("run");
     onTestFinished(source.presence.subscribe(() => {}));
     await vi.advanceTimersByTimeAsync(0);
-    return { channel, stop, tab, idle, present: () => [...source.presence.getPresent()] };
+    return {
+      channel,
+      stop,
+      stopScript: backend.stopScript,
+      tab,
+      idle,
+      present: () => [...source.presence.getPresent()],
+    };
   }
 
   it("moves every time so the conversation is minutes old", async () => {
@@ -245,6 +253,28 @@ describe("the guest script", () => {
     channel.subscribe(() => {});
     await vi.advanceTimersByTimeAsync(60_000);
     expect(channel.getView().messages).toHaveLength(3);
+  });
+
+  it("stops for good when the guest leaves, and keeps what has happened", async () => {
+    const { channel, stop, stopScript, tab, present } = await open();
+    await vi.advanceTimersByTimeAsync(3500);
+    stopScript();
+    expect(vi.getTimerCount()).toBe(0);
+    // Neither the tab nor the channel starts it again.
+    tab.show(false);
+    tab.show(true);
+    stop();
+    channel.subscribe(() => {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(present()[0]).toEqual(["nell", "online"]);
+    expect(channel.getView().messages).toHaveLength(2);
+  });
+
+  it("doesn't start for a guest who has left already", async () => {
+    const backend = createGuestBackend(data(script), fakeTab().visibility, () => () => {});
+    backend.stopScript();
+    backend.connect("open", () => {});
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
