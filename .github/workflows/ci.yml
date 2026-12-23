@@ -106,6 +106,11 @@ jobs:
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Two machines, each with its own files (e2e/parts.ts). Both finish, so one run shows every failure.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     services:
       postgres:
         image: postgres:18
@@ -142,14 +147,15 @@ jobs:
           restore-keys: next-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps --only-shell chromium
-      # Empty for forks, which then skip the tests between two accounts.
+      # The key goes to the first only: two runs with it cut each other off. Forks get none, and skip the live tests.
       - run: pnpm e2e
         env:
-          ABLY_API_KEY: ${{ secrets.ABLY_API_KEY }}
+          E2E_PART: ${{ matrix.part }}
+          ABLY_API_KEY: ${{ matrix.part == 1 && secrets.ABLY_API_KEY || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: playwright-report
           retention-days: 7
 
