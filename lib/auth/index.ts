@@ -3,21 +3,40 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
-import { connect } from "../db/client.ts";
+import { connect, type Database } from "../db/client.ts";
 import { cleanUp } from "./clean-up.ts";
 import { type Auth, createAuth } from "./create.ts";
+import { isFull } from "./room.ts";
 import { createSender } from "./sender.ts";
 import { readAuthSettings } from "./settings.ts";
 
-let auth: Auth | undefined;
+let built: { auth: Auth; db: Database; signUpOpen: boolean } | undefined;
 
 /** Built on first use, so `next build` needs no secrets. */
-export function getAuth(): Auth {
-  if (!auth) {
+function build() {
+  if (!built) {
     const { databaseUrl, sender, ...settings } = readAuthSettings(process.env);
-    auth = createAuth(connect(databaseUrl).db, { ...settings, send: sender && createSender(sender), later: after });
+    const { db } = connect(databaseUrl);
+    const auth = createAuth(db, { ...settings, send: sender && createSender(sender), later: after });
+    built = { auth, db, signUpOpen: settings.signUpOpen };
   }
-  return auth;
+  return built;
+}
+
+export const getAuth = (): Auth => build().auth;
+
+/**
+ * Whether to show the form for a new account. Only a courtesy: sending it asks again, so when this can't be answered
+ * the form shows.
+ */
+export async function isSignUpOpen(): Promise<boolean> {
+  try {
+    const { db, signUpOpen } = build();
+    return signUpOpen && !(await isFull(db));
+  } catch (error) {
+    console.error("Not known whether sign-up is open", error);
+    return true;
+  }
 }
 
 /** For the scheduled job. Doesn't throw: the next run does the same. */
