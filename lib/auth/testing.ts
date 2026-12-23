@@ -1,14 +1,20 @@
 import type { Database } from "../db/client.ts";
 import { createAuth } from "./create.ts";
 import type { Email } from "./emails.ts";
+import type { GoogleKeys } from "./google.ts";
 import type { Send } from "./sender.ts";
 
 export const ORIGIN = "http://localhost:3000";
+const GOOGLE = { clientId: "test-client", clientSecret: "test-secret" };
 
 /** The real Better Auth, with its emails kept in a list, and what it does after answering held until `finish()`. */
 export function authFor(
   { auth: db }: { auth: Database },
-  { signUpOpen = true, send }: { signUpOpen?: boolean; send?: Send | null } = {},
+  {
+    signUpOpen = true,
+    send,
+    google = GOOGLE,
+  }: { signUpOpen?: boolean; send?: Send | null; google?: GoogleKeys | null } = {},
 ) {
   const emails: Email[] = [];
   const waiting: (() => Promise<void>)[] = [];
@@ -16,6 +22,7 @@ export function authFor(
     baseURL: ORIGIN,
     secret: "only-for-tests-only-for-tests-only",
     signUpOpen,
+    google,
     send: send === undefined ? async (email) => void emails.push(email) : send,
     later: (work) => void waiting.push(work),
   });

@@ -5,7 +5,8 @@ import { Button } from "@/app/ui/button";
 import { Field } from "@/app/ui/field";
 import { EMAILS_PER_HOUR, MAX_NAME } from "@/lib/auth/rules";
 import { ask } from "./ask";
-import { Failure, InviteLink, inviteNow, NextStep, Submit } from "./parts";
+import { ContinueWithGoogle } from "./google";
+import { Failure, InviteLink, inviteNow, NextStep, Submit, Title } from "./parts";
 
 const COPY = {
   "sign-up": {
@@ -30,7 +31,7 @@ const COPY = {
 type Entered = { name: string; email: string };
 
 /** Signing up and forgetting a password: both only ask for an email with a link in it. */
-export function EmailForm({ mode }: { mode: keyof typeof COPY }) {
+export function EmailForm({ mode, google = false }: { mode: keyof typeof COPY; google?: boolean }) {
   const copy = COPY[mode];
   const [sentTo, setSentTo] = useState<Entered | null>(null);
   const send = (entered: Entered) => ask(copy.path, { ...entered, next: inviteNow() ?? undefined });
@@ -50,10 +51,14 @@ export function EmailForm({ mode }: { mode: keyof typeof COPY }) {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h1 className="font-display text-display-lg">{copy.title}</h1>
-        <p className="text-base text-ink-2">{copy.intro}</p>
+        <Title>{copy.title}</Title>
+        {!google && <p className="text-base text-ink-2">{copy.intro}</p>}
       </div>
+      {google && (
+        <ContinueWithGoogle hint="Your clubs will see the name on your Google account. You can change it in your settings." />
+      )}
       <form action={submit} className="flex flex-col gap-5">
+        {google && <p className="text-base text-ink-2">{copy.intro}</p>}
         {failure && <Failure of={failure}>{failure.message}</Failure>}
         {mode === "sign-up" && (
           <Field

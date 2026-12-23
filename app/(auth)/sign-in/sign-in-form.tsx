@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Field } from "@/app/ui/field";
 import { ask } from "../ask";
-import { Failure, InviteLink, inviteNow, Submit } from "../parts";
+import { ContinueWithGoogle } from "../google";
+import { Failure, InviteLink, inviteNow, Submit, Title } from "../parts";
 
-export function SignInForm() {
+/** `problem` is why they were sent back here from Google. */
+export function SignInForm({ google, problem }: { google: boolean; problem?: string }) {
   const router = useRouter();
+  const [sentBack] = useState({});
 
   const [failure, submit, busy] = useActionState(async (_previous: unknown, form: FormData) => {
     const email = String(form.get("email")).trim();
@@ -19,7 +22,9 @@ export function SignInForm() {
 
   return (
     <>
-      <h1 className="font-display text-display-lg">Sign in</h1>
+      <Title>Sign in</Title>
+      {problem && <Failure of={sentBack}>{problem}</Failure>}
+      {google && <ContinueWithGoogle />}
       <form action={submit} className="flex flex-col gap-5">
         {failure && <Failure of={failure}>{failure.message}</Failure>}
         <Field label="Email" name="email" type="email" autoComplete="email" required defaultValue={failure?.email} />
