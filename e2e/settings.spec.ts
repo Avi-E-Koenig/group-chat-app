@@ -107,3 +107,23 @@ test("guests have only notifications in their settings, and strangers sign in fi
   await page.goto("/app/settings");
   await expect(page).toHaveURL("/sign-in");
 });
+
+test("muting a channel shows on your other device too", async ({ browser, viewport }) => {
+  test.skip(!process.env.ABLY_API_KEY, "needs Ably");
+  test.skip(viewport!.width < 760, "runs once");
+  const email = "smoke@avi-koenig.dev";
+  const [desk, other] = [await signIn(browser, email, "/app"), await signIn(browser, email, "/app")];
+  const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Notifications: / });
+  const choose = async (level: string) => {
+    await bell(desk).click();
+    await desk.getByRole("dialog").getByRole("radio", { name: level }).click();
+    await desk.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+  };
+
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await choose("Muted");
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Muted");
+  await choose("Everything");
+  await expect(bell(other)).toHaveAccessibleName("Notifications: Everything");
+  await Promise.all([desk, other].map((page) => page.context().close()));
+});
