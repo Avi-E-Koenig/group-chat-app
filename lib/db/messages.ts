@@ -15,9 +15,12 @@ import {
   type Unread,
 } from "../domain/chat.ts";
 import type { Refusal } from "../domain/club.ts";
+import type { ImageType } from "../domain/image-type.ts";
+import type { ChosenPhoto, SentPhoto } from "../domain/photo.ts";
 import { markHidden } from "./channels.ts";
 import type { Tx } from "./client.ts";
-import { conversations, messageReactions, messages, threadMembers } from "./schema.ts";
+import { keepCard, readCards } from "./previews.ts";
+import { attachments, conversations, messageReactions, messages, threadMembers } from "./schema.ts";
 
 /** `readPage` needs the rows and the latest seq from one snapshot. */
 export const SNAPSHOT: PgTransactionConfig = { isolationLevel: "repeatable read", accessMode: "read only" };
@@ -47,18 +50,29 @@ export class NotAMember extends Error {}
 /** Sends as the current user, and stores the message once however often the client retries. */
 export async function sendMessage(
   tx: Tx,
-  message: { conversationId: string; clientMsgId: string; body: string; parentId?: string | null },
+  message: {
+    conversationId: string;
+    clientMsgId: string;
+    body: string;
+    parentId?: string | null;
+    photos?: ChosenPhoto[];
+  },
 ): Promise<Written> {
-  const { conversationId, clientMsgId, parentId = null } = message;
-  const body = cleanBody(message.body);
-  return written(tx, sql`access.send_message(${conversationId}, ${clientMsgId}, ${body}, ${parentId}::text)`);
+  const { conversationId, clientMsgId, parentId = null, photos = [] } = message;
+  const body = cleanBody(message.body, photos.length > 0);
+  const ids = sql.param(photos.map(({ id }) => id));
+  const descriptions = sql.param(photos.map(({ description }) => description ?? null));
+  return written(
+    tx,
+    sql`access.send_with_photos(${conversationId}, ${clientMsgId}, ${body}, ${parentId}::text, ${ids}::text[], ${descriptions}::text[])`,
+  );
 }
 
 /** A message to someone in the club. `tell` is both of them when it started a new conversation, and otherwise nobody. */
 export async function sendDirect(
   tx: Tx,
   message: { clubId: string; personId: string; clientMsgId: string; body: string },
-): Promise<{ refusal: Refusal } | { channelId: string; id: string; seq: number; tell: string[] }> {
+): Promise<{ refusal: Refusal } | { channelId: string; id: string; seq: number; body: string; tell: string[] }> {
   const { clubId, personId, clientMsgId } = message;
   const { rows } = (await tx.execute(sql`
     select conversation as "channelId", message as id, seq, refusal, tell
@@ -67,12 +81,20 @@ export async function sendDirect(
   };
   if (!rows[0]) throw new NotAMember();
   const { refusal, ...sent } = rows[0];
-  return refusal ? { refusal } : sent;
+  if (refusal) return { refusal };
+  // From the database: a second try with the same `clientMsgId` finds the first message, whatever it says itself.
+  const [stored] = await tx.select({ body: messages.body }).from(messages).where(eq(messages.id, sent.id));
+  return { ...sent, body: stored?.body ?? "" };
 }
 
 /** Changes the user's own message, while they are in the conversation. Throws `NotAMember` for any other. */
-export const editMessage = (tx: Tx, messageId: string, body: string): Promise<Written> =>
-  written(tx, sql`access.edit_message(${messageId}, ${cleanBody(body)})`);
+export async function editMessage(tx: Tx, messageId: string, text: string): Promise<Written> {
+  // Only what they can see counts, so this tells nobody about a message that isn't theirs.
+  const hasPhotos = text.trim() === "" && (await tx.$count(attachments, eq(attachments.messageId, messageId))) > 0;
+  const body = cleanBody(text, hasPhotos);
+  await keepCard(tx, messageId, body);
+  return written(tx, sql`access.edit_message(${messageId}, ${body})`);
+}
 
 /**
  * Erases the text and the notifications of the user's own message, or of any message for the owner and admins. What's
@@ -85,9 +107,10 @@ export const deleteMessage = (tx: Tx, messageId: string): Promise<Written> =>
 export const reactToMessage = (tx: Tx, messageId: string, emoji: string, on: boolean): Promise<Written> =>
   written(tx, sql`access.set_reaction(${messageId}, ${emoji}, ${on})`);
 
-function cleanBody(text: string): string {
+function cleanBody(text: string, mayBeEmpty = false): string {
   const body = text.trim();
-  if (body.length === 0 || body.length > MAX_BODY) throw new RangeError(`A message has 1 to ${MAX_BODY} characters`);
+  if ((body.length === 0 && !mayBeEmpty) || body.length > MAX_BODY)
+    throw new RangeError(`A message has 1 to ${MAX_BODY} characters`);
   return body;
 }
 
@@ -124,6 +147,7 @@ async function written(tx: Tx, call: SQL): Promise<Written> {
 export async function complete(tx: Tx, conversationId: string, rows: Row[]): Promise<Row[]> {
   const marked = await markHidden(tx, conversationId, rows);
   if (rows.length === 0) return marked;
+  const ids = rows.map(({ id }) => id);
   const found = await tx
     .select({
       messageId: messageReactions.messageId,
@@ -133,19 +157,34 @@ export async function complete(tx: Tx, conversationId: string, rows: Row[]): Pro
       >`array_agg(${messageReactions.profileId} order by ${messageReactions.createdAt}, ${messageReactions.profileId})`,
     })
     .from(messageReactions)
-    .where(
-      inArray(
-        messageReactions.messageId,
-        rows.map(({ id }) => id),
-      ),
-    )
+    .where(inArray(messageReactions.messageId, ids))
     .groupBy(messageReactions.messageId, messageReactions.emoji)
     .orderBy(sql`min(${messageReactions.createdAt})`, messageReactions.emoji);
   const byMessage = Map.groupBy(found, ({ messageId }) => messageId);
+  const photosOf = await readPhotos(tx, ids);
+  const cards = await readCards(tx, ids);
   return marked.map((row) => {
     const reactions = byMessage.get(row.id)?.map(({ emoji, by }) => ({ emoji, by }));
-    return reactions ? { ...row, reactions } : row;
+    const photos = photosOf.get(row.id);
+    const preview = cards.get(row.id);
+    return { ...row, ...(reactions && { reactions }), ...(photos && { photos }), ...(preview && { preview }) };
   });
+}
+
+/** By message, in their order. */
+async function readPhotos(tx: Tx, messageIds: string[]): Promise<Map<string, SentPhoto[]>> {
+  const { messageId, id, fullType, width, height, description } = attachments;
+  const found = await tx
+    .select({ messageId, id, type: sql<ImageType>`${fullType}`, width, height, description })
+    .from(attachments)
+    .where(inArray(messageId, messageIds))
+    .orderBy(attachments.position);
+  const photos = new Map<string, SentPhoto[]>();
+  for (const { messageId, description, ...photo } of found) {
+    const inMessage = photos.get(messageId!) ?? [];
+    photos.set(messageId!, [...inMessage, { ...photo, ...(description !== null && { description }) }]);
+  }
+  return photos;
 }
 
 /** Rows of a channel: its own messages complete, and stubs of the replies in between. */

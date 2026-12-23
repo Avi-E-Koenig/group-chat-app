@@ -1,10 +1,10 @@
-import { Lock } from "lucide-react";
 import { type Club, type Person } from "@/lib/domain/chat";
-import { excerpt, MAX_SEARCH, MAX_WORD, MAX_WORDS, namedChannels, type SearchHit } from "@/lib/domain/search";
+import { excerpt, MAX_SEARCH, MAX_WORD, MAX_WORDS, type SearchHit } from "@/lib/domain/search";
 import { shortTime } from "@/lib/domain/timeline";
 import type { SearchView } from "@/lib/source/search";
 import { Avatar } from "./avatar";
 import { LINK_BUTTON } from "./composer";
+import { MessagePlace, namesIn } from "./message-place";
 import { FORMER_MEMBER } from "./people-list";
 
 type Props = {
@@ -24,10 +24,6 @@ type Props = {
 
 /** The options for the messages of a club, in the club's own colors. */
 export function FoundMessages({ club, people, viewerId, hits, words, more, first, id, chosen, onChoose }: Props) {
-  const inClub = new Map(
-    people.filter((person) => person.id === viewerId || club.memberIds.includes(person.id)).map((p) => [p.id, p]),
-  );
-  const onlyViewer = new Map([...inClub].filter(([personId]) => personId === viewerId));
   const channels = [...club.channels, ...club.unjoined];
   const option = (index: number) => ({
     id: `${id}-${index}`,
@@ -45,12 +41,8 @@ export function FoundMessages({ club, people, viewerId, hits, words, more, first
         Messages in {club.name}
       </li>
       {hits.map(({ channelId, row }, index) => {
-        const direct = club.directMessages.find((dm) => dm.id === channelId);
-        // Whoever left a direct message stays a former member in it, also when they are back in the club.
-        const named = direct?.personId === null ? onlyViewer : inClub;
+        const named = namesIn(club, people, viewerId, channelId);
         const author = named.get(row.authorId) ?? FORMER_MEMBER;
-        const other = (direct?.personId && named.get(direct.personId)) || FORMER_MEMBER;
-        const channel = namedChannels(club).find((item) => item.id === channelId);
         return (
           <li
             key={row.id}
@@ -68,25 +60,7 @@ export function FoundMessages({ club, people, viewerId, hits, words, more, first
               </span>
               <span className="block truncate text-xs text-ink-2">
                 <span className="sr-only">, </span>
-                {direct ? (
-                  `Direct message with ${other.name}`
-                ) : (
-                  <>
-                    {channel?.isPrivate ? (
-                      <Lock
-                        role="img"
-                        aria-label="Private:"
-                        size={12}
-                        strokeWidth={2}
-                        className="mr-0.5 inline align-baseline"
-                      />
-                    ) : (
-                      "#"
-                    )}
-                    {channel?.name}
-                    {row.parentId && ", in a thread"}
-                  </>
-                )}
+                <MessagePlace {...{ club, channelId, named }} inThread={row.parentId !== undefined} />
                 <span className="sr-only">: </span>
               </span>
               <span className="line-clamp-3 pt-0.5 text-sm break-words">

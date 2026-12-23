@@ -21,8 +21,12 @@ export type Meetup = {
   newsAt?: string;
   /** What that news is. A cancellation among it counts for more than any other change. */
   news?: MeetupNews;
+  /** In how many rows of Activity that is, and how many of them are cancellations. */
+  newsRows?: { all: number; canceled: number };
 };
 export type MeetupNews = "changed" | "canceled";
+/** What says when it is, and whether it still is. */
+export type MeetupTime = Pick<Meetup, "startsLocal" | "timeZone" | "startsAt" | "canceledReason">;
 
 /** What someone fills in. */
 export type MeetupDetails = Pick<Meetup, "title" | "place" | "measure" | "startsLocal" | "timeZone">;
@@ -190,7 +194,7 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "num
 const dayOf = (local: string) => dayFormat.format(asUtc(local));
 
 /** How a meet-up reads at a moment. The days go by its own zone, so that everyone reads the same. */
-export function lookAt(meetup: Meetup, now: number, viewerZone: string): MeetupLook {
+export function lookAt(meetup: MeetupTime, now: number, viewerZone: string): MeetupLook {
   const startsAt = Date.parse(meetup.startsAt);
   const local = meetup.startsLocal;
   // This browser may be older than the zone's name.

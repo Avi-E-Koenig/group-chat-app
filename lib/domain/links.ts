@@ -1,7 +1,17 @@
+/** The card of a message's first link. Its image is asked for by `id`. */
+export type LinkPreview = {
+  id: string;
+  title: string;
+  description: string | null;
+  siteName: string | null;
+  image: { width: number; height: number } | null;
+};
+
 export type LinkPart = { text: string; url?: string };
 
-// "<" and ">" end a link, so one never swallows the mention token behind it.
-const LINK = /\bhttps?:\/\/[^\s<>"]+/gi;
+// "<" and ">" end a link, so one never swallows the mention token behind it. So do characters that turn the reading
+// direction around: with them a link could look like another one.
+const LINK = /\bhttps?:\/\/[^\s<>"\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gi;
 const TRAILING = /[.,;:!?'*_~…’”]/;
 const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 
@@ -27,9 +37,11 @@ export function splitLinks(text: string): LinkPart[] {
   let done = 0;
   for (const { 0: found, index } of text.matchAll(LINK)) {
     const link = trimLink(found);
-    if (!URL.canParse(link)) continue;
+    const url = URL.parse(link);
+    // With a name before an "@" it looks like a link to somewhere else.
+    if (!url || url.username || url.password) continue;
     if (index > done) parts.push({ text: text.slice(done, index) });
-    parts.push({ text: link, url: new URL(link).href });
+    parts.push({ text: link, url: url.href });
     done = index + link.length;
   }
   if (done < text.length) parts.push({ text: text.slice(done) });

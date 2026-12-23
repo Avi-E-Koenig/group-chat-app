@@ -3,6 +3,8 @@ import clubsFile from "../../../data/sample-clubs.json" with { type: "json" };
 import scriptFile from "../../../data/guest-script.json" with { type: "json" };
 import { wallTime } from "../../domain/meetup.ts";
 import { type Club, type HiddenChannel, isOpen, type OpenChannel, type Person, type Row } from "../../domain/chat.ts";
+import type { SentPhoto } from "../../domain/photo.ts";
+import type { LinkPreview } from "../../domain/links.ts";
 import type { PresenceState } from "../presence.ts";
 
 export type ScriptEvent =
@@ -13,7 +15,14 @@ export type ScriptEvent =
   | {
       at: number;
       type: "message";
-      message: { id: string; channelId: string; authorId: string; body: string; parentId?: string };
+      message: {
+        id: string;
+        channelId: string;
+        authorId: string;
+        body: string;
+        parentId?: string;
+        photos?: SentPhoto[];
+      };
     };
 
 export type GuestData = {
@@ -47,6 +56,14 @@ export function guestData(): GuestData {
       .map(({ emoji, userIds }) => ({ emoji, by: userIds.filter((id) => !agents.has(id)) }))
       .filter(({ by }) => by.length > 0);
     return reactions.length > 0 ? { reactions } : {};
+  };
+
+  const previewOf = (message: object): Pick<Row, "preview"> => {
+    if (!("id" in message && "linkPreview" in message) || !message.linkPreview) return {};
+    const { title, description, siteName, image } = message.linkPreview as LinkPreview;
+    // Not where its image is from: that site would hear of every guest. Ours has a copy, named after the message.
+    const size = image && { width: image.width, height: image.height };
+    return { preview: { id: message.id as string, title, description, siteName, image: size } };
   };
 
   /** Only asked for a channel the guest is in. */
@@ -116,6 +133,8 @@ export function guestData(): GuestData {
       rev: 0,
       ...(parentId && { parentId }),
       ...reactionsOf(message),
+      ...photosOf(message),
+      ...previewOf(message),
     });
   }
 
@@ -130,14 +149,7 @@ export function guestData(): GuestData {
   for (const { channels } of clubs)
     for (const channel of channels) if (isOpen(channel) && channel.meetup) loaded.add(channel.meetup.id);
   const events = (scriptFile.events as ScriptEvent[]).filter((event) => {
-    if (event.type === "message") {
-      // Photos are stage 5.
-      return !(
-        "attachments" in event.message ||
-        agents.has(event.message.authorId) ||
-        mentionsAgent(event.message.body)
-      );
-    }
+    if (event.type === "message") return !agents.has(event.message.authorId) && !mentionsAgent(event.message.body);
     return !("userId" in event && agents.has(event.userId));
   });
   // People react to what the script itself brings, too.
@@ -158,6 +170,17 @@ export function guestData(): GuestData {
     read,
     script: events.flatMap((event) => pickEvent(event, readable, loaded)),
   };
+}
+
+type Attachment = { url: string; width: number; height: number; alt: string };
+
+/** Named after the last part of their address at Unsplash, like their copies in `public/photos`. */
+function photosOf(message: object): { photos?: SentPhoto[] } {
+  if (!("attachments" in message)) return {};
+  const photos = (message.attachments as Attachment[]).map(({ url, width, height, alt }): SentPhoto => ({
+    ...{ id: new URL(url).pathname.slice(1), type: "image/jpeg", width, height, description: alt },
+  }));
+  return { photos };
 }
 
 /** The sample data has one field for channels and one for direct messages. */
@@ -189,7 +212,13 @@ export function pickEvent(
   if (type === "message") {
     const { id, channelId, authorId, body, parentId } = event.message;
     if (!readable.has(channelId) || (parentId && !loaded.has(parentId))) return [];
-    return [{ at, type, message: { id, channelId, authorId, body, ...(parentId && { parentId }) } }];
+    return [
+      {
+        at,
+        type,
+        message: { id, channelId, authorId, body, ...(parentId && { parentId }), ...photosOf(event.message) },
+      },
+    ];
   }
   return [];
 }

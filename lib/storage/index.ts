@@ -1,6 +1,7 @@
 import "server-only";
 import { dbWithoutUser, withUser } from "@/lib/db";
 import { planUpload, readPhotoFiles, sweepPhotos } from "@/lib/db/photos";
+import { sweepPreviews } from "@/lib/db/previews";
 import type { PlannedPhoto, Version } from "@/lib/domain/photo";
 import { confirmUpload } from "./confirm.ts";
 import { runDeletions } from "./outbox.ts";
@@ -15,6 +16,17 @@ function getReady() {
     ready = { photosOn, storage: storage && createStorage(storage) };
   }
   return ready;
+}
+
+/** For the page, which has to work also when the storage isn't set up. */
+export function arePhotosOn(): boolean {
+  try {
+    const { photosOn, storage } = getReady();
+    return photosOn && storage !== null;
+  } catch (error) {
+    console.error("Photos are off", error);
+    return false;
+  }
 }
 
 /** Null while photos are switched off. */
@@ -48,6 +60,9 @@ export function photosOf(userId: string) {
   };
 }
 
+/** For the images of link previews, which don't depend on photos being on. Null where there is no storage. */
+export const cardStorage = (): PhotoStorage | null => getReady().storage;
+
 /** Never throws: the files stay in the outbox, and the next run tries again. */
 export async function deleteWaitingFiles(): Promise<{ done: number; failed: number }> {
   try {
@@ -60,12 +75,14 @@ export async function deleteWaitingFiles(): Promise<{ done: number; failed: numb
   }
 }
 
-/** Ends what was never finished or sent, and deletes everything that waits. */
+/** Ends what was never finished or sent and what is too old, and deletes everything that waits. */
 export async function sweepStorage(): Promise<{ done: number; failed: number }> {
   try {
+    // Also without a storage, because previews can do without one.
+    await sweepPreviews(dbWithoutUser());
     if (getReady().storage) await sweepPhotos(dbWithoutUser());
   } catch (error) {
-    console.error("Photos not swept", error);
+    console.error("Photos and previews not swept", error);
     return { done: 0, failed: 1 };
   }
   return deleteWaitingFiles();

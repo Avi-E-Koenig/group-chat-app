@@ -28,12 +28,14 @@ export async function revokeWaiting(): Promise<{ done: number; failed: number }>
   }
 }
 
-/** After the commit. A lost hint is only a delay (the next look finds the message), so it never fails a send. */
-export async function hint(hint: Hint): Promise<void> {
+/** After the commit. A lost hint is only a delay (the next look finds the message), so it never fails a send. False when it is lost. */
+export async function hint(hint: Hint): Promise<boolean> {
   try {
     await getAbly().publishHint(hint);
+    return true;
   } catch (error) {
     console.error("Hint not published", error);
+    return false;
   }
 }
 

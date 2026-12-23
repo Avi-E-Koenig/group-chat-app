@@ -7,7 +7,16 @@ import { MessageList, type MessageListProps } from "./message-list";
 export const NO_MESSAGE = "This message isn’t available";
 export const NO_MESSAGE_WHY = "It may have been deleted, or it’s somewhere you’re not in.";
 
-type Shared = "viewerId" | "people" | "channels" | "mayDeleteAny" | "onPerson" | "isClosed" | "suggestFrom" | "threads";
+type Shared =
+  | "viewerId"
+  | "people"
+  | "channels"
+  | "mayDeleteAny"
+  | "onPerson"
+  | "isClosed"
+  | "suggestFrom"
+  | "threads"
+  | "loadCardImage";
 type Props = Pick<MessageListProps, Shared | "repliesLabel"> & {
   source: ChatSource;
   channelId: string;

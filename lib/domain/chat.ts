@@ -1,5 +1,7 @@
+import type { LinkPreview } from "./links.ts";
 import type { Meetup } from "./meetup.ts";
 import type { Level, QuietHours } from "./notify.ts";
+import type { SentPhoto } from "./photo.ts";
 import type { Reaction } from "./reactions.ts";
 
 export type Person = { id: string; name: string; avatarSeed: string };
@@ -73,7 +75,7 @@ export type Row = {
   id: string;
   seq: number;
   authorId: string;
-  /** Empty once deleted. */
+  /** Empty once deleted, and it can be with photos. */
   body: string;
   /** ISO 8601. */
   createdAt: string;
@@ -83,6 +85,10 @@ export type Row = {
   hiddenChannels?: string[];
   /** In the order they first came. Left out when there are none. */
   reactions?: Reaction[];
+  /** In their order, up to four. Left out when there are none, and then there is text. */
+  photos?: SentPhoto[];
+  /** The card of its first link. */
+  preview?: LinkPreview;
   /** Goes up with every change, so the newest copy of a message is known. */
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */
@@ -127,7 +133,11 @@ export type Unread = Position & {
   threads?: ThreadUnread[];
 };
 /** The same for a thread. `id` is the message it hangs from, and `latestSeq` the newest reply that counts. */
-export type ThreadUnread = Position & { id: string };
+export type ThreadUnread = Position & {
+  id: string;
+  /** How many of them are in Activity. Not those that came while the channel was muted, unless they mention them. */
+  activity: number;
+};
 
 /** The most rows one request returns. */
 export const MAX_PAGE = 500;

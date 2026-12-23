@@ -22,6 +22,11 @@ export type PlannedPhoto = Record<Version, PlannedFile>;
 /** `width` and `height` are of the full size. The preview has the same shape. */
 export type Photo = { id: string; type: ImageType; width: number; height: number };
 
+/** What a message says about each of its photos. */
+export type SentPhoto = Photo & { description?: string };
+/** An uploaded photo, as sending names it. */
+export type ChosenPhoto = { id: string; description?: string };
+
 /** Why a photo can't be added or shown right now. */
 export const PHOTO_REFUSALS = {
   "photos-today": "You’ve added 40 photos or 40 MB today, which is the most anyone can add. Try again tomorrow.",
@@ -39,6 +44,25 @@ export function parsePlannedPhoto(input: Record<string, unknown>): PlannedPhoto 
   const [full, preview] = [parseFile(input.full, "full"), parseFile(input.preview, "preview")];
   // The conversation shows a still picture.
   return full && preview && preview.type !== "image/gif" ? { full, preview } : null;
+}
+
+/** The photos of a message on its way. Null for anything the page wouldn't send. */
+export function parseChosenPhotos(input: unknown): ChosenPhoto[] | null {
+  if (!Array.isArray(input) || input.length > MAX_PHOTOS) return null;
+  const photos = input.map((item: unknown): ChosenPhoto | null => {
+    const { id, description = "" } = { ...(item as Record<string, unknown> | null) };
+    if (typeof id !== "string" || typeof description !== "string") return null;
+    const text = description.trim();
+    return text.length > MAX_DESCRIPTION ? null : { id, ...(text && { description: text }) };
+  });
+  return photos.every((photo) => photo !== null) ? photos : null;
+}
+
+/** Said in place of the photos where there are only words: "photo: A muddy trail", or "3 photos". */
+export function photoWords(photos: readonly SentPhoto[]): string {
+  if (photos.length !== 1) return `${photos.length} photos`;
+  const { description } = photos[0]!;
+  return description ? `photo: ${description}` : "photo";
 }
 
 function parseFile(input: unknown, version: Version): PlannedFile | null {

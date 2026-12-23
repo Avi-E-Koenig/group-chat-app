@@ -25,10 +25,12 @@ export function createStorage({ endpoint, region, bucket, accessKeyId, secretAcc
     return (await client.sign(url.href, { method, headers, aws: { signQuery: true, allHeaders: true } })).url;
   }
 
+  /** For one file of exactly this type and size. The browser has to send the type as its `content-type`. */
+  const signPut = (key: string, { type, bytes }: PlannedFile): Promise<string> =>
+    sign(urlOf(key), "PUT", PUT_SECONDS, { "content-type": type, "content-length": String(bytes) });
+
   return {
-    /** For one file of exactly this type and size. The browser has to send the type as its `content-type`. */
-    signPut: (key: string, { type, bytes }: PlannedFile): Promise<string> =>
-      sign(urlOf(key), "PUT", PUT_SECONDS, { "content-type": type, "content-length": String(bytes) }),
+    signPut,
 
     /** Whatever the stored file says it is, it arrives as `type`, and no cache keeps it. */
     signGet(key: string, type: ImageType): Promise<string> {
@@ -36,6 +38,18 @@ export function createStorage({ endpoint, region, bucket, accessKeyId, secretAcc
       url.searchParams.set("response-content-type", type);
       url.searchParams.set("response-cache-control", "private, no-store");
       return sign(url, "GET", GET_SECONDS);
+    },
+
+    /** For a file that comes from our own server. By signed link, because Next.js can't send a `Request` with a body. */
+    async write(key: string, bytes: Uint8Array, type: ImageType): Promise<void> {
+      const response = await fetch(await signPut(key, { type, bytes: bytes.length }), {
+        method: "PUT",
+        headers: { "content-type": type },
+        body: bytes as BodyInit,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw failed("write", response);
     },
 
     /** False when there is nothing at `from`. */

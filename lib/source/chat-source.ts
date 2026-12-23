@@ -9,6 +9,8 @@ import {
   type ThreadPage,
   type Unread,
 } from "../domain/chat.ts";
+import type { ChosenPhoto, PhotoRefusal, SentPhoto } from "../domain/photo.ts";
+import type { LinkPreview } from "../domain/links.ts";
 import type { WindowAt, WindowPage } from "../domain/window.ts";
 import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
@@ -20,9 +22,12 @@ import {
   openChannel,
   reduceChannel,
 } from "../realtime/reconcile/channel.ts";
+import { type ActivityBackend, type ActivityStore, createActivity } from "./activity.ts";
+import { type CardImagesBackend, type CardImagesStore, createCardImages } from "./card-images.ts";
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { NoAccess } from "./no-access.ts";
+import { createPhotos, type NewPhoto, PhotoRefused, type PhotosBackend, type PhotoStore } from "./photos.ts";
 import { createPresence, type PresenceBackend, type PresenceStore } from "./presence.ts";
 import { createSearch, type SearchBackend, type SearchStore } from "./search.ts";
 import { type ChannelNews, type OpenedThread, openThread } from "./thread.ts";
@@ -49,8 +54,11 @@ export type BackendEvent =
 
 /** What happens in any of their channels, open or not. */
 export type WatchEvent =
-  /** Something may be new: a message, a fresh connection, or the tab came back. */
-  | { type: "changed" }
+  /**
+   * Something may be new: a message, a fresh connection, or the tab came back. `onlyNew` is a new message, so nothing
+   * else has changed.
+   */
+  | { type: "changed"; onlyNew?: true }
   /** Their clubs, channels or role may have changed, and anything above may have too. */
   | { type: "clubs" }
   /** A meet-up in one of their channels was planned or changed. */
@@ -63,7 +71,10 @@ export type WatchEvent =
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = PresenceBackend &
-  SearchBackend & {
+  SearchBackend &
+  PhotosBackend &
+  ActivityBackend &
+  CardImagesBackend & {
     viewerId: string;
     clubs: ClubsBackend;
     /**
@@ -79,7 +90,13 @@ export type Backend = PresenceBackend &
     /** Part of a channel, or of a thread. Throws `NoAccess` when what it starts from isn't there, or not for them. */
     fetchWindow: (channelId: string, threadId: string | undefined, at: WindowAt) => Promise<WindowPage>;
     /** Must store a `clientMsgId` once, however often it is sent. */
-    send: (message: { channelId: string; clientMsgId: string; body: string; parentId?: string }) => Promise<Row>;
+    send: (message: {
+      channelId: string;
+      clientMsgId: string;
+      body: string;
+      parentId?: string;
+      photos?: ChosenPhoto[];
+    }) => Promise<Row>;
     /** Both change the viewer's own message, and are safe to repeat. */
     edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
     remove: (message: { channelId: string; id: string }) => Promise<Row>;
@@ -112,6 +129,10 @@ export type ViewMessage = {
   deleted: boolean;
   hiddenChannels?: string[];
   reactions?: Reaction[];
+  photos?: SentPhoto[];
+  /** Why its photos weren't taken, for one that failed. */
+  refusal?: PhotoRefusal;
+  preview?: LinkPreview;
   /** Left out while nobody has replied. */
   thread?: ThreadSummary;
   /** What it answers, for a reply that is still on its way. */
@@ -134,7 +155,7 @@ export type ChannelView = {
 
 /** For the messages of a channel, or of a thread. */
 export type MessageHandlers = {
-  send: (body: string) => void;
+  send: (body: string, photos?: NewPhoto[]) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
   /** Change or erase one of their own. False when it didn't work, and then nothing has changed. */
@@ -169,6 +190,10 @@ export type ChatSource = {
   /** A message among those around it, in the channel or in a thread. The channel's own list stays as it is. */
   window: (channelId: string, messageId: string, threadId?: string) => OpenedWindow;
   search: SearchStore;
+  photos: PhotoStore;
+  /** What was about the viewer, from all of their clubs. */
+  activity: ActivityStore;
+  cardImages: CardImagesStore;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -185,6 +210,18 @@ const openIds = ({ clubs }: Home) =>
       [...channels.filter(isOpen), ...directMessages].map(({ id }) => id),
     ),
   );
+
+/** What Activity shows of them, and what they were told about them. */
+const meetupsIn = ({ clubs }: Home) =>
+  JSON.stringify(
+    clubs.flatMap(({ channels }) =>
+      channels.filter(isOpen).map(({ id, meetup }) => [id, meetup && { ...meetup, goingIds: null, rev: null }]),
+    ),
+  );
+
+/** They saw it here a moment ago, which the server may not know yet. */
+const hasNews = ({ clubs }: Home, channelId: string) =>
+  clubs.some(({ channels }) => channels.some((item) => item.id === channelId && isOpen(item) && item.meetup?.news));
 
 /** The one with someone who is still in the club. */
 const directWith = ({ clubs }: Home, clubId: string, personId: string) =>
@@ -205,6 +242,8 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     const now = clubs.store.getHome();
     settleDrafts(now);
     presence.follow();
+    if (meetupsIn(before) !== meetupsIn(now)) activity.look();
+    activity.refresh();
     const [had, has] = [openIds(before), openIds(now)];
     const closed = [...has].filter((id) => isClosedIn(now, id) && !isClosedIn(before, id));
     if (closed.length === 0 && had.size === has.size && [...had].every((id) => has.has(id))) return;
@@ -224,15 +263,34 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       if (has.has(id)) continue;
       unread.drop(id);
       search.drop(id);
+      photos.drop(id);
+      activity.drop(id);
+      cardImages.drop(id);
     }
-    for (const id of has) if (!had.has(id)) search.settle(id);
+    for (const id of has) if (!had.has(id)) settle(id);
   });
-  const search = createSearch(backend, (channelId) => openIds(clubs.store.getHome()).has(channelId));
+  const isIn = (channelId: string) => openIds(clubs.store.getHome()).has(channelId);
+  const search = createSearch(backend, isIn);
+  const photos = createPhotos(backend);
+  const activity = createActivity(backend, {
+    isIn,
+    isNew: (item) =>
+      "row" in item
+        ? unread.isNew(item.channelId, item.row)
+        : !item.seen && hasNews(clubs.store.getHome(), item.channelId),
+  });
+  function settle(channelId: string) {
+    search.settle(channelId);
+    activity.settle(channelId);
+  }
+  const cardImages = createCardImages(backend);
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
     onThreadRead: (channelId, threadId, seq) => threads.get(channelId)?.get(threadId)?.readElsewhere(seq),
     onClubs: () => void clubs.refresh(),
+    onPositions: () => activity.refresh(),
+    onActivity: () => activity.look(),
     isClosed: (channelId) => isClosedIn(clubs.store.getHome(), channelId),
   });
 
@@ -245,13 +303,16 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           backend,
           channelId,
           unread,
+          photos,
           (rows) => {
-            search.settle(channelId);
+            settle(channelId);
             clubs.meet(channelId, rows);
           },
           () => {
             search.drop(channelId);
-            void clubs.refresh().then((isFresh) => isFresh && search.settle(channelId));
+            cardImages.drop(channelId);
+            activity.drop(channelId);
+            void clubs.refresh().then((isFresh) => isFresh && settle(channelId));
           },
           () => isClosedIn(clubs.store.getHome(), channelId),
         )),
@@ -306,6 +367,9 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     thread: (channelId, threadId) => threadView(channelId, threadId).opened,
     window: windowView,
     search: search.store,
+    photos: photos.store,
+    activity: activity.store,
+    cardImages: cardImages.store,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);
@@ -324,6 +388,7 @@ function openChannelView(
   backend: Backend,
   channelId: string,
   reads: Reads,
+  photos: ReturnType<typeof createPhotos>,
   meet: (rows: Row[]) => void,
   onRefused: () => void,
   /** Nothing happens in there any more, so there is nothing to listen to, and the server wouldn't allow it. */
@@ -370,9 +435,9 @@ function openChannelView(
   }
 
   function toView(row: Row): ViewMessage {
-    const { id, authorId, body, createdAt, edited, deleted, hiddenChannels } = row;
-    const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels };
-    return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row) };
+    const { id, authorId, body, createdAt, edited, deleted, hiddenChannels, preview } = row;
+    const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels, preview };
+    return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row), photos: row.photos };
   }
 
   function reactionsOf(row: Row): Reaction[] | undefined {
@@ -429,6 +494,7 @@ function openChannelView(
   /** The hint can bring your message back before the send has answered, or without it ever answering. */
   function settlePending(rows: readonly Row[]) {
     const stored = new Set(rows.map(mine));
+    for (const { key } of pending) if (stored.has(key)) photos.end(key);
     pending = pending.filter(({ key }) => !stored.has(key));
   }
 
@@ -556,6 +622,7 @@ function openChannelView(
     noAccess = true;
     forget();
     reads.drop(channelId);
+    photos.drop(channelId);
     pending = [];
     wishes.clear();
     stopAllTyping();
@@ -613,18 +680,24 @@ function openChannelView(
   }
 
   async function deliver(message: ViewMessage) {
-    const update = (state: ViewMessage["state"]) => {
-      pending = pending.map((item) => (item.key === message.key ? { ...item, state } : item));
+    const update = (state: ViewMessage["state"], refusal?: PhotoRefusal) => {
+      pending = pending.map((item) => (item.key === message.key ? { ...item, state, refusal } : item));
       changed();
     };
     update("sending");
     const sentDuring = visit;
     try {
       const { key: clientMsgId, body, parentId } = message;
-      const row = await backend.send({ channelId, clientMsgId, body, ...(parentId !== undefined && { parentId }) });
+      const chosen = message.photos && (await photos.upload(clientMsgId));
+      const row = await backend.send({
+        ...{ channelId, clientMsgId, body },
+        ...(parentId !== undefined && { parentId }),
+        ...(chosen && { photos: chosen }),
+      });
       // Gone from the list if access was lost meanwhile. Then the answer mustn't bring it back.
       if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
+      photos.end(message.key);
       // After closing, the next visit loads it with everything else, once access is confirmed. One that is open already
       // may have loaded before this was stored.
       if (sentDuring !== visit || !disconnect) {
@@ -633,7 +706,8 @@ function openChannelView(
       }
       settle({ ...row, clientMsgId: message.key }, "sent");
     } catch (error) {
-      update("failed");
+      if (error instanceof NoAccess) photos.forget(message.key);
+      update("failed", error instanceof PhotoRefused ? error.refusal : undefined);
       if (error instanceof NoAccess && sentDuring === visit) askAgain();
     }
   }
@@ -685,10 +759,11 @@ function openChannelView(
 
   /** What can be done with messages, in the channel or in one of its threads. `rows` is what is loaded there. */
   const actionsIn = (rows: () => readonly Row[], threadId?: string): MessageHandlers => ({
-    send(text) {
+    send(text, added = []) {
       const body = text.trim();
-      if (!body) return;
+      if (!body && added.length === 0) return;
       const message = newMessage(backend.viewerId, body, threadId);
+      if (added.length > 0) message.photos = photos.start(channelId, message.key, added);
       pending = [...pending, message];
       lastTyped.delete(threadId ?? "");
       void deliver(message);
@@ -700,7 +775,9 @@ function openChannelView(
     },
 
     discard(key) {
-      pending = pending.filter((item) => item.key !== key || item.state !== "failed");
+      if (!pending.some((item) => item.key === key && item.state === "failed")) return;
+      pending = pending.filter((item) => item.key !== key);
+      photos.end(key);
       changed();
     },
 

@@ -8,6 +8,8 @@ import { sortChannels } from "./list-order";
 export const NEW = "new";
 /** And what is theirs in all of them: `/app/settings`. */
 export const SETTINGS = "settings";
+/** What was about them, in any club: `/app/activity`. */
+export const ACTIVITY = "activity";
 
 export type Place = {
   club: Club;
@@ -92,11 +94,11 @@ function decode(segment: string) {
 }
 
 /** Everything is already loaded, so moving only changes the address. Modified clicks still open a new tab. */
-export const linkTo = (href: string) => ({
+export const linkTo = (href: string, go = () => window.history.pushState(null, "", href)) => ({
   href,
   onClick(event: MouseEvent) {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    window.history.pushState(null, "", href);
+    go();
   },
 });

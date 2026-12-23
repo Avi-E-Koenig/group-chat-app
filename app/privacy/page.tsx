@@ -35,8 +35,12 @@ export default function PrivacyPage() {
               the number they know you by. We don’t keep your picture, and we can’t get into your account with them.
             </li>
             <li>
-              <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), how far
-              you’ve read, what you’ve muted and your quiet hours.
+              <strong>What you do here:</strong> your clubs and channels, your messages and photos (direct ones too),
+              how far you’ve read, what you’ve muted and your quiet hours.
+            </li>
+            <li>
+              <strong>Links you send:</strong> our server opens the first one in a message to show what it leads to.
+              That site sees our server, not you or who reads the message. We keep the title, text and image it gave us.
             </li>
             <li>
               <strong>Where you’re signed in:</strong> the IP address and browser of each session. A session ends, and
@@ -48,6 +52,11 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
+            Your browser redraws photos before it sends them, without the place and the camera they came with. GIFs are
+            sent as they are, but not if they say where they were made. When you delete a message, its photos are
+            deleted too.
+          </p>
+          <p>
             If you never finish signing up, there is no account. The name and email address you typed are deleted within
             two hours.
           </p>
@@ -57,16 +66,20 @@ export default function PrivacyPage() {
         <Section title="Who can see it">
           <p>
             Your clubs see your name, your picture and what you write in channels they’re in. A private channel is only
-            for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address
+            for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address,
             how far you’ve read or what you’ve muted. During your quiet hours they see when those end.
           </p>
-          <p>Messages aren’t end-to-end encrypted: whoever runs Usuals could read them in the database.</p>
+          <p>
+            Messages aren’t end-to-end encrypted: whoever runs Usuals could read them in the database, and see the
+            photos.
+          </p>
         </Section>
 
         <Section title="Who handles it for us">
           <ul className="flex list-disc flex-col gap-2 pl-5">
             <li>
-              <strong>Vercel</strong> runs the site, and <strong>Neon</strong> the database. Both do so in Frankfurt.
+              <strong>Vercel</strong> runs the site, and <strong>Neon</strong> the database and the photos. Both do so
+              in Frankfurt.
             </li>
             <li>
               <strong>Ably</strong> tells open tabs that something changed, who is online and who is typing. It never

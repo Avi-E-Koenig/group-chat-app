@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { readActivity } from "../../db/activity.ts";
 import { addToChannel, createChannel, deleteChannel, editChannel, removeFromChannel } from "../../db/channels.ts";
 import type { Tx } from "../../db/client.ts";
 import { createClub, deleteClub, editClub, readClubs, resetInvite, removeFromClub, setRole } from "../../db/clubs.ts";
@@ -19,13 +20,16 @@ import {
 } from "../../db/messages.ts";
 import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
 import { readQuietUntil, setClubMuted, setLevel, setQuietHours } from "../../db/notify.ts";
+import { readCardFiles } from "../../db/previews.ts";
 import { readWindow, searchMessages } from "../../db/search.ts";
 import { searchWords } from "../../domain/search.ts";
+import { claimUpload, finishUpload, planUpload, readPhotoFiles } from "../../db/photos.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, reply, seedTestClubs, type TestDb } from "../../db/testing.ts";
 import { runAs } from "../../db/with-user.ts";
 import type { Row } from "../../domain/chat.ts";
+import type { ChosenPhoto, PlannedFile, Version } from "../../domain/photo.ts";
 import { type BackendEvent, createChatSource, NoAccess, type WatchEvent } from "../chat-source.ts";
 import { describeChatSource } from "../contract.ts";
 
@@ -56,8 +60,25 @@ describeChatSource("member", async () => {
   const watchers = new Set<(event: WatchEvent) => void>();
   const tellWatchers = (event: WatchEvent) => watchers.forEach((listen) => listen(event));
   const tell = (event: BackendEvent) => listeners.forEach((listen) => listen(event));
-  const send = (userId: string, conversationId: string, clientMsgId: string, body: string, parentId?: string) =>
-    runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body, parentId }));
+  type Extra = { parentId?: string; photos?: ChosenPhoto[] };
+  const send = (userId: string, conversationId: string, clientMsgId: string, body: string, extra: Extra = {}) =>
+    runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body, ...extra }));
+
+  /** What the storage would hold, by key. */
+  const files = new Map<string, Blob>();
+  async function store(userId: string, channelId: string, blobs: Record<Version, Blob>) {
+    const planned = ({ type, size }: Blob) => ({ type, bytes: size }) as PlannedFile;
+    const photo = { full: planned(blobs.full), preview: planned(blobs.preview) };
+    const plan = await runAs(db.app, userId, (tx) => planUpload(tx, channelId, photo));
+    if (!plan || "refusal" in plan) throw new NoAccess();
+    const claim = await runAs(db.app, userId, (tx) => claimUpload(tx, plan.uploadId));
+    if (!claim || !("full" in claim)) throw new NoAccess();
+    files.set(claim.full.to, blobs.full).set(claim.preview.to, blobs.preview);
+    const size = { width: 1200, height: 800 };
+    const done = await runAs(db.app, userId, (tx) => finishUpload(tx, plan.uploadId, claim, size));
+    if (!done || !("photo" in done)) throw new NoAccess();
+    return done.photo;
+  }
 
   const change = async <Change>(work: (tx: Tx) => Promise<Change | null>) => {
     const done = await runAs(db.app, "cat", work);
@@ -82,6 +103,14 @@ describeChatSource("member", async () => {
     source: createChatSource(
       {
         viewerId: "cat",
+        photos: {
+          upload: (channelId, photo) => store("cat", channelId, photo),
+          async links(ids, version) {
+            const found = await runAs(db.app, "cat", (tx) => readPhotoFiles(tx, ids, version));
+            return "refusal" in found ? found : { links: found.map(({ id, key }) => ({ id, url: key })) };
+          },
+          download: async (key) => files.get(key)!,
+        },
         clubs: {
           fetchHome: () => runAs(db.app, "cat", readClubs),
           create: async (details) => (await runAs(db.app, "cat", (tx) => createClub(tx, details)))!,
@@ -140,10 +169,15 @@ describeChatSource("member", async () => {
             (tx) => searchMessages(tx, "cat", { clubId, words: searchWords(text)!, from }),
             SNAPSHOT,
           ),
+        fetchActivity: (from) => runAs(db.app, "cat", (tx) => readActivity(tx, from), SNAPSHOT),
+        async fetchCardImages(ids) {
+          const files = await runAs(db.app, "cat", (tx) => readCardFiles(tx, ids));
+          return "refusal" in files ? [] : files.map(({ id, key }) => ({ id, url: `https://storage.example/${key}` }));
+        },
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },
-        send: ({ channelId, clientMsgId, body, parentId }) => send("cat", channelId, clientMsgId, body, parentId),
+        send: ({ channelId, clientMsgId, body, ...extra }) => send("cat", channelId, clientMsgId, body, extra),
         edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
         react: async ({ id, emoji, on }) => {
           const row = await runAs(db.app, "cat", (tx) => reactToMessage(tx, id, emoji, on)).catch((error: unknown) => {
@@ -175,8 +209,11 @@ describeChatSource("member", async () => {
     ),
     channelId: "open",
     forbiddenId: "secret",
-    async otherPosts(body, { silently = false } = {}) {
-      const row = await send("ann", "open", newClientId(), body);
+    async otherPosts(body, { silently = false, photo } = {}) {
+      const blob = (text: string) => new Blob([text], { type: "image/jpeg" });
+      const added = photo && (await store("ann", "open", { full: blob("full"), preview: blob("preview") }));
+      const photos = added ? [{ id: added.id, description: photo }] : [];
+      const row = await send("ann", "open", newClientId(), body, { photos });
       if (silently) return;
       tell({ type: "hint", seq: row.seq });
       tellWatchers({ type: "changed" });

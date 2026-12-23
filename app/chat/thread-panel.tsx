@@ -2,7 +2,7 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import { type RefObject, useState, useSyncExternalStore } from "react";
-import { bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
+import { type Mentionable, messageText } from "@/lib/domain/body";
 import { type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
 import type { ChatSource, ViewMessage } from "@/lib/source/chat-source";
@@ -56,12 +56,13 @@ export function ThreadPanel(props: Props) {
   const view = useSyncExternalStore(thread.subscribe, thread.getView, thread.getView);
   const isQuiet = useQuiet(source);
   const parent = view.messages[0] ?? (view.status === "loading" ? props.parent : undefined);
-  const quote = parent && (parent.deleted ? "Message deleted" : bodyText(parseBody(parent.body, people, channels)));
+  const quote = parent && (parent.deleted ? "Message deleted" : messageText(parent, people, channels));
 
   const shared = {
     viewerId: source.viewerId,
     ...{ people, channels, onPerson, suggestFrom },
     mayDeleteAny: props.mayDeleteAny,
+    loadCardImage: (cardId: string) => source.cardImages.load(channelId, cardId),
     repliesLabel: repliesTitle(view, messageId !== undefined),
   };
 
@@ -142,8 +143,9 @@ export function ThreadPanel(props: Props) {
       {view.status !== "no-access" && (
         <Composer
           suggestFrom={suggestFrom}
-          onSend={(body) => {
-            thread.send(body);
+          canAddPhotos={source.photos.canAdd}
+          onSend={(body, photos) => {
+            thread.send(body, photos);
             if (messageId !== undefined) toLatest(false);
           }}
           onTyped={thread.typed}

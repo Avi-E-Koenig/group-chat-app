@@ -4,12 +4,13 @@ import { useState } from "react";
 import { Dialog } from "@/app/ui/dialog";
 
 type Props = {
+  hasPhotos: boolean;
   /** False when it didn't work. */
   onDelete: () => Promise<boolean>;
   onClose: () => void;
 };
 
-export function DeleteDialog({ onDelete, onClose }: Props) {
+export function DeleteDialog({ hasPhotos, onDelete, onClose }: Props) {
   const [state, setState] = useState<"asking" | "deleting" | "failed">("asking");
   // Too late to keep it.
   const deleting = state === "deleting";
@@ -24,7 +25,7 @@ export function DeleteDialog({ onDelete, onClose }: Props) {
   return (
     <Dialog
       title="Delete this message?"
-      text="Its text is erased for everyone. “Message deleted” stays in its place."
+      text={`${hasPhotos ? "It is erased for everyone, with its photos." : "Its text is erased for everyone."} “Message deleted” stays in its place.`}
       locked={deleting}
       onClose={onClose}
     >

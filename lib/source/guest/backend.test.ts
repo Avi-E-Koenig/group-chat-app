@@ -72,6 +72,10 @@ describeChatSource("guest", async () => {
   const listeners = new Set<(event: BackendEvent) => void>();
   const watchers = new Set<(event: WatchEvent) => void>();
   let deaf = false;
+  const { download } = backend.photos!;
+  // Nobody serves the sample photos here.
+  backend.photos!.download = async (url) =>
+    url.startsWith("/photos/") ? new Blob([url.includes("-preview") ? "preview" : "full"]) : download(url);
   const { connect, watch } = backend;
   backend.connect = (channelId, listen) => {
     listeners.add(listen);
@@ -101,9 +105,13 @@ describeChatSource("guest", async () => {
     source: createChatSource(backend, data()),
     channelId: "open",
     forbiddenId: "hidden",
-    async otherPosts(body, { silently = false } = {}) {
+    async otherPosts(body, { silently = false, photo } = {}) {
       deaf = silently;
-      play({ at: 0, type: "message", message: { id: newId(), channelId: "open", authorId: "ann", body } });
+      const photos = photo && [
+        { id: "photo-1", type: "image/jpeg" as const, width: 1200, height: 800, description: photo },
+      ];
+      const message = { id: newId(), channelId: "open", authorId: "ann", body, ...(photos && { photos }) };
+      play({ at: 0, type: "message", message });
       deaf = false;
     },
     async otherReplies(parent, body, { silently = false } = {}) {
@@ -253,4 +261,41 @@ it("moves the meet-ups along, so that one 45 minutes away still is", () => {
   vi.useRealTimers();
   // To the minute, and in summer time.
   expect(moved.meetup).toMatchObject({ startsAt: "2027-07-10T10:45:00.000Z", startsLocal: "2027-07-10T11:45" });
+});
+
+it("doesn't find photos by their descriptions, nor a message without text", async () => {
+  const guest = data();
+  const photos = [{ id: "photo-1", type: "image/jpeg" as const, width: 3, height: 2, description: "A bridge" }];
+  guest.messages.open = [{ ...guest.messages.open![0]!, body: "", photos }];
+  const backend = createGuestBackend(guest, fakeTab().visibility, () => () => {});
+  expect(await backend.searchMessages("run", "bridge", null)).toEqual({ hits: [], hasMore: false });
+});
+
+it("keeps no photo of a message or a channel that is gone", async () => {
+  const guest = createGuestBackend(
+    data(),
+    { isVisible: () => true, onChange: () => () => {} } as never,
+    () => () => {},
+  );
+  const photos = guest.photos!;
+  const channel = await guest.clubs.createChannel("run", { name: "mud", topic: "", isPrivate: false } as never);
+  const { channelId } = channel as { channelId: string };
+  const post = async (id: string, channelId: string) => {
+    const file = new Blob(["x"], { type: "image/jpeg" });
+    const photo = { key: id, type: "image/jpeg" as const, width: 1, height: 1, full: file, preview: file };
+    await photos.upload(channelId, photo, { signal: new AbortController().signal, onProgress() {} });
+    await guest.send({ channelId, clientMsgId: `m-${id}`, body: "", photos: [{ id }] });
+  };
+  await post("a", "open");
+  await post("b", "open");
+  await post("c", channelId);
+  const held = async () => {
+    const answer = (await photos.links(["a", "b", "c"], "full")) as { links: { id: string; url: string }[] };
+    return answer.links.filter(({ url }) => url.startsWith("blob:")).map(({ id }) => id);
+  };
+  expect(await held()).toEqual(["a", "b", "c"]);
+  await guest.remove({ channelId: "open", id: "m-a" });
+  expect(await held()).toEqual(["b", "c"]);
+  await guest.clubs.deleteChannel(channelId);
+  expect(await held()).toEqual(["b"]);
 });

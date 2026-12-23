@@ -39,7 +39,7 @@ export const changeSettings = (request: Request, prepare: Prepare<{ owner: strin
     return {};
   });
 
-type Prepare<Result> = (body: Record<string, unknown>) => ((tx: Tx) => Promise<Result | null>) | null;
+type Prepare<Result> = (body: Record<string, unknown>, userId: string) => ((tx: Tx) => Promise<Result | null>) | null;
 
 /** `finish` runs after the commit, and returns the answer. */
 async function change<Result extends object>(
@@ -51,7 +51,7 @@ async function change<Result extends object>(
   if (!session) return answer({ error: "Signed out" }, 401);
 
   const body: unknown = await request.json().catch(() => null);
-  const work = prepare(typeof body === "object" && body !== null ? { ...body } : {});
+  const work = prepare(typeof body === "object" && body !== null ? { ...body } : {}, session.userId);
   if (!work) return answer({ error: "Bad request" }, 400);
 
   const result = await withUser(session.userId, work);

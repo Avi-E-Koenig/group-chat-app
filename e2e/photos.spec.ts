@@ -1,7 +1,7 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { signUp } from "./mailbox";
 
-// Without a page for it yet: the requests that sending a photo will make, from a real browser to the real storage.
+// The requests behind sending a photo, from a real browser to a real storage. The page itself is in sending-photos.spec.ts.
 test.skip(Boolean(process.env.E2E_BASE_URL), "creates accounts");
 test.skip(({ viewport }) => viewport!.width < 760, "runs once");
 

@@ -1,10 +1,22 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
-import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type BodyPart, bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { type BodyPart, bodyText, type Mentionable, messageText, parseBody } from "@/lib/domain/body";
 import { countLabel, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
+import { splitLinks } from "@/lib/domain/links";
+import { PHOTO_REFUSALS } from "@/lib/domain/photo";
 import { canReact } from "@/lib/domain/reactions";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
@@ -12,13 +24,17 @@ import type { ThreadCounts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
 import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
+import { LinkCard, linkOut } from "./link-card";
 import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
+import { altOf, MessagePhotos } from "./message-photos";
 import { FORMER_MEMBER } from "./people-list";
+import { PhotoViewer } from "./photo-viewer";
 import { presenceWord, usePresent } from "./use-presence";
 import { ReactionPills, WhoReacted } from "./reactions";
 import { ThreadSummary } from "./thread-summary";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
+import { PhotoPlace } from "./use-photos";
 
 export type MessageListProps = {
   messages: ViewMessage[];
@@ -38,6 +54,8 @@ export type MessageListProps = {
   onEdit: (key: string, body: string) => Promise<boolean>;
   onDelete: (key: string) => Promise<boolean>;
   onReact: (key: string, emoji: string, on: boolean) => Promise<boolean>;
+  /** For the image of a link's card. Left out where nothing has been stored yet. */
+  loadCardImage?: (cardId: string) => Promise<string | null>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
   /** Someone's name or avatar was pressed. */
@@ -80,6 +98,7 @@ export function MessageList({
   onEdit,
   onDelete,
   onReact,
+  loadCardImage,
   mayDeleteAny,
   onPerson,
   isClosed = false,
@@ -108,6 +127,9 @@ export function MessageList({
   /** The message whose menu or picker is open. */
   const [open, setOpen] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ what: "sheet" | "who"; key: string } | null>(null);
+  /** The photo that is open at full size. */
+  const [viewing, setViewing] = useState<{ key: string; index: number } | null>(null);
+  const place = use(PhotoPlace)?.name;
   const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
   const [copied, setCopied] = useState("");
   const emoji = useEmoji(messages.some(({ reactions }) => reactions?.some(({ emoji }) => !isQuick(emoji)))).list;
@@ -301,13 +323,15 @@ export function MessageList({
       viewerId,
       onReply: threads && message.id ? () => threads.onOpen(message.id!) : undefined,
       onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
-      onCopy() {
-        setCopied("");
-        navigator.clipboard.writeText(textOf(message)).then(
-          () => setCopied("Copied"),
-          () => setNotice({ key, text: "Your browser didn’t allow copying." }),
-        );
-      },
+      onCopy: message.body
+        ? () => {
+            setCopied("");
+            navigator.clipboard.writeText(textOf(message)).then(
+              () => setCopied("Copied"),
+              () => setNotice({ key, text: "Your browser didn’t allow copying." }),
+            );
+          }
+        : undefined,
       onWhoReacted: reactions.length > 0 ? () => setAsked({ what: "who", key }) : undefined,
       onEdit: isMine && !isClosed ? () => setEditing(key) : undefined,
       onDelete: isMine || mayDeleteAny ? () => setDeleting(key) : undefined,
@@ -320,6 +344,19 @@ export function MessageList({
     if (key !== editing && isThere(messages.find((message) => message.key === key))) setAsked({ what: "sheet", key });
   });
   const askedAbout = asked && messages.find((message) => message.key === asked.key && isThere(message));
+
+  const viewed = viewing && messages.find(({ key }) => key === viewing.key);
+  const altsOf = ({ authorId, photos = [] }: ViewMessage) => {
+    const name = authorId === viewerId ? "you" : (people.get(authorId)?.name.split(" ")[0] ?? "a former member");
+    return photos.map((photo) => altOf(photo, name, place));
+  };
+  function closeViewer({ key, index }: NonNullable<typeof viewing>) {
+    setViewing(null);
+    // One that failed meanwhile is no button any more.
+    const button = find(key)?.querySelector<HTMLElement>(`[data-photo="${index}"]`);
+    if (button) button.focus();
+    else focusMessage(key);
+  }
 
   function closeAsked() {
     setAsked(null);
@@ -349,6 +386,7 @@ export function MessageList({
     <div className="relative min-h-0 flex-1">
       <div
         ref={scroller}
+        data-scroller
         onScroll={onScroll}
         className="relative h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
       >
@@ -496,20 +534,41 @@ export function MessageList({
                         onSend={() => {}}
                         editing={{
                           body: message.body,
+                          mayBeEmpty: message.photos !== undefined,
                           onSave: (body) => onEdit(message.key, body),
                           onClose: () => finish(message.key),
                         }}
                       />
                     ) : message.deleted ? (
                       <p className="text-base text-ink-2 italic">Message deleted</p>
-                    ) : (
+                    ) : message.photos && !message.body && !message.edited ? null : (
                       <p
                         className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
                       >
-                        <Body parts={parseBody(message.body, people, channels, message.hiddenChannels)} />
+                        <Body
+                          parts={parseBody(message.body, people, channels, message.hiddenChannels)}
+                          isStop={isStop && isFocused}
+                        />
                         {message.edited && <span className="text-xs text-ink-2"> (edited)</span>}
-                        {message.state === "sending" && <span className="text-xs"> Sending…</span>}
+                        {message.state === "sending" && !message.photos && <span className="text-xs"> Sending…</span>}
                       </p>
+                    )}
+                    {!message.deleted && message.photos && (
+                      <MessagePhotos
+                        message={message}
+                        photos={message.photos}
+                        alts={altsOf(message)}
+                        isStop={isStop && isFocused}
+                        onOpen={(index) => setViewing({ key: message.key, index })}
+                      />
+                    )}
+                    {!isEdited && !message.deleted && message.preview && loadCardImage && (
+                      <Card
+                        card={message.preview}
+                        body={message.body}
+                        isStop={isStop && isFocused}
+                        loadImage={loadCardImage}
+                      />
                     )}
                     {!isEdited && !message.deleted && message.reactions && message.reactions.length > 0 && (
                       <ReactionPills
@@ -538,7 +597,7 @@ export function MessageList({
                       <p className="flex flex-wrap items-center gap-x-3 text-sm-strong text-danger">
                         <span className="flex items-center gap-1.5">
                           <CircleAlert aria-hidden size={16} strokeWidth={1.75} />
-                          Not sent.
+                          Not sent.{message.refusal && ` ${PHOTO_REFUSALS[message.refusal]}`}
                         </span>
                         {!isClosed && (
                           <button
@@ -604,14 +663,30 @@ export function MessageList({
               ? "Your message"
               : `Message from ${(people.get(askedAbout.authorId) ?? FORMER_MEMBER).name}`
           }
-          quote={textOf(askedAbout)}
+          quote={messageText(askedAbout, people, channels)}
           onClose={closeAsked}
         />
       )}
       {asked?.what === "who" && askedAbout && (
         <WhoReacted {...{ viewerId, people, nameOf }} reactions={askedAbout.reactions ?? []} onClose={closeAsked} />
       )}
-      {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
+      {viewing && viewed?.photos?.[viewing.index] && !viewed.deleted && (
+        <PhotoViewer
+          photos={viewed.photos}
+          alts={altsOf(viewed)}
+          index={viewing.index}
+          onIndex={(index) => setViewing({ ...viewing, index })}
+          caption={`${(people.get(viewed.authorId) ?? FORMER_MEMBER).name}, ${dayLabel(viewed.createdAt)} ${clockTime(viewed.createdAt)}`}
+          onClose={() => closeViewer(viewing)}
+        />
+      )}
+      {deleting !== null && (
+        <DeleteDialog
+          hasPhotos={messages.some(({ key, photos }) => key === deleting && photos)}
+          onDelete={() => onDelete(deleting)}
+          onClose={() => finish(deleting)}
+        />
+      )}
       {newFrom?.key === null && (
         <button
           type="button"
@@ -649,9 +724,32 @@ const LOUD = "bg-accent text-on-accent";
 const PLAIN = "bg-club text-on-club hover:bg-club-active";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
 
-function Body({ parts }: { parts: BodyPart[] }) {
+/** The card belongs to the first link, and leads to the same place, with the "#" part it may have. */
+function Card({ body, ...props }: Omit<ComponentProps<typeof LinkCard>, "url"> & { body: string }) {
+  const url = splitLinks(body).find((part) => part.url)?.url;
+  return url && <LinkCard {...props} url={url} />;
+}
+
+function Body({ parts, isStop }: { parts: BodyPart[]; isStop: boolean }) {
   return parts.map((part, index) => {
-    if (part.type === "text") return part.text;
+    if (part.type === "text") {
+      return splitLinks(part.text).map(({ text, url }, at) =>
+        url === undefined ? (
+          text
+        ) : (
+          <a
+            key={`${index} ${at}`}
+            {...linkOut(url)}
+            // On its own, so that nothing around it can turn the order of its letters around.
+            dir="ltr"
+            tabIndex={isStop ? 0 : -1}
+            className="focus-ring rounded-xs wrap-anywhere text-club-ink underline underline-offset-4"
+          >
+            {text}
+          </a>
+        ),
+      );
+    }
     if (part.type === "person") {
       return (
         <span key={index} className="rounded-xs bg-mention px-0.5 font-semibold">

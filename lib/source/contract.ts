@@ -1,10 +1,12 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, MAX_PAGE, PAGE_SIZE } from "../domain/chat.ts";
 import { type Club, isOpen } from "../domain/chat.ts";
+import { ACTIVITY_PAGE } from "../domain/activity.ts";
 import { SEARCH_PAGE } from "../domain/search.ts";
 import { WINDOW_SIDE } from "../domain/window.ts";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
+import type { NewPhoto, PhotoView } from "./photos.ts";
 
 export type ContractSetup = {
   source: ChatSource;
@@ -12,8 +14,8 @@ export type ContractSetup = {
   channelId: string;
   /** A channel that exists but that the viewer isn't in. */
   forbiddenId: string;
-  /** Someone else posts. `silently` loses the live hint. */
-  otherPosts: (body: string, options?: { silently?: boolean }) => Promise<void>;
+  /** Someone else posts, with a photo that is described like that. `silently` loses the live hint. */
+  otherPosts: (body: string, options?: { silently?: boolean; photo?: string }) => Promise<void>;
   /** Someone else replies to the message with this text. */
   otherReplies: (parent: string, body: string, options?: { silently?: boolean }) => Promise<void>;
   /** The viewer reads all of the thread below the message with this text on another device. */
@@ -291,6 +293,100 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       await expect.poll(counts).toEqual({ count: 0, mentions: 0, replies: 1 });
       await expect.poll(() => thread.getView().messages.at(-1)?.body).toBe("one more");
     });
+
+    /** It doesn't read again at every hint. */
+    const SOON = { timeout: 5_000 };
+    /** Activity as it is on screen, without what was there before. */
+    async function watchActivity({ source, channelId }: ContractSetup) {
+      const { activity, unread } = source;
+      onTestFinished(unread.subscribe(() => {}));
+      onTestFinished(activity.subscribe(() => {}));
+      await expect.poll(() => activity.getView().status).toBe("ready");
+      const before = new Set(activity.getView().items.map(({ id }) => id));
+      const items = () =>
+        activity.getView().items.filter((item) => item.channelId === channelId && !before.has(item.id));
+      return () => items().map((item) => ("row" in item ? [item.kind, item.row.body, item.isNew] : [item.kind]));
+    }
+
+    it("lists mentions and replies in their threads, the newest first, and new until they are read there", async () => {
+      const setup = await setUp();
+      const { unread, viewerId } = setup.source;
+      await count(setup);
+      const { channel, id } = await ask(setup);
+      channel.looked(true);
+      const activity = await watchActivity(setup);
+      const mention = `<@${viewerId}> hello`;
+      await setup.otherPosts("not about you");
+      await setup.otherPosts(mention);
+      await setup.otherReplies("anyone in?", "me");
+      await expect.poll(activity, SOON).toEqual([
+        ["reply", "me", true],
+        ["mention", mention, true],
+      ]);
+      expect(unread.getActivity()).toBe(2);
+      channel.looked(true);
+      await expect.poll(activity, SOON).toEqual([
+        ["reply", "me", true],
+        ["mention", mention, false],
+      ]);
+      const { thread } = await openThread(setup, id);
+      thread.looked(true);
+      await expect.poll(activity, SOON).toEqual([
+        ["reply", "me", false],
+        ["mention", mention, false],
+      ]);
+      expect(unread.getActivity()).toBe(0);
+    }, 20_000);
+
+    it("keeps replies in a muted channel out of Activity for good, but not a mention", async () => {
+      const setup = await setUp();
+      const { clubs, unread, viewerId } = setup.source;
+      await count(setup);
+      await ask(setup);
+      const activity = await watchActivity(setup);
+      expect(await clubs.setLevel(setup.channelId, "muted")).toBe(true);
+      await setup.otherReplies("anyone in?", "me");
+      await setup.otherReplies("anyone in?", `<@${viewerId}> and you?`);
+      await expect.poll(activity, SOON).toEqual([["mention", `<@${viewerId}> and you?`, true]]);
+      expect(await clubs.setLevel(setup.channelId, "everything")).toBe(true);
+      setup.resync();
+      await expect.poll(() => unread.getCounts().get(setup.channelId)?.replies).toBe(2);
+      expect(activity()).toHaveLength(1);
+      expect(unread.getActivity()).toBe(1);
+    }, 20_000);
+
+    it("loads Activity 30 at a time", async () => {
+      const setup = await setUp();
+      const { activity } = setup.source;
+      for (let i = 1; i <= ACTIVITY_PAGE + 5; i++)
+        await setup.otherPosts(`<@${setup.source.viewerId}> ${i}`, { silently: true });
+      const shown = await watchActivity(setup);
+      expect(shown()).toEqual([]);
+      expect(activity.getView().items).toHaveLength(ACTIVITY_PAGE);
+      expect(activity.getView().hasMore).toBe(true);
+      activity.loadMore();
+      expect(activity.getView().more).toBe("loading");
+      await expect.poll(() => activity.getView().hasMore).toBe(false);
+      const { items } = activity.getView();
+      expect(items.length).toBeGreaterThanOrEqual(ACTIVITY_PAGE + 5);
+      expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
+      expect(items[0]).toMatchObject({ row: { body: `<@${setup.source.viewerId}> ${ACTIVITY_PAGE + 5}` } });
+    }, 20_000);
+
+    it("takes everything of a channel they leave out of Activity at once, and coming back doesn't restore it", async () => {
+      const setup = await setUp();
+      const { activity, clubs, viewerId } = setup.source;
+      await setup.otherPosts(`<@${viewerId}> before`);
+      onTestFinished(setup.source.unread.subscribe(() => {}));
+      onTestFinished(activity.subscribe(() => {}));
+      const here = () => activity.getView().items.filter(({ channelId }) => channelId === setup.channelId).length;
+      await expect.poll(here, SOON).toBeGreaterThan(0);
+      expect(await clubs.removeFromChannel(setup.channelId, viewerId)).toBeTruthy();
+      expect(here()).toBe(0);
+      expect(await clubs.addToChannel(setup.channelId, viewerId)).toBeTruthy();
+      await setup.otherPosts(`<@${viewerId}> after`);
+      await expect.poll(here, SOON).toBe(1);
+    }, 20_000);
 
     it("clears a thread that was read on another device, but not the channel with it", async () => {
       const setup = await setUp();
@@ -877,6 +973,81 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(window.getView()).toMatchObject({ status: "missing", messages: [] });
       // It is public, so they still see its name in the list, but not what is said there.
       expect(await find(setup, "anyone")).toEqual([]);
+    });
+
+    const newPhoto = (description?: string): NewPhoto => ({
+      ...{ key: crypto.randomUUID(), type: "image/jpeg", width: 1200, height: 800 },
+      full: new Blob(["full"], { type: "image/jpeg" }),
+      preview: new Blob(["preview"], { type: "image/jpeg" }),
+      ...(description && { description }),
+    });
+    async function look({ source: { photos }, channelId }: ContractSetup, id: string, version: "full" | "preview") {
+      onTestFinished(photos.watch(channelId, id, version, () => {}));
+      const view = () => photos.getView(id, version);
+      await expect.poll(() => view().status).not.toBe("loading");
+      return view;
+    }
+    const textOf = async (view: PhotoView) => (view.status === "ready" ? (await fetch(view.url)).text() : view.status);
+
+    it("sends photos in their order, with and without text", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      const last = () => channel.getView().messages.at(-1)!;
+      const chosen = [newPhoto("The bridge"), newPhoto()];
+      channel.send("  ", chosen);
+      const { key } = last();
+      const size = { type: "image/jpeg", width: 1200, height: 800 };
+      const described = [{ ...size, description: "The bridge" }, size];
+      expect(last()).toMatchObject({ body: "", state: "sending", photos: described });
+      // At once, before anything is uploaded.
+      expect(await textOf(setup.source.photos.getView(last().photos![0]!.id, "preview"))).toBe("preview");
+      await expect.poll(() => last().state).toBe("sent");
+      expect(last()).toMatchObject({ key, body: "", photos: described });
+      const [first] = last().photos!;
+      expect(await textOf((await look(setup, first!.id, "full"))())).toBe("full");
+      expect(setup.source.photos.getProgress(key)).toBeNull();
+
+      const { thread } = await openThread(setup, last().id!);
+      expect(thread.getView().messages[0]?.photos).toEqual(last().photos);
+      thread.send("and one more", [newPhoto()]);
+      await expect.poll(() => thread.getView().messages.at(-1)).toMatchObject({ state: "sent", photos: [size] });
+      const { window } = await openWindow(setup, last().id!);
+      expect(window.getView().messages.at(-1)?.photos).toEqual(last().photos);
+      const { photos } = last();
+      setup.resync();
+      await setup.otherPosts("after it");
+      await expect.poll(() => last().body).toBe("after it");
+      expect(channel.getView().messages.at(-2)).toMatchObject({ key, photos });
+    });
+
+    it("lets a message with photos lose its text, and takes the photos with it when it is deleted", async () => {
+      const { channel } = await open(await setUp());
+      const last = () => channel.getView().messages.at(-1)!;
+      channel.send("look", [newPhoto()]);
+      await expect.poll(() => last().state).toBe("sent");
+      expect(await channel.edit(last().key, " ")).toBe(true);
+      expect(last()).toMatchObject({ body: "", edited: true, photos: [expect.anything()] });
+      expect(await channel.remove(last().key)).toBe(true);
+      expect(last()).toMatchObject({ body: "", deleted: true });
+      expect(last().photos).toBeUndefined();
+      channel.send("without");
+      await expect.poll(() => last().state).toBe("sent");
+      expect(await channel.edit(last().key, " ")).toBe(false);
+    });
+
+    it("shows other people's photos, until the viewer has left", async () => {
+      const setup = await setUp();
+      const { channel } = await open(setup);
+      await setup.otherPosts("look at this", { photo: "A muddy trail" });
+      await expect.poll(() => bodies(channel.getView()).at(-1)).toBe("look at this");
+      const [photo] = channel.getView().messages.at(-1)!.photos!;
+      expect(photo).toMatchObject({ width: 1200, height: 800, description: "A muddy trail" });
+      const view = await look(setup, photo!.id, "preview");
+      expect(await textOf(view())).toBe("preview");
+      const { url } = view() as { url: string };
+      await setup.source.clubs.removeFromChannel(setup.channelId, setup.source.viewerId);
+      expect(view().status).not.toBe("ready");
+      await expect(fetch(url)).rejects.toThrow();
     });
 
     it("forgets a channel once they have left it", async () => {

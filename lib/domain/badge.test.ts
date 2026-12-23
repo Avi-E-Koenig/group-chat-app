@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeOf, badgesOf, isLit, litThreads, sumBadges, threadBadge } from "./badge.ts";
+import { badgeOf, badgesOf, isLit, litThreads, newActivity, sumBadges, threadBadge } from "./badge.ts";
 import type { Club, OpenChannel } from "./chat.ts";
 import type { MeetupNews } from "./meetup.ts";
 import type { Level } from "./notify.ts";
@@ -116,5 +116,16 @@ describe("threads", () => {
       ...{ count: 0, replies: 5, mentions: 1 },
     });
     expect(threadBadge(threads, "none", { level: "everything", isQuiet: false })).toBeUndefined();
+  });
+});
+
+describe("the badge of Activity", () => {
+  const channel = (all: number, canceled: number) => ({ name: "a", meetup: { newsRows: { all, canceled } } });
+  const clubs = [{ channels: [channel(3, 2), { name: "b" }] }, { channels: [channel(1, 0)] }] as unknown as Club[];
+
+  it("adds up messages and meet-ups, and in quiet hours leaves only the canceled ones", () => {
+    expect(newActivity(3, clubs, false)).toBe(7);
+    expect(newActivity(3, clubs, true)).toBe(2);
+    expect(newActivity(0, [], false)).toBe(0);
   });
 });

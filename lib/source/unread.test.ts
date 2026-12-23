@@ -22,7 +22,15 @@ function start(first = at(5, 3)) {
   const onRead = vi.fn();
   const onThreadRead = vi.fn();
   const onClubs = vi.fn();
-  const listeners = { onRead, onThreadRead, onClubs, isClosed: (id: string) => id === "closed" };
+  const onActivity = vi.fn();
+  const listeners = {
+    onRead,
+    onThreadRead,
+    onClubs,
+    onPositions: () => {},
+    onActivity,
+    isClosed: (id: string) => id === "closed",
+  };
   const unread = createUnread(backend, listeners);
   const leave = unread.store.subscribe(() => {});
   return {
@@ -31,6 +39,7 @@ function start(first = at(5, 3)) {
     onRead,
     onThreadRead,
     onClubs,
+    onActivity,
     follow,
     stop,
     leave,
@@ -196,6 +205,8 @@ it("listens to every channel except closed conversations", async () => {
     onRead() {},
     onThreadRead() {},
     onClubs() {},
+    onPositions() {},
+    onActivity() {},
     isClosed: (id) => id === "closed",
   });
   onTestFinished(unread.store.subscribe(() => {}));
@@ -204,7 +215,7 @@ it("listens to every channel except closed conversations", async () => {
 });
 
 const inThread = (latestSeq: number, readSeq: number, count: number, mentions = 0) => [
-  { ...at(9, 9)[0]!, threads: [{ id: "t", latestSeq, readSeq, count, mentions }] },
+  { ...at(9, 9)[0]!, threads: [{ id: "t", latestSeq, readSeq, count, mentions, activity: count }] },
 ];
 
 it("counts a thread's replies apart, also a mention in a channel that is read to the end", async () => {
@@ -273,4 +284,20 @@ it("looks at the clubs again for a changed setting, and not at the counts", asyn
   await flush();
   expect(t.onClubs).toHaveBeenCalledTimes(1);
   expect(t.backend.fetchUnread).not.toHaveBeenCalled();
+});
+
+it("says that Activity may have changed for a change or what is counted there, and not for any new message", async () => {
+  const t = start(inThread(8, 6, 2));
+  await flush();
+  t.onActivity.mockClear();
+  t.tell({ type: "changed", onlyNew: true });
+  await flush();
+  expect(t.onActivity).not.toHaveBeenCalled();
+  t.backend.fetchUnread.mockResolvedValue(inThread(9, 6, 3));
+  t.tell({ type: "changed", onlyNew: true });
+  await flush();
+  expect(t.onActivity).toHaveBeenCalledTimes(1);
+  t.tell({ type: "changed" });
+  t.tell({ type: "read", channelId: "a", seq: 9 });
+  expect(t.onActivity).toHaveBeenCalledTimes(3);
 });

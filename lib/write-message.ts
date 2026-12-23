@@ -3,6 +3,7 @@ import { getSessionOf } from "./auth";
 import { withUser } from "./db";
 import type { Tx } from "./db/client";
 import { NotAMember, type Written } from "./db/messages";
+import { addPreview } from "./previews";
 import type { MessageHint } from "./realtime/contracts/hint";
 import { hint } from "./realtime/server";
 
@@ -27,6 +28,8 @@ export async function writeMessage(
     // The channel comes from the stored message, never from the request.
     const { channelId, ...row } = await withUser(session.userId, work);
     after(() => hint({ type, channelId, id: row.id, seq: row.seq }));
+    // Only for what was just written (a reaction is a PUT), unless the card is still the right one.
+    if (["POST", "PATCH"].includes(request.method) && !row.preview) after(() => addPreview(session.userId, row));
     return answer(row);
   } catch (error) {
     // The same whether it exists or not, so nobody can probe.

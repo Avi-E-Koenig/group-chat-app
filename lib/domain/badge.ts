@@ -88,6 +88,17 @@ export function sumBadges(
   return sum;
 }
 
+/**
+ * What the entry of Activity counts: messages they haven't read, and news of their meet-ups they haven't seen.
+ * Levels don't matter here, because they were applied when it was written. Quiet hours do.
+ */
+export function newActivity(messages: number, clubs: readonly Club[], isQuiet: boolean): number {
+  const news = clubs.flatMap(({ channels }) =>
+    channels.flatMap((item) => (isOpen(item) && item.meetup?.newsRows) || []),
+  );
+  return news.reduce((sum, { all, canceled }) => sum + (isQuiet ? canceled : all), isQuiet ? 0 : messages);
+}
+
 type ThreadCounts = { channelId: string; count: number; mentions: number };
 
 /** Which threads of a channel show that something is new in them. Of a muted one, only the replies that mention them. */

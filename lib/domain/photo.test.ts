@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { isAsPlanned, parsePlannedPhoto } from "./photo.ts";
+import { messageText } from "./body.ts";
+import { isAsPlanned, parseChosenPhotos, parsePlannedPhoto, photoWords } from "./photo.ts";
 
 const full = { type: "image/jpeg", bytes: 900_000 };
 const preview = { type: "image/webp", bytes: 60_000 };
@@ -33,4 +34,40 @@ it("compares the stored file with what was announced", () => {
   expect(isAsPlanned(null, planned, "full")).toBe(false);
   // A GIF can't be made smaller.
   expect(isAsPlanned({ ...file, type: "image/gif", width: 4096 }, { type: "image/gif", bytes: 1 }, "full")).toBe(true);
+});
+
+it("takes up to four chosen photos, with or without a description", () => {
+  expect(parseChosenPhotos([])).toEqual([]);
+  expect(
+    parseChosenPhotos([
+      { id: "a", description: " Mud " },
+      { id: "b", description: "  ", more: 1 },
+    ]),
+  ).toEqual([{ id: "a", description: "Mud" }, { id: "b" }]);
+});
+
+it.each([
+  ["no list", { id: "a" }],
+  ["five", Array.from({ length: 5 }, () => ({ id: "a" }))],
+  ["nothing in the list", [null]],
+  ["a number for an id", [{ id: 1 }]],
+  ["a description that isn't text", [{ id: "a", description: 1 }]],
+  ["a description of 501 characters", [{ id: "a", description: "x".repeat(501) }]],
+])("refuses to send %s", (_name, input) => {
+  expect(parseChosenPhotos(input)).toBeNull();
+});
+
+it("puts photos into words", () => {
+  const photo = { id: "a", type: "image/jpeg", width: 1, height: 1 } as const;
+  expect(photoWords([photo])).toBe("photo");
+  expect(photoWords([{ ...photo, description: "Mud" }])).toBe("photo: Mud");
+  expect(photoWords([photo, photo])).toBe("2 photos");
+});
+
+it("says what a message holds, with or without a text", () => {
+  const photos = [{ id: "a", type: "image/jpeg", width: 1, height: 1, description: "Mud" } as const];
+  const say = (body: string, some?: typeof photos) => messageText({ body, photos: some }, new Map(), []);
+  expect(say("Look")).toBe("Look");
+  expect(say("Look", photos)).toBe("Look (photo: Mud)");
+  expect(say("", photos)).toBe("Photo: Mud");
 });

@@ -1,3 +1,4 @@
+import { type Activity, ACTIVITY_PAGE } from "../../domain/activity.ts";
 import {
   COUNT_LIMIT,
   isOpen,
@@ -13,6 +14,7 @@ import {
   type Unread,
 } from "../../domain/chat.ts";
 import { wallTime } from "../../domain/meetup.ts";
+import type { Photo, Version } from "../../domain/photo.ts";
 import { setReaction } from "../../domain/reactions.ts";
 import {
   fits,
@@ -27,6 +29,7 @@ import { summarizeThreads } from "../../domain/threads.ts";
 import { WINDOW_SIDE } from "../../domain/window.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import type { Present, PresenceState } from "../presence.ts";
+import type { NewPhoto } from "../photos.ts";
 import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
@@ -66,7 +69,11 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   const read = new Map(Object.entries(data.read));
   /** The threads the guest is in, by the message they hang from, with how far they have read. */
   const threadRead = new Map<string, number>();
+  /** What is in Activity, by message. It only says where to look, as in the database. */
+  const told = new Map<string, { kind: "mention" | "reply"; channelId: string; createdAt: string }>();
   const watchers = new Set<(event: WatchEvent) => void>();
+  /** The guest's own, which stay in this tab. */
+  const ownPhotos = new Map<string, Photo & { channelId: string } & Pick<NewPhoto, Version>>();
 
   function tell(event: BackendEvent, channelId?: string) {
     for (const [listen, openId] of connections) if (!channelId || channelId === openId) listen(event);
@@ -75,12 +82,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   const guestClubs = createGuestClubs(data, {
     onNew: (channelId) => messages.set(channelId, []),
     onGone(channelId) {
-      leaveThreads(channelId);
+      forget(channelId);
       messages.delete(channelId);
+      for (const [id, photo] of ownPhotos) if (photo.channelId === channelId) ownPhotos.delete(id);
     },
     onJoin(channelId) {
       // Coming back doesn't bring old marks back.
-      leaveThreads(channelId);
+      forget(channelId);
       read.set(channelId, messages.get(channelId)?.length ?? 0);
     },
     onSend: (message) => void send(message),
@@ -92,8 +100,11 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     return rows;
   }
 
-  function leaveThreads(channelId: string) {
-    for (const { id } of messages.get(channelId) ?? []) threadRead.delete(id);
+  function forget(channelId: string) {
+    for (const { id } of messages.get(channelId) ?? []) {
+      threadRead.delete(id);
+      told.delete(id);
+    }
   }
 
   /** As in the database: whoever is answered, answers or is mentioned is in the thread, from that reply on. */
@@ -104,7 +115,16 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   }
   const mentionsGuest = (body: string) => body.includes(`<@${data.viewerId}>`);
 
-  type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId">;
+  /** As in the database: a mention says enough, and of a muted channel only those come through. */
+  function tellGuest(channelId: string, { id, parentId, authorId, body, createdAt, deleted }: Row) {
+    if (authorId === data.viewerId || deleted || !guestClubs.isIn(channelId)) return;
+    const isReply = parentId !== undefined && threadRead.has(parentId) && !guestClubs.isMuted(channelId);
+    const kind = mentionsGuest(body) ? "mention" : isReply ? "reply" : null;
+    if (kind) told.set(id, { kind, channelId, createdAt });
+  }
+  for (const [channelId, rows] of messages) for (const row of rows) tellGuest(channelId, row);
+
+  type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId" | "photos">;
   function store(channelId: string, message: NewMessage): Row {
     // Not `rowsOf`: people go on talking in a public channel the guest has left.
     const rows = messages.get(channelId);
@@ -119,17 +139,25 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     };
     rows.push(row);
     joinThread(channelId, row);
-    for (const listen of watchers) listen({ type: "changed" });
+    tellGuest(channelId, row);
+    for (const listen of watchers) listen({ type: "changed", onlyNew: true });
     return row;
   }
 
-  function send({ channelId, clientMsgId, body, parentId }: Parameters<Backend["send"]>[0]): Row {
+  function send({ channelId, clientMsgId, body, parentId, photos: chosen = [] }: Parameters<Backend["send"]>[0]): Row {
     const rows = rowsOf(channelId);
     if (guestClubs.isClosed(channelId)) throw new NoAccess();
     const earlier = rows.find((row) => row.clientMsgId === clientMsgId);
     if (earlier && earlier.parentId !== parentId) throw new NoAccess();
     if (parentId !== undefined) findThread(channelId, parentId);
-    const message = { id: clientMsgId, authorId: data.viewerId, body, clientMsgId };
+    const photos = chosen.map(({ id, description }) => {
+      const own = ownPhotos.get(id);
+      if (own?.channelId !== channelId) throw new NoAccess();
+      const { type, width, height } = own;
+      return { id, type, width, height, ...(description && { description }) };
+    });
+    const written = { id: clientMsgId, authorId: data.viewerId, body, clientMsgId };
+    const message = photos.length > 0 ? { ...written, photos } : written;
     return earlier ?? store(channelId, parentId === undefined ? message : { ...message, parentId });
   }
 
@@ -145,12 +173,13 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   function change(channelId: string, id: string, changes: Partial<Row>): Row {
     const row = rowsOf(channelId).find((row) => row.id === id && row.authorId === data.viewerId && !row.deleted);
     if (!row) throw new Error("Not theirs to change");
-    return changes.body === row.body ? row : replace(channelId, row, changes);
+    return changes.body === row.body && !changes.deleted ? row : replace(channelId, row, changes);
   }
 
   function replace(channelId: string, row: Row, changes: Partial<Row>): Row {
     const next = { ...row, ...changes, rev: row.rev + 1 };
     messages.get(channelId)![row.seq - 1] = next;
+    if (next.deleted) told.delete(row.id);
     tell({ type: "change", seq: next.seq }, channelId);
     for (const listen of watchers) listen({ type: "changed" });
     return next;
@@ -173,7 +202,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
           seq > after && parentId === threadId && authorId !== data.viewerId && !deleted,
       );
       const mentions = found.filter(({ body }) => mentionsGuest(body)).length;
-      return { latestSeq: found.at(-1)?.seq ?? 0, count: Math.min(found.length, COUNT_LIMIT), mentions };
+      const activity = found.filter(({ id }) => told.has(id)).length;
+      return { latestSeq: found.at(-1)?.seq ?? 0, count: Math.min(found.length, COUNT_LIMIT), mentions, activity };
     };
     const threads = rows
       .flatMap(({ id }): ThreadUnread[] => {
@@ -182,7 +212,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       })
       .filter(({ count }) => count > 0)
       .toSorted((a, b) => b.latestSeq - a.latestSeq);
-    const own = { channelId, readSeq, ...newIn(undefined, readSeq), latestSeq: rows.length };
+    const { count, mentions } = newIn(undefined, readSeq);
+    const own = { channelId, readSeq, count, mentions, latestSeq: rows.length };
     return threads.length > 0 ? { ...own, threads } : own;
   }
 
@@ -225,6 +256,26 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 
   return {
     viewerId: data.viewerId,
+
+    photos: {
+      async upload(channelId, { key: id, type, width, height, full, preview }) {
+        ownPhotos.set(id, { id, channelId, type, width, height, full, preview });
+        return { id, type, width, height };
+      },
+      async links(ids, version) {
+        const links = ids.map((id) => {
+          const own = ownPhotos.get(id);
+          return { id, url: own ? URL.createObjectURL(own[version]) : samplePhoto(id, version) };
+        });
+        return { links };
+      },
+      async download(url) {
+        const response = await fetch(url);
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+        return response.blob();
+      },
+    },
 
     clubs: guestClubs,
 
@@ -310,6 +361,18 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       return { hits: found.slice(0, SEARCH_PAGE), hasMore: found.length > SEARCH_PAGE };
     },
 
+    async fetchActivity(from) {
+      const found = [...told]
+        .map(([id, item]) => ({ id, ...item }))
+        .filter((item) => guestClubs.isIn(item.channelId) && (!from || newestFirst(from, item) < 0))
+        .toSorted(newestFirst);
+      const items = found.slice(0, ACTIVITY_PAGE).flatMap((item): Activity[] => {
+        const row = rowsOf(item.channelId).find(({ id }) => id === item.id);
+        return row ? [{ ...item, row }] : [];
+      });
+      return { items, hasMore: found.length > ACTIVITY_PAGE };
+    },
+
     fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),
 
     async markRead(channelId, seq) {
@@ -327,13 +390,27 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       return { follow() {}, stop: () => watchers.delete(listen) };
     },
 
+    // Those of the sample are part of this site.
+    fetchCardImages: async (ids) => ids.map((id) => ({ id, url: `/previews/${encodeURIComponent(id)}.jpg` })),
     send: async (message) => send(message),
 
     async edit({ channelId, id, body }) {
-      if (!body || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
+      const hasPhotos = rowsOf(channelId).some((row) => row.id === id && row.photos);
+      if ((!body && !hasPhotos) || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
       return change(channelId, id, { body, edited: true });
     },
-    remove: async ({ channelId, id }) => change(channelId, id, { body: "", deleted: true, reactions: undefined }),
+    async remove({ channelId, id }) {
+      const photos = rowsOf(channelId).find((row) => row.id === id)?.photos ?? [];
+      const row = change(channelId, id, {
+        body: "",
+        deleted: true,
+        reactions: undefined,
+        photos: undefined,
+        preview: undefined,
+      });
+      for (const photo of photos) ownPhotos.delete(photo.id);
+      return row;
+    },
     async react({ channelId, id, emoji, on }) {
       const row = rowsOf(channelId).find((item) => item.id === id && !item.deleted);
       if (!row || guestClubs.isClosed(channelId)) throw new NoAccess();
@@ -377,3 +454,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 /** The same order as the database's. The times are written in two ways, with and without milliseconds. */
 const newestFirst = (a: SearchFrom, b: SearchFrom) =>
   Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+/** Copies in `public/photos`. From Unsplash, it would learn of every visitor. */
+export const samplePhoto = (id: string, version: Version) =>
+  `/photos/${encodeURIComponent(id)}${version === "preview" ? "-preview" : ""}.jpg`;
