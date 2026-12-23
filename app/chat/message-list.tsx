@@ -1,10 +1,11 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
-import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type BodyPart, bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
+import { type KeyboardEvent, use, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type BodyPart, bodyText, type Mentionable, messageText, parseBody } from "@/lib/domain/body";
 import { countLabel, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
+import { PHOTO_REFUSALS } from "@/lib/domain/photo";
 import { canReact } from "@/lib/domain/reactions";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
@@ -13,12 +14,15 @@ import { Avatar } from "./avatar";
 import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
 import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
+import { altOf, MessagePhotos } from "./message-photos";
 import { FORMER_MEMBER } from "./people-list";
+import { PhotoViewer } from "./photo-viewer";
 import { presenceWord, usePresent } from "./use-presence";
 import { ReactionPills, WhoReacted } from "./reactions";
 import { ThreadSummary } from "./thread-summary";
 import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
 import { useHold } from "./use-hold";
+import { PhotoPlace } from "./use-photos";
 
 export type MessageListProps = {
   messages: ViewMessage[];
@@ -108,6 +112,9 @@ export function MessageList({
   /** The message whose menu or picker is open. */
   const [open, setOpen] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ what: "sheet" | "who"; key: string } | null>(null);
+  /** The photo that is open at full size. */
+  const [viewing, setViewing] = useState<{ key: string; index: number } | null>(null);
+  const place = use(PhotoPlace)?.name;
   const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
   const [copied, setCopied] = useState("");
   const emoji = useEmoji(messages.some(({ reactions }) => reactions?.some(({ emoji }) => !isQuick(emoji)))).list;
@@ -301,13 +308,15 @@ export function MessageList({
       viewerId,
       onReply: threads && message.id ? () => threads.onOpen(message.id!) : undefined,
       onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
-      onCopy() {
-        setCopied("");
-        navigator.clipboard.writeText(textOf(message)).then(
-          () => setCopied("Copied"),
-          () => setNotice({ key, text: "Your browser didn’t allow copying." }),
-        );
-      },
+      onCopy: message.body
+        ? () => {
+            setCopied("");
+            navigator.clipboard.writeText(textOf(message)).then(
+              () => setCopied("Copied"),
+              () => setNotice({ key, text: "Your browser didn’t allow copying." }),
+            );
+          }
+        : undefined,
       onWhoReacted: reactions.length > 0 ? () => setAsked({ what: "who", key }) : undefined,
       onEdit: isMine && !isClosed ? () => setEditing(key) : undefined,
       onDelete: isMine || mayDeleteAny ? () => setDeleting(key) : undefined,
@@ -320,6 +329,16 @@ export function MessageList({
     if (key !== editing && isThere(messages.find((message) => message.key === key))) setAsked({ what: "sheet", key });
   });
   const askedAbout = asked && messages.find((message) => message.key === asked.key && isThere(message));
+
+  const viewed = viewing && messages.find(({ key }) => key === viewing.key);
+  const altsOf = ({ authorId, photos = [] }: ViewMessage) => {
+    const name = authorId === viewerId ? "you" : (people.get(authorId)?.name.split(" ")[0] ?? "a former member");
+    return photos.map((photo) => altOf(photo, name, place));
+  };
+  function closeViewer({ key, index }: NonNullable<typeof viewing>) {
+    setViewing(null);
+    find(key)?.querySelector<HTMLElement>(`[data-photo="${index}"]`)?.focus();
+  }
 
   function closeAsked() {
     setAsked(null);
@@ -349,6 +368,7 @@ export function MessageList({
     <div className="relative min-h-0 flex-1">
       <div
         ref={scroller}
+        data-scroller
         onScroll={onScroll}
         className="relative h-full overflow-y-auto overscroll-contain py-4 [overflow-anchor:none]"
       >
@@ -496,20 +516,30 @@ export function MessageList({
                         onSend={() => {}}
                         editing={{
                           body: message.body,
+                          mayBeEmpty: message.photos !== undefined,
                           onSave: (body) => onEdit(message.key, body),
                           onClose: () => finish(message.key),
                         }}
                       />
                     ) : message.deleted ? (
                       <p className="text-base text-ink-2 italic">Message deleted</p>
-                    ) : (
+                    ) : message.photos && !message.body && !message.edited ? null : (
                       <p
                         className={`text-base break-words whitespace-pre-wrap ${message.state === "sending" ? "text-ink-3" : ""}`}
                       >
                         <Body parts={parseBody(message.body, people, channels, message.hiddenChannels)} />
                         {message.edited && <span className="text-xs text-ink-2"> (edited)</span>}
-                        {message.state === "sending" && <span className="text-xs"> Sending…</span>}
+                        {message.state === "sending" && !message.photos && <span className="text-xs"> Sending…</span>}
                       </p>
+                    )}
+                    {!message.deleted && message.photos && (
+                      <MessagePhotos
+                        message={message}
+                        photos={message.photos}
+                        alts={altsOf(message)}
+                        isStop={isStop && isFocused}
+                        onOpen={(index) => setViewing({ key: message.key, index })}
+                      />
                     )}
                     {!isEdited && !message.deleted && message.reactions && message.reactions.length > 0 && (
                       <ReactionPills
@@ -538,7 +568,7 @@ export function MessageList({
                       <p className="flex flex-wrap items-center gap-x-3 text-sm-strong text-danger">
                         <span className="flex items-center gap-1.5">
                           <CircleAlert aria-hidden size={16} strokeWidth={1.75} />
-                          Not sent.
+                          Not sent.{message.refusal && ` ${PHOTO_REFUSALS[message.refusal]}`}
                         </span>
                         {!isClosed && (
                           <button
@@ -604,14 +634,30 @@ export function MessageList({
               ? "Your message"
               : `Message from ${(people.get(askedAbout.authorId) ?? FORMER_MEMBER).name}`
           }
-          quote={textOf(askedAbout)}
+          quote={messageText(askedAbout, people, channels)}
           onClose={closeAsked}
         />
       )}
       {asked?.what === "who" && askedAbout && (
         <WhoReacted {...{ viewerId, people, nameOf }} reactions={askedAbout.reactions ?? []} onClose={closeAsked} />
       )}
-      {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
+      {viewing && viewed?.photos?.[viewing.index] && !viewed.deleted && (
+        <PhotoViewer
+          photos={viewed.photos}
+          alts={altsOf(viewed)}
+          index={viewing.index}
+          onIndex={(index) => setViewing({ ...viewing, index })}
+          caption={`${(people.get(viewed.authorId) ?? FORMER_MEMBER).name}, ${dayLabel(viewed.createdAt)} ${clockTime(viewed.createdAt)}`}
+          onClose={() => closeViewer(viewing)}
+        />
+      )}
+      {deleting !== null && (
+        <DeleteDialog
+          hasPhotos={messages.some(({ key, photos }) => key === deleting && photos)}
+          onDelete={() => onDelete(deleting)}
+          onClose={() => finish(deleting)}
+        />
+      )}
       {newFrom?.key === null && (
         <button
           type="button"

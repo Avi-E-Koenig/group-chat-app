@@ -146,10 +146,16 @@ test("moves through messages with the arrow keys, as one Tab stop", async ({ pag
   // Its actions are one stop more, then its reactions, and then it's on to the composer.
   await page.keyboard.press("Tab");
   await expect(chosen.getByRole("toolbar").getByRole("button").first()).toBeFocused();
+  // Its photo comes first.
+  await page.keyboard.press("Tab");
+  await expect(chosen.locator("[data-photo]")).toBeFocused();
   for (const pill of await chosen.getByRole("list", { name: "Reactions" }).getByRole("button").all()) {
     await page.keyboard.press("Tab");
     await expect(pill).toBeFocused();
   }
+  // The photo is tall enough to have scrolled the newest message away.
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("textbox")).toBeFocused();
 });

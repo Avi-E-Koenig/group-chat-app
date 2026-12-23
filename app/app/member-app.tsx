@@ -13,9 +13,11 @@ import { Settings } from "./settings";
 /** A full page load, so nothing from this account stays in memory. The server decides where they belong now. */
 const leave = () => window.location.replace("/app");
 
-export function MemberApp({ viewer: opened, email, home }: { viewer: Person; email: string; home: Home }) {
+type Props = { viewer: Person; email: string; home: Home; photosOn: boolean };
+
+export function MemberApp({ viewer: opened, email, home, photosOn }: Props) {
   const [source] = useState(() =>
-    createChatSource(createMemberBackend({ viewerId: opened.id, onSignedOut: leave }), home),
+    createChatSource(createMemberBackend({ viewerId: opened.id, onSignedOut: leave, photosOn }), home),
   );
   // As they are now: the name may have changed since the page was opened, here or on another device.
   const viewer = useHome(source).people.find(({ id }) => id === opened.id) ?? opened;

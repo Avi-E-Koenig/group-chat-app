@@ -13,6 +13,7 @@ import {
   type Unread,
 } from "../../domain/chat.ts";
 import { wallTime } from "../../domain/meetup.ts";
+import type { Photo, Version } from "../../domain/photo.ts";
 import { setReaction } from "../../domain/reactions.ts";
 import {
   fits,
@@ -27,6 +28,7 @@ import { summarizeThreads } from "../../domain/threads.ts";
 import { WINDOW_SIDE } from "../../domain/window.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
 import type { Present, PresenceState } from "../presence.ts";
+import type { NewPhoto } from "../photos.ts";
 import { createGuestClubs } from "./clubs.ts";
 import type { GuestData, ScriptEvent } from "./data.ts";
 import { playScript, type Visibility } from "./script.ts";
@@ -67,6 +69,8 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   /** The threads the guest is in, by the message they hang from, with how far they have read. */
   const threadRead = new Map<string, number>();
   const watchers = new Set<(event: WatchEvent) => void>();
+  /** The guest's own, which stay in this tab. */
+  const ownPhotos = new Map<string, Photo & { channelId: string } & Pick<NewPhoto, Version>>();
 
   function tell(event: BackendEvent, channelId?: string) {
     for (const [listen, openId] of connections) if (!channelId || channelId === openId) listen(event);
@@ -104,7 +108,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   }
   const mentionsGuest = (body: string) => body.includes(`<@${data.viewerId}>`);
 
-  type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId">;
+  type NewMessage = Pick<Row, "id" | "authorId" | "body" | "clientMsgId" | "parentId" | "photos">;
   function store(channelId: string, message: NewMessage): Row {
     // Not `rowsOf`: people go on talking in a public channel the guest has left.
     const rows = messages.get(channelId);
@@ -123,13 +127,20 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     return row;
   }
 
-  function send({ channelId, clientMsgId, body, parentId }: Parameters<Backend["send"]>[0]): Row {
+  function send({ channelId, clientMsgId, body, parentId, photos: chosen = [] }: Parameters<Backend["send"]>[0]): Row {
     const rows = rowsOf(channelId);
     if (guestClubs.isClosed(channelId)) throw new NoAccess();
     const earlier = rows.find((row) => row.clientMsgId === clientMsgId);
     if (earlier && earlier.parentId !== parentId) throw new NoAccess();
     if (parentId !== undefined) findThread(channelId, parentId);
-    const message = { id: clientMsgId, authorId: data.viewerId, body, clientMsgId };
+    const photos = chosen.map(({ id, description }) => {
+      const own = ownPhotos.get(id);
+      if (own?.channelId !== channelId) throw new NoAccess();
+      const { type, width, height } = own;
+      return { id, type, width, height, ...(description && { description }) };
+    });
+    const written = { id: clientMsgId, authorId: data.viewerId, body, clientMsgId };
+    const message = photos.length > 0 ? { ...written, photos } : written;
     return earlier ?? store(channelId, parentId === undefined ? message : { ...message, parentId });
   }
 
@@ -145,7 +156,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
   function change(channelId: string, id: string, changes: Partial<Row>): Row {
     const row = rowsOf(channelId).find((row) => row.id === id && row.authorId === data.viewerId && !row.deleted);
     if (!row) throw new Error("Not theirs to change");
-    return changes.body === row.body ? row : replace(channelId, row, changes);
+    return changes.body === row.body && !changes.deleted ? row : replace(channelId, row, changes);
   }
 
   function replace(channelId: string, row: Row, changes: Partial<Row>): Row {
@@ -225,6 +236,26 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 
   return {
     viewerId: data.viewerId,
+
+    photos: {
+      async upload(channelId, { key: id, type, width, height, full, preview }) {
+        ownPhotos.set(id, { id, channelId, type, width, height, full, preview });
+        return { id, type, width, height };
+      },
+      async links(ids, version) {
+        const links = ids.map((id) => {
+          const own = ownPhotos.get(id);
+          return { id, url: own ? URL.createObjectURL(own[version]) : samplePhoto(id, version) };
+        });
+        return { links };
+      },
+      async download(url) {
+        const response = await fetch(url);
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+        return response.blob();
+      },
+    },
 
     clubs: guestClubs,
 
@@ -330,10 +361,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     send: async (message) => send(message),
 
     async edit({ channelId, id, body }) {
-      if (!body || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
+      const hasPhotos = rowsOf(channelId).some((row) => row.id === id && row.photos);
+      if ((!body && !hasPhotos) || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
       return change(channelId, id, { body, edited: true });
     },
-    remove: async ({ channelId, id }) => change(channelId, id, { body: "", deleted: true, reactions: undefined }),
+    remove: async ({ channelId, id }) =>
+      change(channelId, id, { body: "", deleted: true, reactions: undefined, photos: undefined }),
     async react({ channelId, id, emoji, on }) {
       const row = rowsOf(channelId).find((item) => item.id === id && !item.deleted);
       if (!row || guestClubs.isClosed(channelId)) throw new NoAccess();
@@ -377,3 +410,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
 /** The same order as the database's. The times are written in two ways, with and without milliseconds. */
 const newestFirst = (a: SearchFrom, b: SearchFrom) =>
   Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+/** Copies in `public/photos`. From Unsplash, it would learn of every visitor. */
+export const samplePhoto = (id: string, version: Version) =>
+  `/photos/${encodeURIComponent(id)}${version === "preview" ? "-preview" : ""}.jpg`;

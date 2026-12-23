@@ -13,3 +13,7 @@ This project is built by Avi with two AI models, and the repo records who did wh
 - **GPT** (via the Codex CLI) red-teams plans and reviews PRs, read-only.
 
 Start with [`docs/ai/`](docs/ai/README.md): how the loop works, a dated [log](docs/ai/log.md) of requests and decisions, and every [GPT review](docs/ai/reviews/) verbatim with what was done about it. The current plan is [`docs/plan/architecture.md`](docs/plan/architecture.md), and decisions are in [`docs/adr/`](docs/adr/).
+
+## Credits
+
+The photos in the guest experience ([`public/photos/`](public/photos/)) are from Unsplash, made smaller and used under the [Unsplash License](https://unsplash.com/license). The number in each file's name is the one in its address on images.unsplash.com.

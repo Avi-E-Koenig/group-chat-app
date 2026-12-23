@@ -2,6 +2,7 @@ import { getSessionOf } from "@/lib/auth";
 import { withUser } from "@/lib/db";
 import { NotAMember, readOlder, readPage, sendMessage, SNAPSHOT } from "@/lib/db/messages";
 import { UUID } from "@/lib/domain/ids";
+import { parseChosenPhotos } from "@/lib/domain/photo";
 import { writeMessage } from "@/lib/write-message";
 
 /**
@@ -36,17 +37,22 @@ export async function GET(request: Request, { params }: RouteContext<"/api/chann
   }
 }
 
-/** `{ clientMsgId, body }`, and for a reply the `parentId` it answers. Sending the same `clientMsgId` again stores nothing new and gives the same answer. */
+/**
+ * `{ clientMsgId, body }`, and for a reply the `parentId` it answers. `photos` are up to four `{ id, description? }` that
+ * they have uploaded for this channel. Sending the same `clientMsgId` again stores nothing new and gives the same answer.
+ */
 export async function POST(request: Request, { params }: RouteContext<"/api/channels/[id]/messages">) {
   const { id } = await params;
-  return writeMessage(request, "message", ({ clientMsgId, body, parentId = null }) =>
-    typeof clientMsgId === "string" &&
-    UUID.test(clientMsgId) &&
-    typeof body === "string" &&
-    (parentId === null || typeof parentId === "string")
-      ? (tx) => sendMessage(tx, { conversationId: id, clientMsgId, body, parentId })
-      : null,
-  );
+  return writeMessage(request, "message", ({ clientMsgId, body, parentId = null, photos: chosen = [] }) => {
+    const photos = parseChosenPhotos(chosen);
+    return typeof clientMsgId === "string" &&
+      UUID.test(clientMsgId) &&
+      typeof body === "string" &&
+      (parentId === null || typeof parentId === "string") &&
+      photos
+      ? (tx) => sendMessage(tx, { conversationId: id, clientMsgId, body, parentId, photos })
+      : null;
+  });
 }
 
 const answer = (body: unknown, status = 200) =>

@@ -1,8 +1,9 @@
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { PlannedPhoto } from "../domain/photo.ts";
+import type { ChosenPhoto, PlannedPhoto } from "../domain/photo.ts";
 import { deleteChannel, removeFromChannel } from "./channels.ts";
 import { deleteClub, removeFromClub } from "./clubs.ts";
-import { deleteMessage } from "./messages.ts";
+import { deleteMessage, editMessage, NotAMember, readPage, readThread, sendMessage, SNAPSHOT } from "./messages.ts";
 import {
   type Claim,
   claimUpload,
@@ -15,7 +16,8 @@ import {
   sweepPhotos,
 } from "./photos.ts";
 import { attachments, photoDays, storageJobs, storageTraffic, uploads } from "./schema.ts";
-import { createTestDb, seedTestClubs, type TestDb } from "./testing.ts";
+import { readWindow } from "./search.ts";
+import { createTestDb, newClientId, seedTestClubs, type TestDb } from "./testing.ts";
 import { runAs } from "./with-user.ts";
 
 let db: TestDb;
@@ -586,5 +588,115 @@ describe("the sweep", () => {
     }
     await sweepPhotos(db.app);
     expect([await count("uploads"), await count("attachments")]).toEqual([1, 1]);
+  });
+});
+
+describe("sending with photos", () => {
+  type Sent = { channel?: string; body?: string; clientMsgId?: string; parentId?: string };
+  const send = (user: string, photos: ChosenPhoto[], { channel = "open", body = "", ...rest }: Sent = {}) =>
+    runAs(db.app, user, (tx) =>
+      sendMessage(tx, { conversationId: channel, clientMsgId: newClientId(), body, photos, ...rest }),
+    );
+  const edit = (user: string, id: string, body: string) => runAs(db.app, user, (tx) => editMessage(tx, id, body));
+
+  it("keeps their order and descriptions, with or without text", async () => {
+    const [first, second] = [await checked("ann"), await checked("ann")];
+    const row = await send("ann", [{ id: second, description: "The bridge" }, { id: first }]);
+    const size = { type: "image/jpeg", width: 2048, height: 1365 };
+    const photos = [
+      { id: second, ...size, description: "The bridge" },
+      { id: first, ...size },
+    ];
+    expect(row).toMatchObject({ body: "", photos });
+    const page = await runAs(db.app, "cat", (tx) => readPage(tx, "open", null), SNAPSHOT);
+    expect(page.rows.at(-1)).toMatchObject({ id: row.id, photos });
+    expect(await files("cat", [first, second])).toHaveLength(2);
+
+    const answer = await send("ann", [{ id: await checked("ann") }], { body: "and this", parentId: row.id });
+    const thread = await runAs(db.app, "cat", (tx) => readThread(tx, "open", row.id), SNAPSHOT);
+    expect(thread.parent.photos).toEqual(photos);
+    expect(thread.replies).toEqual([expect.objectContaining({ id: answer.id, photos: [expect.anything()] })]);
+    // A stub has nothing of the thread's, and a message without photos doesn't mention any.
+    const { rows } = await runAs(db.app, "cat", (tx) => readPage(tx, "open", null), SNAPSHOT);
+    expect(rows.at(-1)).not.toHaveProperty("photos");
+    expect(rows.at(0)).not.toHaveProperty("photos");
+    const at = { around: row.id };
+    const window = await runAs(db.app, "cat", (tx) => readWindow(tx, "open", null, at), SNAPSHOT);
+    expect(window.rows.find(({ id }) => id === row.id)?.photos).toEqual(photos);
+  });
+
+  it("takes only the sender's own, from there and not used yet, and stores nothing otherwise", async () => {
+    const mine = await checked("ann");
+    const before = await count("messages");
+    const refused = async (photos: ChosenPhoto[], extra?: Sent) =>
+      expect(send("ann", photos, { body: "look", ...extra })).rejects.toThrow(NotAMember);
+    await refused([{ id: mine }, { id: await checked("ben") }]);
+    await refused([{ id: mine }], { channel: "secret" });
+    await refused([{ id: mine }, { id: mine }]);
+    await refused([{ id: mine }, { id: "no-such" }]);
+    await refused([{ id: mine }, { id: await planned("ann") }]);
+    expect(await count("messages")).toBe(before);
+    await send("ann", [{ id: mine }]);
+    await refused([{ id: mine }]);
+  });
+
+  it("finds an earlier attempt first, and two at once store one message", async () => {
+    const photos = [{ id: await checked("ann") }];
+    const clientMsgId = newClientId();
+    const sent = await Promise.all([1, 2, 3].map(() => send("ann", photos, { clientMsgId })));
+    expect(new Set(sent.map(({ id }) => id)).size).toBe(1);
+    expect(sent.every((row) => row.photos?.length === 1)).toBe(true);
+    // Under another key, the photo is taken.
+    const both = [{ id: await checked("ann") }];
+    const answers = await Promise.allSettled([send("ann", both), send("ann", both)]);
+    expect(answers.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+  });
+
+  it("doesn't send what the clean-up has taken, nor clean up what was sent", async () => {
+    const id = await checked("ann");
+    await age("attachments", "2 days");
+    const sweeper = await db.owner.connect();
+    await sweeper.query("BEGIN");
+    await sweeper.query("SELECT access.sweep_photos()");
+    const sending = expect(send("ann", [{ id }])).rejects.toThrow(NotAMember);
+    await sweeper.query("COMMIT");
+    sweeper.release();
+    await sending;
+
+    const kept = await checked("ann");
+    await age("attachments", "2 days");
+    await send("ann", [{ id: kept }]);
+    await sweepPhotos(db.app);
+    expect(await files("ann", [kept])).toHaveLength(1);
+  });
+
+  it("needs text or a photo in every function that writes a message", async () => {
+    await expect(send("ann", [])).rejects.toThrow(RangeError);
+    const raw = (call: string) => runAs(db.app, "ann", (tx) => tx.execute(sql.raw(`SELECT * FROM access.${call}`)));
+    for (const call of [
+      "send_with_photos('open', uuidv7(), '', NULL, '{}', '{}')",
+      "send_message('open', uuidv7(), '', NULL)",
+      "send_message('open', uuidv7(), '')",
+      "edit_message('m_open', '')",
+    ])
+      await expect(raw(call), call).rejects.toMatchObject({ cause: { code: "23514" } });
+    // What the previous version of the site calls.
+    expect(await raw("send_message('open', uuidv7(), 'hello', NULL)")).toMatchObject({ rowCount: 1 });
+
+    const row = await send("ann", [{ id: await checked("ann") }], { body: "look" });
+    expect(await edit("ann", row.id, " ")).toMatchObject({ body: "", edited: true, photos: row.photos });
+    await expect(edit("ben", row.id, "")).rejects.toThrow(NotAMember);
+    const plain = await send("ann", [], { body: "look" });
+    await expect(edit("ann", plain.id, "")).rejects.toThrow(RangeError);
+  });
+
+  it("loses the photos with the message", async () => {
+    const id = await checked("ann");
+    const row = await send("ann", [{ id }], { body: "look" });
+    const deleted = await runAs(db.app, "ann", (tx) => deleteMessage(tx, row.id));
+    expect(deleted).toMatchObject({ deleted: true });
+    expect(deleted).not.toHaveProperty("photos");
+    expect(await files("ann", [id])).toEqual([]);
+    expect(await jobs()).not.toEqual([]);
   });
 });

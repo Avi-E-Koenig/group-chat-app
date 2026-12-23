@@ -14,7 +14,7 @@ export type MessageActions = {
   onReact?: (emoji: string, on: boolean) => void;
   /** Opens its thread, to read or to write in. */
   onReply?: () => void;
-  onCopy: () => void;
+  onCopy?: () => void;
   onWhoReacted?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -23,7 +23,7 @@ export type MessageActions = {
 type Item = { label: string; Icon: LucideIcon; run: () => void; isDanger?: boolean };
 
 const itemsOf = ({ onCopy, onWhoReacted, onEdit, onDelete }: MessageActions): Item[] => [
-  { label: "Copy text", Icon: Copy, run: onCopy },
+  ...(onCopy ? [{ label: "Copy text", Icon: Copy, run: onCopy }] : []),
   ...(onWhoReacted ? [{ label: "Who reacted", Icon: Users, run: onWhoReacted }] : []),
   ...(onEdit ? [{ label: "Edit message", Icon: Pencil, run: onEdit }] : []),
   ...(onDelete ? [{ label: "Delete message", Icon: Trash2, run: onDelete, isDanger: true }] : []),

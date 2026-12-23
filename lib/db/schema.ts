@@ -173,9 +173,10 @@ export const messages = pgTable(
     parentId: text("parent_id"),
   },
   (table) => [
+    // Empty with photos only. The functions that write a message see to that.
     check(
       "body_length",
-      sql`case when ${table.deletedAt} is null then length(${table.body}) between 1 and 4000 else ${table.body} = '' end`,
+      sql`case when ${table.deletedAt} is null then length(${table.body}) <= 4000 else ${table.body} = '' end`,
     ),
     unique().on(table.conversationId, table.seq),
     unique().on(table.conversationId, table.authorId, table.clientMsgId),

@@ -17,6 +17,17 @@ function getReady() {
   return ready;
 }
 
+/** For the page, which has to work also when the storage isn't set up. */
+export function arePhotosOn(): boolean {
+  try {
+    const { photosOn, storage } = getReady();
+    return photosOn && storage !== null;
+  } catch (error) {
+    console.error("Photos are off", error);
+    return false;
+  }
+}
+
 /** Null while photos are switched off. */
 export function photosOf(userId: string) {
   const { photosOn, storage } = getReady();

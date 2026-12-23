@@ -1,4 +1,5 @@
 import { type HiddenChannel, isOpen, type ListedChannel, type Person } from "./chat.ts";
+import { photoWords, type SentPhoto } from "./photo.ts";
 
 export type Mentionable = Pick<ListedChannel, "id" | "name" | "isPrivate"> | HiddenChannel;
 
@@ -36,3 +37,17 @@ export const bodyText = (parts: BodyPart[]): string =>
   parts
     .map((part) => (part.type === "text" ? part.text : part.type === "person" ? `@${part.name}` : part.name))
     .join("");
+
+type Said = { body: string; hiddenChannels?: string[]; photos?: readonly SentPhoto[] };
+
+/** All that a message says, where there are only words: its text, and what its photos show. */
+export function messageText(
+  { body, hiddenChannels, photos }: Said,
+  people: ReadonlyMap<string, Person>,
+  channels: readonly Mentionable[],
+): string {
+  const text = bodyText(parseBody(body, people, channels, hiddenChannels));
+  if (!photos?.length) return text;
+  const words = photoWords(photos);
+  return text ? `${text} (${words})` : words[0]!.toUpperCase() + words.slice(1);
+}

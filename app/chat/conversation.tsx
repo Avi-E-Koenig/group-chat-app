@@ -21,6 +21,7 @@ import { StatusLine } from "./status-line";
 import { ThreadPanel } from "./thread-panel";
 import { UnreadThreads } from "./thread-summary";
 import { useChannel } from "./use-channel";
+import { PhotoPlace } from "./use-photos";
 import { TABLET, useMedia, WIDE } from "./use-media";
 import { usePresent } from "./use-presence";
 import { QuietUntil } from "./quiet-until";
@@ -57,6 +58,18 @@ type Props = {
 
 /** Give it a `key` per channel, so a draft or a scroll position never carries over. */
 export function Conversation(props: Props) {
+  const { source, channel, direct } = props;
+  const { id } = (channel ?? direct)!;
+  const name = channel && (channel.isPrivate ? channel.name : `#${channel.name}`);
+  const place = useMemo(() => ({ photos: source.photos, channelId: id, name }), [source, id, name]);
+  return (
+    <PhotoPlace value={place}>
+      <OpenConversation {...props} />
+    </PhotoPlace>
+  );
+}
+
+function OpenConversation(props: Props) {
   const {
     source,
     channel,
@@ -214,8 +227,9 @@ export function Conversation(props: Props) {
             <Composer
               to={label}
               suggestFrom={suggestFrom}
-              onSend={(body) => {
-                opened.send(body);
+              canAddPhotos={source.photos.canAdd}
+              onSend={(body, photos) => {
+                opened.send(body, photos);
                 if (isAway) toLatest(false);
               }}
               onTyped={opened.typed}

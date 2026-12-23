@@ -7,6 +7,7 @@ import { withUser } from "@/lib/db";
 import type { Tx } from "@/lib/db/client";
 import { readClubs } from "@/lib/db/clubs";
 import { profiles } from "@/lib/db/schema";
+import { arePhotosOn } from "@/lib/storage";
 import { MemberApp } from "../member-app";
 
 export const metadata: Metadata = { title: "Your clubs · Usuals" };
@@ -24,7 +25,7 @@ export default function AppPage() {
 async function YourClubs() {
   const userId = await requireUserId();
   const [{ viewer, home }, email] = await Promise.all([withUser(userId, readApp(userId)), readEmail()]);
-  return <MemberApp viewer={viewer} email={email} home={home} />;
+  return <MemberApp viewer={viewer} email={email} home={home} photosOn={arePhotosOn()} />;
 }
 
 const readApp = (userId: string) => async (tx: Tx) => {

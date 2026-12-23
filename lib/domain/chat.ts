@@ -1,5 +1,6 @@
 import type { Meetup } from "./meetup.ts";
 import type { Level, QuietHours } from "./notify.ts";
+import type { SentPhoto } from "./photo.ts";
 import type { Reaction } from "./reactions.ts";
 
 export type Person = { id: string; name: string; avatarSeed: string };
@@ -73,7 +74,7 @@ export type Row = {
   id: string;
   seq: number;
   authorId: string;
-  /** Empty once deleted. */
+  /** Empty once deleted, and it can be with photos. */
   body: string;
   /** ISO 8601. */
   createdAt: string;
@@ -83,6 +84,8 @@ export type Row = {
   hiddenChannels?: string[];
   /** In the order they first came. Left out when there are none. */
   reactions?: Reaction[];
+  /** In their order, up to four. Left out when there are none, and then there is text. */
+  photos?: SentPhoto[];
   /** Goes up with every change, so the newest copy of a message is known. */
   rev: number;
   /** Matches a message to the copy its sender shows while it is on its way. */

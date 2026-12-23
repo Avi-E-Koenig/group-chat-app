@@ -72,6 +72,10 @@ describeChatSource("guest", async () => {
   const listeners = new Set<(event: BackendEvent) => void>();
   const watchers = new Set<(event: WatchEvent) => void>();
   let deaf = false;
+  const { download } = backend.photos!;
+  // Nobody serves the sample photos here.
+  backend.photos!.download = async (url) =>
+    url.startsWith("/photos/") ? new Blob([url.includes("-preview") ? "preview" : "full"]) : download(url);
   const { connect, watch } = backend;
   backend.connect = (channelId, listen) => {
     listeners.add(listen);
@@ -101,9 +105,13 @@ describeChatSource("guest", async () => {
     source: createChatSource(backend, data()),
     channelId: "open",
     forbiddenId: "hidden",
-    async otherPosts(body, { silently = false } = {}) {
+    async otherPosts(body, { silently = false, photo } = {}) {
       deaf = silently;
-      play({ at: 0, type: "message", message: { id: newId(), channelId: "open", authorId: "ann", body } });
+      const photos = photo && [
+        { id: "photo-1", type: "image/jpeg" as const, width: 1200, height: 800, description: photo },
+      ];
+      const message = { id: newId(), channelId: "open", authorId: "ann", body, ...(photos && { photos }) };
+      play({ at: 0, type: "message", message });
       deaf = false;
     },
     async otherReplies(parent, body, { silently = false } = {}) {
@@ -253,4 +261,12 @@ it("moves the meet-ups along, so that one 45 minutes away still is", () => {
   vi.useRealTimers();
   // To the minute, and in summer time.
   expect(moved.meetup).toMatchObject({ startsAt: "2027-07-10T10:45:00.000Z", startsLocal: "2027-07-10T11:45" });
+});
+
+it("doesn't find photos by their descriptions, nor a message without text", async () => {
+  const guest = data();
+  const photos = [{ id: "photo-1", type: "image/jpeg" as const, width: 3, height: 2, description: "A bridge" }];
+  guest.messages.open = [{ ...guest.messages.open![0]!, body: "", photos }];
+  const backend = createGuestBackend(guest, fakeTab().visibility, () => () => {});
+  expect(await backend.searchMessages("run", "bridge", null)).toEqual({ hits: [], hasMore: false });
 });

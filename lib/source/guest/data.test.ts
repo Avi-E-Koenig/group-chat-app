@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { readImageFile } from "../../domain/image-file.ts";
+import { samplePhoto } from "./backend.ts";
 import { expect, it, vi } from "vitest";
 import clubsFile from "@/data/sample-clubs.json";
 
@@ -117,7 +120,7 @@ it("drops scripted events from channels the guest can't read, and fields it does
   ]);
 });
 
-it("plays the whole script, but for the agent and the photo", () => {
+it("plays the whole script, but for the agent", () => {
   expect(data.script.slice(0, 5).map(({ type }) => type)).toEqual([
     "presence",
     "typing",
@@ -126,7 +129,19 @@ it("plays the whole script, but for the agent and the photo", () => {
     "typing",
   ]);
   const said = data.script.flatMap((event) => (event.type === "message" ? [event.message.id] : []));
-  expect(said).toEqual(["gs_01", "gs_02", "gs_03", "gs_04", "gs_08", "gs_09", "gs_10", "gs_11", "gs_12", "gs_13"]);
+  expect(said).toEqual([
+    "gs_01",
+    "gs_02",
+    "gs_03",
+    "gs_04",
+    "gs_05",
+    "gs_08",
+    "gs_09",
+    "gs_10",
+    "gs_11",
+    "gs_12",
+    "gs_13",
+  ]);
   // Every reaction in it is to something that is there by then.
   const there = new Set([...allMessages.map(({ id }) => id), ...said]);
   const reactedTo = data.script.flatMap((event) => (event.type === "reaction" ? [event.messageId] : []));
@@ -156,4 +171,17 @@ it("lets someone say they are going, in a channel the guest is in", () => {
   ]);
   const event = { at: 1, type: "rsvp", meetupId: "elsewhere", userId: "u_nell", going: true } as const;
   expect(pickEvent(event, new Set(), new Set())).toEqual([]);
+});
+
+it("has a copy of every photo, in both sizes and as large as it says", async () => {
+  const scripted = data.script.flatMap((event) => (event.type === "message" ? (event.message.photos ?? []) : []));
+  const photos = [...allMessages.flatMap(({ photos = [] }) => photos), ...scripted];
+  expect(photos).toHaveLength(5);
+  for (const { id, type, width, height, description } of photos) {
+    expect(description).toBeTruthy();
+    const read = async (version: "full" | "preview") =>
+      readImageFile(await readFile(new URL(`../../../public${samplePhoto(id, version)}`, import.meta.url)));
+    expect(await read("full")).toEqual({ type, width, height, tellsPlace: false });
+    expect(await read("preview")).toMatchObject({ width: 800, height: 533 });
+  }
 });

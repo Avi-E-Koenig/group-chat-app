@@ -19,7 +19,9 @@ const row = (seq: number, extra: Partial<Row> = {}): Row => ({
 });
 
 function open(
-  overrides: Partial<Pick<Backend, "send" | "react">> & { fetchMessages?: Mock<Backend["fetchMessages"]> } = {},
+  overrides: Partial<Pick<Backend, "send" | "react" | "photos">> & {
+    fetchMessages?: Mock<Backend["fetchMessages"]>;
+  } = {},
   home: Home = NO_CLUBS,
 ) {
   let listen: (event: BackendEvent) => void = () => {};
@@ -66,6 +68,7 @@ function open(
     }),
     searchMessages: vi.fn<Backend["searchMessages"]>(async () => ({ hits: [], hasMore: false })),
     markThreadRead: vi.fn<Backend["markThreadRead"]>(async () => {}),
+    photos: null,
     fetchUnread: vi.fn<Backend["fetchUnread"]>(async () => []),
     markRead: vi.fn<Backend["markRead"]>(async () => {}),
     watch: vi.fn<Backend["watch"]>(() => ({ follow() {}, stop() {} })),

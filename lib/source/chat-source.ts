@@ -9,6 +9,7 @@ import {
   type ThreadPage,
   type Unread,
 } from "../domain/chat.ts";
+import type { ChosenPhoto, PhotoRefusal, SentPhoto } from "../domain/photo.ts";
 import type { WindowAt, WindowPage } from "../domain/window.ts";
 import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
@@ -23,6 +24,7 @@ import {
 import { type ClubsBackend, type ClubsStore, createClubs } from "./clubs.ts";
 import { createDraft, type Draft, newMessage } from "./draft.ts";
 import { NoAccess } from "./no-access.ts";
+import { createPhotos, type NewPhoto, PhotoRefused, type PhotosBackend, type PhotoStore } from "./photos.ts";
 import { createPresence, type PresenceBackend, type PresenceStore } from "./presence.ts";
 import { createSearch, type SearchBackend, type SearchStore } from "./search.ts";
 import { type ChannelNews, type OpenedThread, openThread } from "./thread.ts";
@@ -63,7 +65,8 @@ export type WatchEvent =
 
 /** The part that differs: the server and Ably for members, a store in the browser for guests. */
 export type Backend = PresenceBackend &
-  SearchBackend & {
+  SearchBackend &
+  PhotosBackend & {
     viewerId: string;
     clubs: ClubsBackend;
     /**
@@ -79,7 +82,13 @@ export type Backend = PresenceBackend &
     /** Part of a channel, or of a thread. Throws `NoAccess` when what it starts from isn't there, or not for them. */
     fetchWindow: (channelId: string, threadId: string | undefined, at: WindowAt) => Promise<WindowPage>;
     /** Must store a `clientMsgId` once, however often it is sent. */
-    send: (message: { channelId: string; clientMsgId: string; body: string; parentId?: string }) => Promise<Row>;
+    send: (message: {
+      channelId: string;
+      clientMsgId: string;
+      body: string;
+      parentId?: string;
+      photos?: ChosenPhoto[];
+    }) => Promise<Row>;
     /** Both change the viewer's own message, and are safe to repeat. */
     edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
     remove: (message: { channelId: string; id: string }) => Promise<Row>;
@@ -112,6 +121,9 @@ export type ViewMessage = {
   deleted: boolean;
   hiddenChannels?: string[];
   reactions?: Reaction[];
+  photos?: SentPhoto[];
+  /** Why its photos weren't taken, for one that failed. */
+  refusal?: PhotoRefusal;
   /** Left out while nobody has replied. */
   thread?: ThreadSummary;
   /** What it answers, for a reply that is still on its way. */
@@ -134,7 +146,7 @@ export type ChannelView = {
 
 /** For the messages of a channel, or of a thread. */
 export type MessageHandlers = {
-  send: (body: string) => void;
+  send: (body: string, photos?: NewPhoto[]) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
   /** Change or erase one of their own. False when it didn't work, and then nothing has changed. */
@@ -169,6 +181,7 @@ export type ChatSource = {
   /** A message among those around it, in the channel or in a thread. The channel's own list stays as it is. */
   window: (channelId: string, messageId: string, threadId?: string) => OpenedWindow;
   search: SearchStore;
+  photos: PhotoStore;
   /** Writing to someone in the club for the first time. Once there is a conversation, `channel` has it all. */
   draft: (clubId: string, personId: string) => Draft;
   unread: UnreadStore;
@@ -224,10 +237,12 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       if (has.has(id)) continue;
       unread.drop(id);
       search.drop(id);
+      photos.drop(id);
     }
     for (const id of has) if (!had.has(id)) search.settle(id);
   });
   const search = createSearch(backend, (channelId) => openIds(clubs.store.getHome()).has(channelId));
+  const photos = createPhotos(backend);
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
   const unread = createUnread(backend, {
     onRead: (channelId, seq) => channels.get(channelId)?.readElsewhere(seq),
@@ -245,6 +260,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           backend,
           channelId,
           unread,
+          photos,
           (rows) => {
             search.settle(channelId);
             clubs.meet(channelId, rows);
@@ -306,6 +322,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
     thread: (channelId, threadId) => threadView(channelId, threadId).opened,
     window: windowView,
     search: search.store,
+    photos: photos.store,
     draft(clubId, personId) {
       const key = `${clubId}/${personId}`;
       let entry = drafts.get(key);
@@ -324,6 +341,7 @@ function openChannelView(
   backend: Backend,
   channelId: string,
   reads: Reads,
+  photos: ReturnType<typeof createPhotos>,
   meet: (rows: Row[]) => void,
   onRefused: () => void,
   /** Nothing happens in there any more, so there is nothing to listen to, and the server wouldn't allow it. */
@@ -372,7 +390,7 @@ function openChannelView(
   function toView(row: Row): ViewMessage {
     const { id, authorId, body, createdAt, edited, deleted, hiddenChannels } = row;
     const stored = { id, authorId, body, createdAt, edited, deleted, hiddenChannels };
-    return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row) };
+    return { ...stored, key: mine(row) ?? id, state: "sent", reactions: reactionsOf(row), photos: row.photos };
   }
 
   function reactionsOf(row: Row): Reaction[] | undefined {
@@ -429,6 +447,7 @@ function openChannelView(
   /** The hint can bring your message back before the send has answered, or without it ever answering. */
   function settlePending(rows: readonly Row[]) {
     const stored = new Set(rows.map(mine));
+    for (const { key } of pending) if (stored.has(key)) photos.end(key);
     pending = pending.filter(({ key }) => !stored.has(key));
   }
 
@@ -556,6 +575,7 @@ function openChannelView(
     noAccess = true;
     forget();
     reads.drop(channelId);
+    photos.drop(channelId);
     pending = [];
     wishes.clear();
     stopAllTyping();
@@ -613,18 +633,24 @@ function openChannelView(
   }
 
   async function deliver(message: ViewMessage) {
-    const update = (state: ViewMessage["state"]) => {
-      pending = pending.map((item) => (item.key === message.key ? { ...item, state } : item));
+    const update = (state: ViewMessage["state"], refusal?: PhotoRefusal) => {
+      pending = pending.map((item) => (item.key === message.key ? { ...item, state, refusal } : item));
       changed();
     };
     update("sending");
     const sentDuring = visit;
     try {
       const { key: clientMsgId, body, parentId } = message;
-      const row = await backend.send({ channelId, clientMsgId, body, ...(parentId !== undefined && { parentId }) });
+      const chosen = message.photos && (await photos.upload(clientMsgId));
+      const row = await backend.send({
+        ...{ channelId, clientMsgId, body },
+        ...(parentId !== undefined && { parentId }),
+        ...(chosen && { photos: chosen }),
+      });
       // Gone from the list if access was lost meanwhile. Then the answer mustn't bring it back.
       if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
+      photos.end(message.key);
       // After closing, the next visit loads it with everything else, once access is confirmed. One that is open already
       // may have loaded before this was stored.
       if (sentDuring !== visit || !disconnect) {
@@ -633,7 +659,8 @@ function openChannelView(
       }
       settle({ ...row, clientMsgId: message.key }, "sent");
     } catch (error) {
-      update("failed");
+      if (error instanceof NoAccess) photos.forget(message.key);
+      update("failed", error instanceof PhotoRefused ? error.refusal : undefined);
       if (error instanceof NoAccess && sentDuring === visit) askAgain();
     }
   }
@@ -685,10 +712,11 @@ function openChannelView(
 
   /** What can be done with messages, in the channel or in one of its threads. `rows` is what is loaded there. */
   const actionsIn = (rows: () => readonly Row[], threadId?: string): MessageHandlers => ({
-    send(text) {
+    send(text, added = []) {
       const body = text.trim();
-      if (!body) return;
+      if (!body && added.length === 0) return;
       const message = newMessage(backend.viewerId, body, threadId);
+      if (added.length > 0) message.photos = photos.start(channelId, message.key, added);
       pending = [...pending, message];
       lastTyped.delete(threadId ?? "");
       void deliver(message);
@@ -700,7 +728,9 @@ function openChannelView(
     },
 
     discard(key) {
-      pending = pending.filter((item) => item.key !== key || item.state !== "failed");
+      if (!pending.some((item) => item.key === key && item.state === "failed")) return;
+      pending = pending.filter((item) => item.key !== key);
+      photos.end(key);
       changed();
     },
 

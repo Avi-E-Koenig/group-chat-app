@@ -1,6 +1,6 @@
 "use client";
 
-import { Lock, SendHorizontal } from "lucide-react";
+import { ImagePlus, Lock, SendHorizontal } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { MAX_BODY } from "@/lib/domain/chat";
 import {
@@ -15,7 +15,10 @@ import {
   type SuggestFrom,
   type Suggestion,
 } from "@/lib/domain/draft";
+import { IMAGE_TYPES } from "@/lib/domain/image-type";
+import type { NewPhoto } from "@/lib/source/photos";
 import { Avatar } from "./avatar";
+import { ChosenPhotos, useChosenPhotos } from "./composer-photos";
 
 /** Under a message: "Try again", "Save" and the like. */
 export const LINK_BUTTON = "focus-ring min-h-11 rounded-xs underline underline-offset-4 tablet:min-h-8";
@@ -25,7 +28,9 @@ type Props = {
   /** Where the message goes. Left out in a thread, whose column is narrower. */
   to?: string;
   suggestFrom: SuggestFrom;
-  onSend: (body: string) => void;
+  onSend: (body: string, photos: NewPhoto[]) => void;
+  /** Not while they are switched off, nor before a conversation exists. */
+  canAddPhotos?: boolean;
   onTyped?: () => void;
   /** Where it goes is still loading. What they send meanwhile stays in the field, and goes once it is there. */
   isWaiting?: boolean;
@@ -35,13 +40,14 @@ type Props = {
   /** Every change, to be able to pass it on like that. */
   onDraft?: (draft: Draft) => void;
   /** Turns it into the form that changes a sent message. `onSave` says whether it worked. */
-  editing?: { body: string; onSave: (body: string) => Promise<boolean>; onClose: () => void };
+  editing?: { body: string; mayBeEmpty: boolean; onSave: (body: string) => Promise<boolean>; onClose: () => void };
 };
 
 export function Composer({
   to,
   suggestFrom,
   onSend,
+  canAddPhotos = false,
   onTyped,
   isWaiting = false,
   autoFocus,
@@ -60,7 +66,11 @@ export function Composer({
   /** Where the "@" is whose suggestions they closed. */
   const [closedAt, setClosedAt] = useState<number | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
-  /** They pressed Send while it was loading, and changed nothing since. */
+  const form = useRef<HTMLFormElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const photos = useChosenPhotos(canAddPhotos, form);
+  const mustWait = isWaiting || photos.isPreparing;
+  /** They pressed Send while it or a photo wasn't ready, and changed nothing since. */
   const isQueued = useRef(false);
   /** Where the caret goes after a name was filled in. */
   const nextCaret = useRef<number | null>(initial.text.length || null);
@@ -105,10 +115,11 @@ export function Composer({
   }
 
   function send() {
-    if (body === "" || left < 0 || saving === "saving") return;
-    if (isWaiting) return void (isQueued.current = true);
+    if (left < 0 || saving === "saving") return;
+    if (body === "" && photos.chosen.length === 0 && !editing?.mayBeEmpty) return;
+    if (mustWait) return void (isQueued.current = true);
     if (editing) return void save(editing);
-    onSend(body);
+    onSend(body, photos.take());
     change(EMPTY_DRAFT);
     setCaret(0);
     setClosedAt(null);
@@ -116,12 +127,13 @@ export function Composer({
   }
 
   const sendQueued = useEffectEvent(() => {
-    if (isQueued.current) send();
+    // Without the photo that didn't work, it may not be what they want to send.
+    if (isQueued.current && !photos.problem) send();
     isQueued.current = false;
   });
   useEffect(() => {
-    if (!isWaiting) sendQueued();
-  }, [isWaiting]);
+    if (!mustWait) sendQueued();
+  }, [mustWait]);
 
   function pick(suggestion: Suggestion) {
     const picked = pickSuggestion(draft, search!, suggestion);
@@ -153,6 +165,8 @@ export function Composer({
         return;
       }
     }
+    // Around a thread, it would close that and the photos with it.
+    if (event.key === "Escape" && photos.chosen.length > 0) return event.preventDefault();
     if (event.key === "Escape" && editing) {
       event.preventDefault();
       editing.onClose();
@@ -165,6 +179,14 @@ export function Composer({
 
   return (
     <form
+      ref={form}
+      onPaste={(event) => {
+        const { files, types } = event.clipboardData;
+        // Copied from a document, there is often a picture of the text too.
+        if (!canAddPhotos || files.length === 0 || types.includes("text/plain")) return;
+        event.preventDefault();
+        photos.add([...files]);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -210,42 +232,79 @@ export function Composer({
           ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}, up and down to choose`
           : ""}
       </p>
-      <div className="flex items-end gap-2 rounded-lg border border-rule-control bg-ground p-1.5 pl-3.5 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink">
-        <textarea
-          ref={field}
-          rows={1}
-          value={draft.text}
-          onChange={({ target }) => {
-            const next = editDraft(draft, target.value, target.selectionStart);
-            change(next);
-            setCaret(target.selectionStart);
-            setActive(0);
-            if (findSearch(next, target.selectionStart)?.start !== closedAt) setClosedAt(null);
-            if (target.value.trim()) onTyped?.();
-          }}
-          onSelect={({ currentTarget }) => setCaret(currentTarget.selectionStart)}
-          onKeyDown={onKeyDown}
-          onBlur={() => setClosedAt(search?.start ?? null)}
-          aria-label={editing ? "Edit message" : label}
-          aria-invalid={left < 0}
-          aria-describedby={left <= 200 ? `${id}-left` : undefined}
-          aria-autocomplete="list"
-          aria-controls={isOpen ? `${id}-list` : undefined}
-          aria-activedescendant={isOpen ? `${id}-${chosen}` : undefined}
-          placeholder={label}
-          enterKeyHint="send"
-          className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-1.5 text-base outline-none placeholder:text-ink-3"
-        />
-        {!editing && (
-          <button
-            type="submit"
-            aria-label="Send"
-            className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
-          >
-            <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />
-          </button>
-        )}
+      <div
+        className={`rounded-lg border bg-ground p-1.5 pl-3.5 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink ${
+          photos.isOver ? "border-dashed border-club-ink" : "border-rule-control"
+        }`}
+      >
+        {photos.isOver && <p className="py-2 text-sm-strong text-club-ink">Drop your photos to add them</p>}
+        {photos.chosen.length > 0 && <ChosenPhotos photos={photos} onDone={() => field.current?.focus()} />}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={field}
+            rows={1}
+            value={draft.text}
+            onChange={({ target }) => {
+              const next = editDraft(draft, target.value, target.selectionStart);
+              change(next);
+              setCaret(target.selectionStart);
+              setActive(0);
+              if (findSearch(next, target.selectionStart)?.start !== closedAt) setClosedAt(null);
+              if (target.value.trim()) onTyped?.();
+            }}
+            onSelect={({ currentTarget }) => setCaret(currentTarget.selectionStart)}
+            onKeyDown={onKeyDown}
+            onBlur={() => setClosedAt(search?.start ?? null)}
+            aria-label={editing ? "Edit message" : label}
+            aria-invalid={left < 0}
+            aria-describedby={left <= 200 ? `${id}-left` : undefined}
+            aria-autocomplete="list"
+            aria-controls={isOpen ? `${id}-list` : undefined}
+            aria-activedescendant={isOpen ? `${id}-${chosen}` : undefined}
+            placeholder={label}
+            enterKeyHint="send"
+            className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none self-center bg-transparent py-1.5 text-base outline-none placeholder:text-ink-3"
+          />
+          {canAddPhotos && (
+            <>
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                accept={IMAGE_TYPES.join()}
+                onChange={({ target }) => {
+                  photos.add([...target.files!]);
+                  // Or choosing the same one again would do nothing.
+                  target.value = "";
+                  field.current?.focus();
+                }}
+              />
+              <button
+                type="button"
+                aria-label="Add photos"
+                title="Add photos"
+                onClick={() => picker.current?.click()}
+                className="focus-ring grid size-11 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-card tablet:size-9"
+              >
+                <ImagePlus aria-hidden size={20} strokeWidth={1.75} />
+              </button>
+            </>
+          )}
+          {!editing && (
+            <button
+              type="submit"
+              aria-label="Send"
+              className="focus-ring grid size-11 shrink-0 place-items-center rounded-md bg-club text-on-club transition-colors duration-180 hover:bg-club-active tablet:size-9"
+            >
+              <SendHorizontal aria-hidden size={18} strokeWidth={1.75} />
+            </button>
+          )}
+        </div>
       </div>
+      <p role="alert" className={photos.problem ? "pt-1.5 text-sm text-danger" : "sr-only"}>
+        {photos.problem}
+      </p>
       {editing && (
         <div className="flex flex-wrap items-center gap-x-4 pt-1 text-sm-strong">
           <button type="submit" aria-disabled={saving === "saving"} className={LINK_BUTTON}>
