@@ -12,6 +12,8 @@ BEGIN
   RAISE EXCEPTION 'The table was never free' USING ERRCODE = 'lock_not_available';
 END $$;
 --> statement-breakpoint
+-- Checking every row under this lock is fine because the live table is small. A big one would need NOT VALID here, and a
+-- second step that validates it.
 ALTER TABLE "messages" DROP CONSTRAINT "body_length";--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "body_length" CHECK (case when "messages"."deleted_at" is null then length("messages"."body") <= 4000 else "messages"."body" = '' end);
 --> statement-breakpoint
@@ -59,7 +61,8 @@ BEGIN
     END IF;
   END IF;
 
-  IF content = '' AND cardinality(photos) = 0 THEN
+  -- The length of a missing list isn't 0 but null, which would pass every check here.
+  IF photos IS NULL OR (content = '' AND cardinality(photos) = 0) THEN
     RAISE EXCEPTION 'A message needs text or a photo' USING ERRCODE = 'check_violation';
   END IF;
   -- Their own, from here and in no message yet. The clean-up of unsent ones locks the same rows, so one of the two sees

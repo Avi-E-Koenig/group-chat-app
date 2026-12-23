@@ -1,4 +1,4 @@
-import { readImageFile } from "@/lib/domain/image-file";
+import { type ImageFile, readImageFile } from "@/lib/domain/image-file";
 import { type ImageType, imageTypeOf } from "@/lib/domain/image-type";
 import { isAsPlanned, VERSIONS } from "@/lib/domain/photo";
 import type { NewPhoto } from "@/lib/source/photos";
@@ -7,6 +7,8 @@ import type { NewPhoto } from "@/lib/source/photos";
 type Problem = { problem: string };
 
 const UNREADABLE = "couldn’t be opened.";
+/** What the best phone cameras take. A small file can hold far more, and opening that could end the page. */
+const MAX_PIXELS = 8192 * 6144;
 
 /** Makes the two versions of a photo that get stored. */
 export async function preparePhoto(file: File): Promise<Omit<NewPhoto, "key"> | Problem> {
@@ -14,6 +16,9 @@ export async function preparePhoto(file: File): Promise<Omit<NewPhoto, "key"> | 
   const type = imageTypeOf(new Uint8Array(await file.slice(0, 32).arrayBuffer()));
   if (!type) return { problem: "isn’t a photo that works here. Choose a JPEG, PNG, WebP or GIF." };
   if (file.size > VERSIONS.full.maxBytes) return { problem: "is larger than 10 MB." };
+  const read = readImageFile(new Uint8Array(await file.arrayBuffer()));
+  if (!read) return { problem: UNREADABLE };
+  if (read.width * read.height > MAX_PIXELS) return { problem: "is larger than 50 megapixels." };
   const url = URL.createObjectURL(file);
   try {
     // An element rather than `createImageBitmap`: it turns the photo the way the phone was held, everywhere.
@@ -21,7 +26,7 @@ export async function preparePhoto(file: File): Promise<Omit<NewPhoto, "key"> | 
     image.src = url;
     await image.decode();
     const preview = await redraw(image, VERSIONS.preview.maxSide);
-    if (type === "image/gif") return (await keepGif(file, image, preview)) ?? { problem: UNREADABLE };
+    if (type === "image/gif") return keepGif(file, read, image, preview) ?? { problem: UNREADABLE };
     const full = await redraw(image, VERSIONS.full.maxSide);
     return { type: "image/jpeg", width: full.width, height: full.height, full: full.blob, preview: preview.blob };
   } catch {
@@ -34,10 +39,10 @@ export async function preparePhoto(file: File): Promise<Omit<NewPhoto, "key"> | 
 type Drawn = { blob: Blob; width: number; height: number };
 
 /** Redrawing would stop it, so the file stays as it is. The server refuses the same ones. */
-async function keepGif(file: File, { naturalWidth: width, naturalHeight: height }: HTMLImageElement, preview: Drawn) {
+function keepGif(file: File, read: ImageFile, image: HTMLImageElement, preview: Drawn) {
+  const { naturalWidth: width, naturalHeight: height } = image;
   const type: ImageType = "image/gif";
   const full = new Blob([file], { type });
-  const read = readImageFile(new Uint8Array(await file.arrayBuffer()));
   if (!isAsPlanned(read, { type, bytes: full.size }, "full")) return null;
   return { type, width, height, full, preview: preview.blob };
 }

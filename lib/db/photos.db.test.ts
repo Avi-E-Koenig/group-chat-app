@@ -675,6 +675,8 @@ describe("sending with photos", () => {
     const raw = (call: string) => runAs(db.app, "ann", (tx) => tx.execute(sql.raw(`SELECT * FROM access.${call}`)));
     for (const call of [
       "send_with_photos('open', uuidv7(), '', NULL, '{}', '{}')",
+      "send_with_photos('open', uuidv7(), '', NULL, NULL, '{}')",
+      "send_with_photos('open', uuidv7(), 'hello', NULL, NULL, NULL)",
       "send_message('open', uuidv7(), '', NULL)",
       "send_message('open', uuidv7(), '')",
       "edit_message('m_open', '')",

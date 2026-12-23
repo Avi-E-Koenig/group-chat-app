@@ -270,3 +270,32 @@ it("doesn't find photos by their descriptions, nor a message without text", asyn
   const backend = createGuestBackend(guest, fakeTab().visibility, () => () => {});
   expect(await backend.searchMessages("run", "bridge", null)).toEqual({ hits: [], hasMore: false });
 });
+
+it("keeps no photo of a message or a channel that is gone", async () => {
+  const guest = createGuestBackend(
+    data(),
+    { isVisible: () => true, onChange: () => () => {} } as never,
+    () => () => {},
+  );
+  const photos = guest.photos!;
+  const channel = await guest.clubs.createChannel("run", { name: "mud", topic: "", isPrivate: false } as never);
+  const { channelId } = channel as { channelId: string };
+  const post = async (id: string, channelId: string) => {
+    const file = new Blob(["x"], { type: "image/jpeg" });
+    const photo = { key: id, type: "image/jpeg" as const, width: 1, height: 1, full: file, preview: file };
+    await photos.upload(channelId, photo, { signal: new AbortController().signal, onProgress() {} });
+    await guest.send({ channelId, clientMsgId: `m-${id}`, body: "", photos: [{ id }] });
+  };
+  await post("a", "open");
+  await post("b", "open");
+  await post("c", channelId);
+  const held = async () => {
+    const answer = (await photos.links(["a", "b", "c"], "full")) as { links: { id: string; url: string }[] };
+    return answer.links.filter(({ url }) => url.startsWith("blob:")).map(({ id }) => id);
+  };
+  expect(await held()).toEqual(["a", "b", "c"]);
+  await guest.remove({ channelId: "open", id: "m-a" });
+  expect(await held()).toEqual(["b", "c"]);
+  await guest.clubs.deleteChannel(channelId);
+  expect(await held()).toEqual(["b"]);
+});

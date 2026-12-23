@@ -70,9 +70,32 @@ export function createMemberBackend({ viewerId, onSignedOut, photosOn }: Options
       }
     }
   }
+  /** Both files are there, but no answer has said that they are checked. Trying again only asks for that. */
+  const uploaded = new WeakMap<NewPhoto, string>();
+  async function confirmUploaded(photo: NewPhoto, uploadId: string, signal: AbortSignal): Promise<Photo> {
+    try {
+      const done = await confirm(uploadId, signal);
+      uploaded.delete(photo);
+      return done;
+    } catch (error) {
+      // These need another upload.
+      const isRefused = error instanceof PhotoRefused && ["not-uploaded", "not-a-photo"].includes(error.refusal);
+      if (isRefused || error instanceof NoAccess) uploaded.delete(photo);
+      throw error;
+    }
+  }
   type UploadOptions = { signal: AbortSignal; onProgress: (bytes: number) => void };
   async function upload(channelId: string, photo: NewPhoto, { signal, onProgress }: UploadOptions): Promise<Photo> {
     const { full, preview } = photo;
+    const earlier = uploaded.get(photo);
+    if (earlier !== undefined) {
+      try {
+        return await confirmUploaded(photo, earlier, signal);
+      } catch (error) {
+        // Too old by now. If it is the channel that is gone, the next request says so.
+        if (!(error instanceof NoAccess)) throw error;
+      }
+    }
     const planned = ({ type, size }: Blob) => ({ type, bytes: size });
     const files = { full: planned(full), preview: planned(preview) };
     type Plan = { uploadId: string; full: string; preview: string };
@@ -87,7 +110,8 @@ export function createMemberBackend({ viewerId, onSignedOut, photosOn }: Options
         },
       });
     await Promise.all([put("full"), put("preview")]);
-    return confirm(to.uploadId, signal);
+    uploaded.set(photo, to.uploadId);
+    return confirmUploaded(photo, to.uploadId, signal);
   }
 
   return {

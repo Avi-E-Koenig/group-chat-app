@@ -125,6 +125,21 @@ it("forgets the photos of a channel they are no longer in, also one still on its
   await expect(fetch(url)).rejects.toThrow();
 });
 
+it("lets go of the oldest when it holds too much, but not of what is looked at", async () => {
+  const large = () => Object.defineProperty(blob(), "size", { value: 100 * 1024 * 1024 });
+  const { watch, status, download } = setUp({ download: vi.fn(async () => large()) });
+  const stop = watch("a");
+  watch("b");
+  await pass();
+  expect([status("a"), status("b")]).toEqual(["ready", "ready"]);
+  stop();
+  expect([status("a"), status("b")]).toEqual(["loading", "ready"]);
+  watch("a");
+  await pass();
+  expect(status("a")).toBe("ready");
+  expect(download).toHaveBeenCalledTimes(3);
+});
+
 it("reports the progress, and uploads only what is missing on the next attempt", async () => {
   const { photos, upload } = setUp();
   const seen: (number | null)[] = [];

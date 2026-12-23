@@ -68,10 +68,10 @@ export function Composer({
   const field = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const photos = useChosenPhotos(canAddPhotos, form);
-  const mustWait = isWaiting || photos.isPreparing;
   /** They pressed Send while it or a photo wasn't ready, and changed nothing since. */
   const isQueued = useRef(false);
+  const photos = useChosenPhotos(canAddPhotos, form, () => (isQueued.current = false));
+  const mustWait = isWaiting || photos.isPreparing;
   /** Where the caret goes after a name was filled in. */
   const nextCaret = useRef<number | null>(initial.text.length || null);
 
@@ -117,7 +117,10 @@ export function Composer({
   function send() {
     if (left < 0 || saving === "saving") return;
     if (body === "" && photos.chosen.length === 0 && !editing?.mayBeEmpty) return;
-    if (mustWait) return void (isQueued.current = true);
+    if (mustWait) {
+      isQueued.current = true;
+      return photos.forgetProblem();
+    }
     if (editing) return void save(editing);
     onSend(body, photos.take());
     change(EMPTY_DRAFT);

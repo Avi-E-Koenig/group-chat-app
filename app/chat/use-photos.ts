@@ -31,17 +31,18 @@ export function usePhotoViews(ids: readonly string[], version: Version, isWanted
   return read();
 }
 
-const NEAR = "800px 0px";
+/** What a photo adds below it when it fails must not move it out of reach again, so it leaves later than it comes. */
+const [COMES, LEAVES] = ["800px 0px", "1600px 0px"];
 
-/** True once the element has come close to the visible part of its list. */
+/** Whether the element is close to the visible part of its list. */
 export function useNear(element: RefObject<HTMLElement | null>): boolean {
   const [isNear, setIsNear] = useState(false);
   useEffect(() => {
-    if (isNear || !element.current) return;
+    if (!element.current) return;
     const root = element.current.closest("[data-scroller]");
-    const observer = new IntersectionObserver((entries) => entries.at(-1)!.isIntersecting && setIsNear(true), {
+    const observer = new IntersectionObserver((entries) => setIsNear(entries.at(-1)!.isIntersecting), {
       root,
-      rootMargin: NEAR,
+      rootMargin: isNear ? LEAVES : COMES,
     });
     observer.observe(element.current);
     return () => observer.disconnect();

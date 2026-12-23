@@ -337,7 +337,10 @@ export function MessageList({
   };
   function closeViewer({ key, index }: NonNullable<typeof viewing>) {
     setViewing(null);
-    find(key)?.querySelector<HTMLElement>(`[data-photo="${index}"]`)?.focus();
+    // One that failed meanwhile is no button any more.
+    const button = find(key)?.querySelector<HTMLElement>(`[data-photo="${index}"]`);
+    if (button) button.focus();
+    else focusMessage(key);
   }
 
   function closeAsked() {

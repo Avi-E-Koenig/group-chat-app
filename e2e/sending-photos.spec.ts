@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { readImageFile } from "../lib/domain/image-file";
-import { app1, exif, GPS } from "../lib/domain/image-testing";
+import { app1, exif, GPS, png } from "../lib/domain/image-testing";
 import { choose, replyTo } from "./actions";
 import { signUp } from "./mailbox";
 import { stayOffline } from "./offline";
@@ -161,9 +161,85 @@ test.describe("as a guest", () => {
     const large = Buffer.concat([await readFile(RUNNERS), Buffer.alloc(10 * 1024 * 1024)]);
     await pick(page, { name: "large.jpg", mimeType: "image/jpeg", buffer: large });
     await expect(alert).toHaveText("large.jpg is larger than 10 MB.");
+    // A few bytes that would take more than a gigabyte once opened.
+    await pick(page, { name: "huge.png", mimeType: "image/png", buffer: Buffer.from(png(20_000, 20_000)) });
+    await expect(alert).toHaveText("huge.png is larger than 50 megapixels.");
     await pick(page, [RUNNERS, RUNNERS, RUNNERS, RUNNERS, RUNNERS]);
     await expect(alert).toHaveText("A message can have up to 4 photos.");
     await areReady(page, 4);
+  });
+
+  test("sends once a photo is ready, but not when they have changed the photos since", async ({ page }) => {
+    // Photos stay in preparation until this is let go.
+    const hold = () =>
+      page.evaluate(() => {
+        const decode = HTMLImageElement.prototype.decode;
+        const held = new Promise<void>((resolve) => Object.assign(window, { letGo: resolve }));
+        HTMLImageElement.prototype.decode = async function () {
+          await held;
+          HTMLImageElement.prototype.decode = decode;
+          return decode.call(this);
+        };
+      });
+    const letGo = () => page.evaluate(() => (window as unknown as { letGo: () => void }).letGo());
+    const send = () => page.getByRole("button", { name: "Send" }).click();
+    const description = page.getByRole("textbox", { name: "Description of photo 1" });
+
+    await hold();
+    await pick(page, RUNNERS);
+    await send();
+    await expect(chosen(page)).toHaveCount(1);
+    await letGo();
+    await expect(chosen(page)).toHaveCount(0);
+    await expect(photosOf(last(page))).toHaveCount(1);
+
+    const sent = page.getByRole("article").locator("[data-photo]");
+    const before = await sent.count();
+    const changes = [
+      () => pick(page, BOOK),
+      () => page.getByRole("button", { name: "Remove photo 2" }).click(),
+      () => description.fill("Runners"),
+    ];
+    for (const [index, change] of changes.entries()) {
+      await pick(page, RUNNERS);
+      await areReady(page, 1);
+      await hold();
+      await pick(page, index === 1 ? [BOOK, RUNNERS] : BOOK);
+      await send();
+      await change();
+      await letGo();
+      await areReady(page, index === 0 ? 3 : 2);
+      // Time for a message that shouldn't come.
+      await page.waitForTimeout(200);
+      for (let left = await chosen(page).count(); left > 0; left--) {
+        await page.getByRole("button", { name: "Remove photo 1" }).click();
+      }
+      expect(await sent.count()).toBe(before);
+    }
+  });
+
+  test("a photo that fails while it is open is described, and the focus goes back to its message", async ({ page }) => {
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => (fail = resolve));
+    await page.route("**/photos/*.jpg", async (route) => {
+      await held;
+      await route.abort();
+    });
+    await page.reload();
+    const message = page.getByRole("article").filter({ hasText: "From the summer, when we still had the light" });
+    await message.scrollIntoViewIfNeeded();
+    await message.locator("[data-photo]").click();
+    await expect(viewer(page).getByRole("status").first()).toHaveText("Loading the photo…");
+    fail();
+    await expect(viewer(page).getByRole("status").first()).toHaveText("The photo didn’t load.", { timeout: 15_000 });
+    await expect(viewer(page).getByRole("img")).toHaveCount(0);
+    const words = viewer(page).getByText("A group of runners on a riverside path at sunset", { exact: true });
+    await expect(words).toBeVisible();
+    await expect(words).toHaveAttribute("aria-hidden", "false");
+    await axe(page);
+    await expect(message.locator("[data-photo]")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(message).toBeFocused();
   });
 
   test("keeps the shape of a drawing without a background, and puts it on white", async ({ page }) => {
@@ -340,6 +416,36 @@ test.describe("as a member", () => {
     await axe(page);
     await last(page).getByRole("button", { name: "Delete" }).click();
     await expect(page.getByRole("article")).toHaveCount(count);
+    await page.context().close();
+  });
+
+  test("lets go of a photo that is far away, and takes it up again on the way back", async ({ browser }) => {
+    const page = await join(browser, "Sasha");
+    await pick(page, RUNNERS);
+    await areReady(page, 1);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(last(page).getByRole("progressbar")).toHaveCount(0);
+    await field(page).fill(Array.from({ length: 150 }, (_, line) => `Line ${line}`).join("\n"));
+    await page.keyboard.press("Enter");
+    await expect(last(page)).toContainText("Line 149");
+    await expect(last(page)).not.toContainText("Sending");
+    let asked = 0;
+    await page.route("**/api/photos/links", (route) => {
+      asked++;
+      return route.fulfill({ json: { links: [] } });
+    });
+    await page.reload();
+    await expect(last(page)).toBeInViewport();
+    const scrollTo = (top: number) =>
+      page.locator("[data-scroller]").evaluate((list, top) => list.scrollTo({ top }), top);
+    for (const times of [1, 2]) {
+      await scrollTo(0);
+      await expect.poll(() => asked).toBe(times);
+      await expect(page.getByText("A photo didn’t load.")).toBeInViewport();
+      await scrollTo(100_000);
+      await page.waitForTimeout(300);
+    }
+    expect(asked).toBe(2);
     await page.context().close();
   });
 

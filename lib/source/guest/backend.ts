@@ -81,6 +81,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     onGone(channelId) {
       leaveThreads(channelId);
       messages.delete(channelId);
+      for (const [id, photo] of ownPhotos) if (photo.channelId === channelId) ownPhotos.delete(id);
     },
     onJoin(channelId) {
       // Coming back doesn't bring old marks back.
@@ -365,8 +366,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       if ((!body && !hasPhotos) || body.length > MAX_BODY) throw new RangeError("Too long, or empty");
       return change(channelId, id, { body, edited: true });
     },
-    remove: async ({ channelId, id }) =>
-      change(channelId, id, { body: "", deleted: true, reactions: undefined, photos: undefined }),
+    async remove({ channelId, id }) {
+      const photos = rowsOf(channelId).find((row) => row.id === id)?.photos ?? [];
+      const row = change(channelId, id, { body: "", deleted: true, reactions: undefined, photos: undefined });
+      for (const photo of photos) ownPhotos.delete(photo.id);
+      return row;
+    },
     async react({ channelId, id, emoji, on }) {
       const row = rowsOf(channelId).find((item) => item.id === id && !item.deleted);
       if (!row || guestClubs.isClosed(channelId)) throw new NoAccess();

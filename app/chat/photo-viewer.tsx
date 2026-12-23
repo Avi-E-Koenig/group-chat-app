@@ -21,9 +21,9 @@ export function PhotoViewer({ photos, alts, index, onIndex, caption, onClose }: 
   const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const { id, type } = photos[index]!;
   const full = usePhotoViews([id], "full", true)[0]!;
-  // Usually here already, and shown until the large one is.
+  // Usually here already, and shown until the large one is, or instead of it.
   const preview = usePhotoViews([id], "preview", false)[0]!;
-  const shown = full.status === "ready" ? full : full.status === "loading" && preview.status === "ready" && preview;
+  const shown = full.status === "ready" ? full : preview.status === "ready" ? preview : null;
   const hasMore = photos.length > 1;
   const place = `Photo ${index + 1} of ${photos.length}`;
 
@@ -130,8 +130,8 @@ export function PhotoViewer({ photos, alts, index, onIndex, caption, onClose }: 
           tabIndex={-1}
           className="max-h-32 min-h-14 shrink-0 overflow-y-auto px-4 py-4 text-center text-base break-words tablet:px-6"
         >
-          {/* The picture says the same. */}
-          <span aria-hidden>{photos[index]!.description}</span>
+          {/* A picture says the same to a screen reader. */}
+          <span aria-hidden={shown !== null}>{shown ? photos[index]!.description : alts[index]}</span>
         </p>
         <p role="status" className="sr-only">
           {hasMore ? `${place}: ${alts[index]}` : ""}

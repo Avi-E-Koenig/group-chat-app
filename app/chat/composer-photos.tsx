@@ -13,8 +13,11 @@ type Chosen = {
   description: string;
 };
 
-/** The photos in the message field. `form` is what they can be pasted into, and the conversation around it takes drops. */
-export function useChosenPhotos(isOn: boolean, form: RefObject<HTMLFormElement | null>) {
+/**
+ * The photos in the message field. `form` is what they can be pasted into, and the conversation around it takes drops.
+ * `onChange` is for what they change themselves, not for a photo that has become ready.
+ */
+export function useChosenPhotos(isOn: boolean, form: RefObject<HTMLFormElement | null>, onChange: () => void) {
   const [chosen, setChosen] = useState<Chosen[]>([]);
   const [problem, setProblem] = useState("");
   const [isOver, setIsOver] = useState(false);
@@ -31,6 +34,7 @@ export function useChosenPhotos(isOn: boolean, form: RefObject<HTMLFormElement |
     update(current.current.map((item) => (item.key === key ? { ...item, ...changes } : item)));
 
   function add(files: File[]) {
+    onChange();
     const room = MAX_PHOTOS - current.current.length;
     setProblem(files.length > room ? `A message can have up to ${MAX_PHOTOS} photos.` : "");
     const added = files.slice(0, room).map((file) => ({ file, key: crypto.randomUUID() }));
@@ -104,8 +108,16 @@ export function useChosenPhotos(isOn: boolean, form: RefObject<HTMLFormElement |
     isOver,
     isPreparing: chosen.some(({ photo }) => !photo),
     add,
-    remove: (key: string) => clear(current.current.filter((item) => item.key === key)),
-    describe: (key: string, description: string) => change(key, { description }),
+    remove(key: string) {
+      onChange();
+      clear(current.current.filter((item) => item.key === key));
+    },
+    describe(key: string, description: string) {
+      onChange();
+      change(key, { description });
+    },
+    /** They have seen the problem, and go on without that photo. */
+    forgetProblem: () => setProblem(""),
     /** For the message, and the field is empty again. */
     take(): NewPhoto[] {
       const photos = current.current.flatMap(({ key, photo, description }): NewPhoto[] =>
