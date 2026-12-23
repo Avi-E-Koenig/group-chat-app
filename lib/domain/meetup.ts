@@ -17,6 +17,8 @@ export type Meetup = {
   /** Only when it's canceled. */
   canceledReason: string | null;
   rev: number;
+  /** When the latest change was that the viewer was told of and hasn't seen, to this one or an earlier one here. */
+  newsAt?: string;
 };
 
 /** What someone fills in. */
@@ -42,6 +44,13 @@ export const MEETUP_REFUSALS = {
 };
 export type MeetupRefusal = keyof typeof MEETUP_REFUSALS;
 export type MeetupEntry = { channelId: string } | { refusal: MeetupRefusal };
+
+/** With this person going or not. The same object if nothing changes. New ones come last, as in the database. */
+export function withAnswer(meetup: Meetup, personId: string, on: boolean): Meetup {
+  if (meetup.goingIds.includes(personId) === on) return meetup;
+  const others = meetup.goingIds.filter((id) => id !== personId);
+  return { ...meetup, goingIds: on ? [...others, personId] : others };
+}
 
 /** What to call the measure, and what one looks like. */
 export function measureOf(crest: string): { label: string; example: string } {

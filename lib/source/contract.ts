@@ -376,6 +376,31 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(meetup()!.id).not.toBe(id);
     });
 
+    it("shows the viewer's own answer at once, and keeps it", async () => {
+      const { source, channelId } = await setUp();
+      const { clubs, viewerId } = source;
+      const meetup = () =>
+        clubs
+          .getHome()
+          .clubs.flatMap(({ channels }) => channels.filter(isOpen))
+          .find(({ id }) => id === channelId)!.meetup!;
+      await clubs.planMeetup(channelId, inDays(3));
+      const { id } = meetup();
+      const leaving = clubs.setGoing(id, false);
+      expect(meetup().goingIds).toEqual([]);
+      expect(await leaving).toHaveProperty("channelId", channelId);
+      expect(meetup()).toMatchObject({ goingIds: [], rev: 1 });
+      // Pressed twice, quickly.
+      await Promise.all([clubs.setGoing(id, true), clubs.setGoing(id, false)]);
+      expect(meetup().goingIds).toEqual([]);
+      await clubs.setGoing(id, true);
+      expect(meetup().goingIds).toEqual([viewerId]);
+      await clubs.cancelMeetup(id, "Storm");
+      expect(await clubs.setGoing(id, false)).toEqual({ refusal: "canceled" });
+      expect(meetup().goingIds).toEqual([viewerId]);
+      expect(await clubs.setGoing("no-such-meetup", true)).toBeNull();
+    });
+
     it("plans nothing in a channel the viewer isn't in", async () => {
       const { source, forbiddenId } = await setUp();
       expect(await source.clubs.planMeetup(forbiddenId, inDays(3))).toBeNull();

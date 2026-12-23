@@ -59,6 +59,8 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       editMeetup: (meetupId, details) => write("PATCH", `/api/meetups/${encodeURIComponent(meetupId)}`, details),
       cancelMeetup: (meetupId, reason) =>
         write("POST", `/api/meetups/${encodeURIComponent(meetupId)}/cancel`, { reason }),
+      setGoing: (meetupId, on) => write("PUT", `/api/meetups/${encodeURIComponent(meetupId)}/going`, { on }),
+      seeMeetups: (channelId, upTo) => write("POST", `${pathOf(channelId)}/meetup/seen`, { upTo }),
       editProfile: (details) => write("PATCH", "/api/profile", details),
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),

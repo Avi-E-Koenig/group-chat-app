@@ -1,6 +1,6 @@
-import type { GivenRole, Home, Row } from "../domain/chat.ts";
+import { type GivenRole, type Home, isOpen, type Row } from "../domain/chat.ts";
 import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
-import type { MeetupDetails, MeetupEntry } from "../domain/meetup.ts";
+import { type MeetupDetails, type MeetupEntry, withAnswer } from "../domain/meetup.ts";
 import type { ProfileDetails } from "../domain/profile.ts";
 
 export type ClubsBackend = {
@@ -25,6 +25,10 @@ export type ClubsBackend = {
   /** Until it starts, by those who may. */
   editMeetup: (meetupId: string, details: MeetupDetails) => Promise<MeetupEntry>;
   cancelMeetup: (meetupId: string, reason: string) => Promise<MeetupEntry>;
+  /** Whether the viewer is going, until it starts. Safe to repeat. */
+  setGoing: (meetupId: string, on: boolean) => Promise<MeetupEntry>;
+  /** The viewer has the channel's meet-up in front of them, with the change from `newsAt`. */
+  seeMeetups: (channelId: string, newsAt: string) => Promise<unknown>;
   /** The viewer's own. */
   editProfile: (details: ProfileDetails) => Promise<unknown>;
   /** To someone in the club, which starts a conversation if they have none there. Stores a `clientMsgId` once. */
@@ -51,6 +55,9 @@ export type ClubsStore = {
   planMeetup: (...args: Parameters<ClubsBackend["planMeetup"]>) => Promise<MeetupEntry | null>;
   editMeetup: (...args: Parameters<ClubsBackend["editMeetup"]>) => Promise<MeetupEntry | null>;
   cancelMeetup: (...args: Parameters<ClubsBackend["cancelMeetup"]>) => Promise<MeetupEntry | null>;
+  /** Shows at once, and goes back if it didn't work. Only the last of several quick answers counts. */
+  setGoing: (meetupId: string, on: boolean) => Promise<MeetupEntry | null>;
+  seeMeetups: (channelId: string, newsAt: string) => Promise<boolean>;
   editProfile: (details: ProfileDetails) => Promise<boolean>;
   sendDirect: (...args: Parameters<ClubsBackend["sendDirect"]>) => Promise<ChannelEntry | null>;
 };
@@ -62,10 +69,40 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
   const listeners = new Set<() => void>();
   /** The newest message, by channel and author, that made us look for someone who isn't in the club. */
   const looked = new Map<string, number>();
+  /** Answers on their way, by meet-up: whether the viewer wants to be going. */
+  const answers = new Map<string, { on: boolean; done?: Promise<MeetupEntry | null> }>();
+  /** `home` with those answers in it. */
+  let shown = home;
   let running: Promise<boolean> | null = null;
   let next: Promise<boolean> | null = null;
   let failures = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function publish() {
+    shown = [...answers].reduce((all, [meetupId, { on }]) => answered(all, meetupId, viewerId, on), home);
+    for (const listener of listeners) listener();
+  }
+
+  /** One request at a time for a meet-up, or they could arrive in another order. */
+  async function sendAnswer(meetupId: string, answer: { on: boolean }): Promise<MeetupEntry | null> {
+    /** What the server has for certain. */
+    let saved: boolean | undefined;
+    for (;;) {
+      const { on } = answer;
+      const entry = await backend.setGoing(meetupId, on).catch(() => null);
+      if (entry && "channelId" in entry) saved = on;
+      if (answer.on !== on) continue;
+      const isFresh = await refresh();
+      if (answer.on !== on) continue;
+      // It was saved, so it doesn't go back only because we couldn't look.
+      if (!isFresh && saved !== undefined) home = answered(home, meetupId, viewerId, saved);
+      answers.delete(meetupId);
+      publish();
+      // The reply got lost, but not the answer.
+      const channel = isFresh && !entry ? findMeetup(home, meetupId) : undefined;
+      return channel?.meetup?.goingIds.includes(viewerId) === on ? { channelId: channel.id } : entry;
+    }
+  }
 
   async function load(): Promise<boolean> {
     clearTimeout(retryTimer);
@@ -75,7 +112,7 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
       if (JSON.stringify(latest) === JSON.stringify(home)) return true;
       const before = home;
       home = latest;
-      for (const listener of listeners) listener();
+      publish();
       onChange(before);
       return true;
     } catch {
@@ -103,7 +140,7 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
   }
 
   const store: ClubsStore = {
-    getHome: () => home,
+    getHome: () => shown,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -122,6 +159,15 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     planMeetup: (...args) => change<MeetupEntry | null>(() => backend.planMeetup(...args), null),
     editMeetup: (...args) => change<MeetupEntry | null>(() => backend.editMeetup(...args), null),
     cancelMeetup: (...args) => change<MeetupEntry | null>(() => backend.cancelMeetup(...args), null),
+    setGoing(meetupId, on) {
+      const waiting = answers.get(meetupId);
+      const answer: { on: boolean; done?: Promise<MeetupEntry | null> } = waiting ?? { on };
+      answer.on = on;
+      answers.set(meetupId, answer);
+      publish();
+      return (answer.done ??= sendAnswer(meetupId, answer));
+    },
+    seeMeetups: (...args) => change(() => backend.seeMeetups(...args).then(() => true), false),
     editProfile: (details) => change(() => backend.editProfile(details).then(() => true), false),
     sendDirect: (...args) => change<ChannelEntry | null>(() => backend.sendDirect(...args), null),
   };
@@ -148,4 +194,19 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
       if (isNews) void refresh();
     },
   };
+}
+
+const findMeetup = ({ clubs }: Home, meetupId: string) =>
+  clubs.flatMap(({ channels }) => channels.filter(isOpen)).find(({ meetup }) => meetup?.id === meetupId);
+
+/** Not in one that was canceled meanwhile: the answer is about to be refused. */
+function answered(home: Home, meetupId: string, viewerId: string, on: boolean): Home {
+  const clubs = home.clubs.map((club) => {
+    const channels = club.channels.map((channel) => {
+      if (!isOpen(channel) || channel.meetup?.id !== meetupId || channel.meetup.canceledReason !== null) return channel;
+      return { ...channel, meetup: withAnswer(channel.meetup, viewerId, on) };
+    });
+    return channels.some((channel, index) => channel !== club.channels[index]) ? { ...club, channels } : club;
+  });
+  return { ...home, clubs };
 }

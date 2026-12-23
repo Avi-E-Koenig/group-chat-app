@@ -63,9 +63,9 @@ test("counts down, and says went once it has started", async ({ page }) => {
   await expect(row(page)).toContainText(/in 4[45] min/i);
   await page.clock.runFor("10:00");
   await expect(row(page)).toContainText(/in 3[45] min/i);
-  // As if the computer had been asleep.
+  // As if the computer had been asleep. Someone else has said they are going by then.
   await page.clock.fastForward("40:00");
-  await expect(row(page)).toContainText("11 went");
+  await expect(row(page)).toContainText("12 went");
   await expect(row(page).getByRole("button", { name: "Plan the next one" })).toBeVisible();
   await axe(page);
 });
@@ -79,6 +79,28 @@ test("lists who is going, and lets nobody but its organizer or staff change it",
   await expect(dialog.getByRole("button", { name: "Edit" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(row(page).getByRole("button", { name: "11 going" })).toBeFocused();
+});
+
+test("says they're going with one key, reads the count out, and hears of others", async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  const button = row(page).getByRole("button", { name: "I’m going" });
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  await button.press("Space");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(button).toBeFocused();
+  await expect(row(page).getByRole("status")).toHaveText("You’re going. 12 going.");
+  await expect(row(page).getByRole("button", { name: "12 going" })).toBeVisible();
+  await axe(page);
+
+  await row(page).getByRole("button", { name: "12 going" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("list", { name: "Going" }).getByRole("listitem").first()).toContainText("(you)");
+  await page.clock.runFor("00:30");
+  await expect(dialog.getByRole("heading", { name: "13 going" })).toBeVisible();
+  await dialog.getByRole("button", { name: "I’m going" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("You’re not going. 12 going.");
+  await expect(dialog.getByRole("list", { name: "Going" }).getByRole("listitem")).toHaveCount(12);
 });
 
 test("shows each club's next one in the switcher", async ({ page }) => {

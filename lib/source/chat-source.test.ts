@@ -41,6 +41,8 @@ function open(
       planMeetup: vi.fn(),
       editMeetup: vi.fn(),
       cancelMeetup: vi.fn(),
+      setGoing: vi.fn(),
+      seeMeetups: vi.fn(),
       editProfile: vi.fn(),
       sendDirect: vi.fn(),
     },

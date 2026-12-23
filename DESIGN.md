@@ -431,9 +431,9 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 | Canceled | Until someone plans the next one | The day, date and time struck through | "Canceled." and the reason in place of the title; no faces or RSVP; a button to plan the next one |
 | None | No upcoming meet-up | `meetup-row-empty`: a 1.5px `rule-strong` outline | An invitation in `ink-2` and a button to plan one |
 
-Someone whose own clock says something else reads their time after the meet-up's: "19:00 · 20:00 for you" in `text-xs` `ink-2`, or on a line below the title once the header is 420px or narrower. The title and the going count both open the meet-up's details.
+Someone whose own clock says something else reads their time after the meet-up's: "19:00 · 20:00 for you" in `text-xs` `ink-2`, or on a line below the title once the header is 420px or narrower. The title and the going count both open the meet-up's details. The RSVP says "I'm going" either way, with the tick once you are, and is as wide without it. An answer that didn't get through says so in `danger` below the row.
 
-**The meet-up's details.** A dialog, or the sheet on phones: day and time, place, measure, who planned it, and who is going with you first. Whoever may change it has Edit and "Cancel the meet-up" at the bottom. Canceling asks for a reason, which everyone sees.
+**The meet-up's details.** A dialog, or the sheet on phones: day and time, place, measure, who planned it, the RSVP at full width, and who is going with you first. Whoever may change it has Edit and "Cancel the meet-up" at the bottom. Canceling asks for a reason, which everyone sees.
 
 **Planning a meet-up.** Title, date and start time side by side, place, the club's measure and the time zone, which starts as the planner's own. The measure's label and example follow the crest ("Distance", like "8.2 km"). What the database refuses is said above the buttons, and everything they filled in stays.
 

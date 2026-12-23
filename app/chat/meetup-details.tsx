@@ -7,6 +7,7 @@ import { Field } from "@/app/ui/field";
 import type { Club, OpenChannel, Person } from "@/lib/domain/chat";
 import { MAX_REASON, mayManage, type Meetup, MEETUP_REFUSALS, type MeetupLook, parseReason } from "@/lib/domain/meetup";
 import type { ChatSource } from "@/lib/source/chat-source";
+import { type GoingAnswer, GoingButton, GoingStatus } from "./going";
 import { MeetupForm } from "./meetup-form";
 import { FORMER_MEMBER, PeopleList, PersonRow } from "./people-list";
 
@@ -17,19 +18,21 @@ type Props = {
   people: ReadonlyMap<string, Person>;
   meetup: Meetup;
   look: MeetupLook;
+  answer: GoingAnswer;
   /** It's a different one now, or canceled. */
   onDone: () => void;
   onClose: () => void;
 };
 
 /** Everything about a meet-up, and what can be done to it. From the bottom on a phone. */
-export function MeetupDetails({ source, club, channel, people, meetup, look, onDone, onClose }: Props) {
+export function MeetupDetails({ source, club, channel, people, meetup, look, answer, onDone, onClose }: Props) {
   const [view, setView] = useState<"details" | "edit" | "cancel">("details");
   const [isSheet] = useState(() => !window.matchMedia("(min-width: 47.5rem)").matches);
   const { viewerId, clubs } = source;
   const organizer = (meetup.organizerId && people.get(meetup.organizerId)) || FORMER_MEMBER;
   const went = look.state === "went";
-  const mayChange = !went && look.state !== "canceled" && mayManage(club, channel, meetup, viewerId);
+  const isAhead = !went && look.state !== "canceled";
+  const mayChange = isAhead && mayManage(club, channel, meetup, viewerId);
   const going = meetup.goingIds
     .toSorted((a, b) => Number(b === viewerId) - Number(a === viewerId))
     .map((id) => people.get(id) ?? { ...FORMER_MEMBER, id });
@@ -69,6 +72,8 @@ export function MeetupDetails({ source, club, channel, people, meetup, look, onD
             <p>{meetup.measure}</p>
             <p>Planned by {meetup.organizerId === viewerId ? "you" : organizer.name}</p>
           </div>
+          {isAhead && <GoingButton answer={answer} className="min-h-12 w-full" />}
+          <GoingStatus said={answer.said} />
           <h3 className="border-t border-rule pt-4 text-sm-strong">
             {meetup.goingIds.length} {went ? "went" : "going"}
           </h3>
