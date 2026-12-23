@@ -60,6 +60,9 @@ function imageUrl(raw: string | undefined, base: URL): URL | null {
   return url?.protocol === "https:" ? url : null;
 }
 
+/** What a head can hold. Anything else starts the body, also when the page never says so. */
+const HEAD = new Set(["html", "head", "title", "meta", "link", "script", "style", "base", "noscript", "template"]);
+
 /**
  * Reads the head of a page and stops at its body. What people wrote on the page is there, and it may not choose the
  * card.
@@ -70,14 +73,21 @@ export async function readPage(chunks: AsyncIterable<Uint8Array>, contentType: s
   let inTitle = false;
   let tags = 0;
   let done = false;
+  /** In a "noscript" or a template, which browsers don't show and which may hold anything. */
+  let hidden = 0;
+  const stop = () => {
+    done = true;
+    parser.pause();
+  };
 
   const parser = new Parser(
     {
       onopentag(name, attributes) {
-        if (name === "body" || ++tags > MAX_TAGS) {
-          done = true;
-          parser.pause();
-        } else if (name === "title" && title === undefined) {
+        if (done) return;
+        if (++tags > MAX_TAGS || (!hidden && !HEAD.has(name))) return stop();
+        if (name === "noscript" || name === "template") hidden++;
+        if (hidden) return;
+        if (name === "title" && title === undefined) {
           inTitle = true;
           title = "";
         } else if (name === "meta") {
@@ -91,6 +101,8 @@ export async function readPage(chunks: AsyncIterable<Uint8Array>, contentType: s
       },
       onclosetag(name) {
         if (name === "title") inTitle = false;
+        if (hidden && (name === "noscript" || name === "template")) hidden--;
+        if (name === "head") stop();
       },
     },
     { decodeEntities: true },

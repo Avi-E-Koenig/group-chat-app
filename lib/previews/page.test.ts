@@ -38,6 +38,22 @@ it("isn't fooled by comments, scripts or what people wrote in the body", async (
   expect(page.title).toBeNull();
 });
 
+it.each(["</head>", "<p>Hello", "<div>", "<noscript><img src=x></noscript></head>"])(
+  "takes nothing after %s, when the page leaves out its body tag",
+  async (end) => {
+    const page = await read(
+      `<head><title>Real</title>${end}<meta property="og:title" content="Fake"><title>Fake</title>`,
+    );
+    expect(page.title).toBe("Real");
+  },
+);
+
+it("reads on after a noscript or template in the head", async () => {
+  const page = await read(`<noscript><img src=x><meta property="og:title" content="No"></noscript>
+    <template><p>No</p></template><title>Real</title>`);
+  expect(page.title).toBe("Real");
+});
+
 it("keeps only an https image", async () => {
   const image = async (html: string) => (await read(html)).image?.url.href;
   expect(await image(`<meta property="og:image" content="http://a.example/a.png">`)).toBeUndefined();

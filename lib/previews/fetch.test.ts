@@ -1,3 +1,4 @@
+import { Resolver } from "node:dns/promises";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -138,13 +139,14 @@ const LITERALS = [
 it.each(LITERALS)("refuses %s with the real network, before looking up or connecting", async (url) => {
   const { fetchPreview } = await import("./index.ts");
   const socket = vi.spyOn(net.Socket.prototype, "connect");
+  const lookups = [vi.spyOn(Resolver.prototype, "resolve4"), vi.spyOn(Resolver.prototype, "resolve6")];
   const line = vi.spyOn(console, "info").mockImplementation(() => {});
   try {
     expect(await fetchPreview(url, options)).toEqual({ ok: false, reason: "refused" });
-    expect(socket).not.toHaveBeenCalled();
+    for (const reached of [socket, ...lookups]) expect(reached).not.toHaveBeenCalled();
     expect(line).toHaveBeenCalledOnce();
   } finally {
-    socket.mockRestore();
+    for (const reached of [socket, ...lookups]) reached.mockRestore();
     line.mockRestore();
   }
 });
