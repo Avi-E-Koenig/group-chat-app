@@ -44,3 +44,6 @@ The spike's negative control: one session-level setting, mixed into ordinary tra
 - The guest-data route never reaches the database. Cron uses its own path with narrow grants.
 - Test the Better Auth adapter's actual grants under the `auth` role before relying on the split.
 - Measure latency from Vercel's Frankfurt region in stage 1; the spike timed from Israel.
+  Measured on the live site on 2026-12-24, 25 requests each: a request that checks the session and reads the clubs, the
+  unread counts or Activity takes 45 to 65 ms longer (median) than one that Vercel answers without our code. That covers
+  our code and all of its queries together, so a single query takes less. The app and the database are both in Frankfurt.

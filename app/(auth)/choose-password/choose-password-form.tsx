@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Field } from "@/app/ui/field";
 import { inviteFrom, MIN_PASSWORD } from "@/lib/auth/rules";
 import { ask } from "../ask";
@@ -9,8 +9,11 @@ import { Failure, InviteLink, NextStep, Submit, useLinkToken, useSearch } from "
 /** Where the emailed link leads. Opening it changes nothing, because mail scanners open links by themselves. */
 export function ChoosePasswordForm() {
   const token = useLinkToken();
-  // Opening another link in the same tab changes only what is behind the "#", and must start over.
-  return <Form key={token} token={token} />;
+  // Opening another link in the same tab changes only what is behind the "#", and must start over. The first one is only
+  // known once the scripts run, and must not: that would wipe a password typed before then.
+  const [link, setLink] = useState({ token, nth: 0 });
+  if (token !== link.token) setLink({ token, nth: link.token === null ? link.nth : link.nth + 1 });
+  return <Form key={link.nth} token={token} />;
 }
 
 function Form({ token }: { token: string | null }) {

@@ -179,3 +179,6 @@ Newest last. Quotes are Avi's words (voice-dictated, transcription lightly corre
 - **Claude** checked stage 6 on the live site and closed it (#78). Lighthouse gives the landing page 100 in everything, and the guest clubs on a slow phone 98 for speed.
 - **Avi** asked to split the browser tests over several machines (#80). **Claude** split them by file and not at random, because two runs with the Ably key cut each other off: all live tests stay on the first machine.
 - **Avi** left the README's reflection and ratings to Claude ("Come up with something. You deserve to express yourself"). Both say who wrote them.
+- **Result:** on two machines the browser tests take about 5 minutes, where one took 6.4. Claude had expected under 4.
+- **Claude** looked into a test that failed once during a release, and found a real mistake: a password typed before the page's scripts had started was wiped, and "Save password" then did nothing. Fixed, with a test that types early.
+- **Claude** searched the repo's whole history for the project's keys before it goes public, and found none.

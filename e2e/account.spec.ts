@@ -179,6 +179,21 @@ test("an invite isn't lost by a press before the page is ready", async ({ page }
   await expect(page).toHaveURL(`/sign-up?${new URLSearchParams({ next: invite })}`);
 });
 
+test("a password typed before the page is ready is kept", async ({ page }) => {
+  let start = () => {};
+  const started = new Promise<void>((resolve) => (start = resolve));
+  await page.route("**/_next/static/**/*.js", async (route) => {
+    await started;
+    await route.continue();
+  });
+  await page.goto("/choose-password#token=a", { waitUntil: "commit" });
+  const password = page.getByLabel("New password");
+  await password.fill(PASSWORD);
+  start();
+  await expect(page.getByRole("button", { name: "Save password" })).toBeEnabled();
+  await expect(password).toHaveValue(PASSWORD);
+});
+
 test("a new password signs out every device, and cuts off its open tab", async ({ page, context }) => {
   test.skip(!process.env.ABLY_API_KEY, "needs Ably");
   test.skip(page.viewportSize()!.width < 760, "runs once, because it has one account to connect with");
