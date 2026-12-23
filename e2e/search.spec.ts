@@ -153,6 +153,70 @@ test("looking at an earlier message reads nothing", async ({ page }) => {
   await expect(routes).not.toHaveAccessibleName(/mention/);
 });
 
+test("a reply opened next to its channel doesn't read the channel", async ({ page }) => {
+  test.skip(isPhone(page), "the thread covers the channel there");
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const channels = page.getByRole("navigation", { name: "Lockside Runners channels" });
+  const thursday = channels.getByRole("link", { name: "thursday-run" });
+  const away = () => channels.getByRole("link", { name: "race-day" }).click();
+  await page.goto("/guest/club_run/ch_run_race_day");
+  await expect(thursday).toHaveAccessibleName(/unread/);
+  await openSearch(page);
+  await field(page).fill("dele 5:30");
+  await found(page).first().click();
+  await expect(target(page)).toBeFocused();
+  await expect(messages(page).getByRole("article").last()).toBeInViewport();
+  await page.waitForTimeout(1000);
+  await away();
+  await expect(thursday).toHaveAccessibleName(/unread/);
+
+  // Once they are done with that reply, the channel next to it counts as read again.
+  await page.goBack();
+  await expect(target(page)).toBeFocused();
+  await latest(page).last().click();
+  await expect(target(page)).toHaveCount(0);
+  await messages(page).evaluate((list) => list.parentElement!.scrollTo({ top: list.parentElement!.scrollHeight }));
+  await page.waitForTimeout(500);
+  await away();
+  await expect(thursday).not.toHaveAccessibleName(/unread/);
+});
+
+test("Back to another club leaves nothing of the first one's results", async ({ page }) => {
+  await page.goto("/guest/club_film/ch_film_friday_film");
+  await openSearch(page);
+  await field(page).fill("thursday-run");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(RUN);
+  await openSearch(page);
+  await field(page).fill("fleece");
+  await expect(found(page)).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/ch_film_friday_film$/);
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveValue("");
+  await expect(found(page)).toHaveCount(0);
+  await field(page).fill("receipts");
+  await page.keyboard.press("ArrowDown");
+  await expect(found(page)).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/club_film\/ch_film_friday_film\?message=/);
+  await expect(target(page)).toContainText("Receipts");
+});
+
+test("says so when there is too much to look for", async ({ page }) => {
+  await page.goto(RUN);
+  await openSearch(page);
+  for (const text of ["a b c d e f g h i j k", "x".repeat(65), "fleece ".repeat(40)]) {
+    await field(page).fill("fleece");
+    await expect(found(page)).toHaveCount(1);
+    await field(page).fill(text);
+    await expect(dialog(page).getByRole("alert")).toContainText("Use at most 10 words of up to 64 characters");
+    await expect(found(page)).toHaveCount(0);
+  }
+  await noViolations(page);
+  await fitsAcross(page);
+});
+
 test("a search button is there where the channel list isn't", async ({ page }) => {
   await page.goto(RUN);
   const button = page.getByRole("button", { name: "Search", exact: true });
@@ -185,8 +249,15 @@ test.describe("in a long channel", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 
     await openSearch(page);
+    const asked = page.waitForRequest(/\/api\/clubs\/[^/]+\/search$/);
     await field(page).fill("lap");
     await expect(found(page)).toHaveCount(21);
+    // The server refuses too much as well, for whoever asks it without this page.
+    const request = await asked;
+    const headers = { "x-viewer": (await request.headerValue("x-viewer"))! };
+    const ask = async (text: string) => (await page.request.post(request.url(), { headers, data: { text } })).status();
+    expect(await ask("lap")).toBe(200);
+    for (const text of ["a b c d e f g h i j k", "x".repeat(65), "lap ".repeat(60)]) expect(await ask(text)).toBe(400);
     await expect(found(page).first()).toContainText("Lap 240");
     await found(page).last().click();
     await expect(found(page)).toHaveCount(41);

@@ -3,7 +3,7 @@
 import { ArrowLeft, X } from "lucide-react";
 import { type RefObject, useState, useSyncExternalStore } from "react";
 import { bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
-import { MAX_PAGE, type Person } from "@/lib/domain/chat";
+import { type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
 import type { ChatSource, ViewMessage } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
@@ -11,7 +11,7 @@ import { Composer } from "./composer";
 import { MessageList } from "./message-list";
 import { MessageWindow } from "./message-window";
 import { StatusLine } from "./status-line";
-import { repliesLabel } from "./thread-summary";
+import { repliesTitle } from "./thread-summary";
 import { useQuiet } from "./use-quiet";
 
 type Props = {
@@ -62,12 +62,7 @@ export function ThreadPanel(props: Props) {
     viewerId: source.viewerId,
     ...{ people, channels, onPerson, suggestFrom },
     mayDeleteAny: props.mayDeleteAny,
-    repliesLabel: view.hasEarlier
-      ? `The latest ${MAX_PAGE} replies`
-      : view.count > 0
-        ? repliesLabel(view.count)
-        : // Theirs is on its way.
-          "Replies",
+    repliesLabel: repliesTitle(view, messageId !== undefined),
   };
 
   return (

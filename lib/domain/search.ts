@@ -3,9 +3,10 @@ import { type Club, isOpen, type Person, type Row } from "./chat.ts";
 
 /** Results at a time. */
 export const SEARCH_PAGE = 20;
-/** Longer words count only up to here, and words after the tenth not at all. */
-const MAX_WORD = 64;
-const MAX_WORDS = 10;
+/** Longer words in a message count only up to here, so a search can't have one. */
+export const MAX_WORD = 64;
+export const MAX_WORDS = 10;
+/** Characters in all. */
 export const MAX_SEARCH = 200;
 
 /** A message that fits, and where it is. A result in a thread has a `parentId`. */
@@ -17,12 +18,20 @@ export type SearchPage = { hits: SearchHit[]; hasMore: boolean };
 /** `access.search_words` in the database splits a message in exactly this way, with the same Unicode rules. */
 const TERM = /<([@#][\w-]+)>|([\p{Alphabetic}\p{Nd}]+)/gu;
 const WORD = /[\p{Alphabetic}\p{Nd}]+/gu;
-const asWord = (text: string) => [...text.toLowerCase()].slice(0, MAX_WORD).join("");
-const wordsOf = (text: string) => [...text.normalize("NFC").matchAll(WORD)].map(([word]) => asWord(word));
+/** A sigma has another form at the end of a word, and what they have typed so far may not be the end. */
+const fold = (text: string) => text.toLowerCase().replaceAll("ς", "σ");
+const asWord = (text: string) => [...fold(text)].slice(0, MAX_WORD).join("");
+const wordsOf = (text: string) => [...text.normalize("NFC").matchAll(WORD)].map(([word]) => word);
 
-/** What someone is looking for. Accents count: "zoe" doesn't find "Zoë". */
-export const searchWords = (text: string): string[] =>
-  [...new Set(wordsOf(text.slice(0, MAX_SEARCH)))].slice(0, MAX_WORDS);
+/**
+ * What someone is looking for, or null when it is too much: leaving some of it out would find messages without all of
+ * the words. Accents count: "zoe" doesn't find "Zoë".
+ */
+export function searchWords(text: string): string[] | null {
+  if (text.length > MAX_SEARCH) return null;
+  const words = [...new Set(wordsOf(text).map(fold))];
+  return words.length > MAX_WORDS || words.some((word) => [...word].length > MAX_WORD) ? null : words;
+}
 
 /** One word, and the mentions that show a name with it. */
 export type Wanted = { word: string; mentions: string[] };
@@ -36,8 +45,12 @@ export function wantedIn(
   return words.map((word) => ({
     word,
     mentions: [
-      ...people.filter(({ name }) => wordsOf(name).some((own) => own.startsWith(word))).map(({ id }) => `@${id}`),
-      ...channels.filter(({ name }) => wordsOf(name).some((own) => own.startsWith(word))).map(({ id }) => `#${id}`),
+      ...people
+        .filter(({ name }) => wordsOf(name).some((own) => asWord(own).startsWith(word)))
+        .map(({ id }) => `@${id}`),
+      ...channels
+        .filter(({ name }) => wordsOf(name).some((own) => asWord(own).startsWith(word)))
+        .map(({ id }) => `#${id}`),
     ],
   }));
 }

@@ -4,9 +4,9 @@ import { excerpt, fits, MAX_SEARCH, searchWords, wantedIn, withoutOthers } from 
 const ann = { id: "ann", name: "Ann Lee", avatarSeed: "ann" };
 const people = new Map([["ann", ann]]);
 const channels = [{ id: "open", name: "race-day", isPrivate: false }];
-const look = (body: string, text: string) => fits(body, wantedIn(searchWords(text), [ann], channels));
+const look = (body: string, text: string) => fits(body, wantedIn(searchWords(text)!, [ann], channels));
 const marked = (body: string, text: string, hidden?: string[]) =>
-  excerpt(body, searchWords(text), people, channels, hidden)
+  excerpt(body, searchWords(text)!, people, channels, hidden)
     .map(({ text, isMatch }) => (isMatch ? `[${text}]` : text))
     .join("");
 
@@ -17,9 +17,15 @@ describe("searchWords", () => {
     expect(searchWords("Zoe\u0308")).toEqual(["zo\u00eb"]);
   });
 
-  it("has an end", () => {
-    expect(searchWords("a b c d e f g h i j k l")).toHaveLength(10);
-    expect(searchWords("x".repeat(MAX_SEARCH * 2))[0]).toHaveLength(64);
+  it("refuses what is too much, rather than leaving some of it out", () => {
+    expect(searchWords("a b c d e f g h i j a A")).toHaveLength(10);
+    expect(searchWords("a b c d e f g h i j k")).toBeNull();
+    expect(searchWords("x".repeat(64))).toHaveLength(1);
+    expect(searchWords("x".repeat(65))).toBeNull();
+    // Two characters each in lower case.
+    expect(searchWords("İ".repeat(33))).toBeNull();
+    expect(searchWords("a ".repeat(MAX_SEARCH / 2))).toEqual(["a"]);
+    expect(searchWords("a ".repeat(MAX_SEARCH))).toBeNull();
   });
 });
 
@@ -28,6 +34,12 @@ describe("fits", () => {
     expect(look("Running late, sorry", "sor run")).toBe(true);
     expect(look("Running late, sorry", "run early")).toBe(false);
     expect(look("Running late, sorry", "unning")).toBe(false);
+  });
+
+  it("takes a sigma for the same letter wherever it is", () => {
+    expect(look("ΟΣΑ", "ΟΣ")).toBe(true);
+    expect(look("δρόμος", "δρόμοσ")).toBe(true);
+    expect(marked("ΟΣΑ λέει", "ΟΣ")).toBe("[ΟΣΑ] λέει");
   });
 
   it("knows mentions by name and not by token", () => {

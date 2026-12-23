@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { type Club, type Person } from "@/lib/domain/chat";
-import { excerpt, namedChannels, type SearchHit } from "@/lib/domain/search";
+import { excerpt, MAX_SEARCH, MAX_WORD, MAX_WORDS, namedChannels, type SearchHit } from "@/lib/domain/search";
 import { shortTime } from "@/lib/domain/timeline";
 import type { SearchView } from "@/lib/source/search";
 import { Avatar } from "./avatar";
@@ -126,6 +126,14 @@ export function FoundMessages({ club, people, viewerId, hits, words, more, first
 export function SearchNote({ club, view, onRetry }: { club: Club; view: SearchView; onRetry: () => void }) {
   if (view.hits.length > 0) return null;
   if (view.status === "loading") return <p className="text-sm text-ink-2">Searching messages…</p>;
+  if (view.status === "refused") {
+    return (
+      <p role="alert" className="text-sm text-danger">
+        That’s too much to look for in messages. Use at most {MAX_WORDS} words of up to {MAX_WORD} characters, and{" "}
+        {MAX_SEARCH} characters in all.
+      </p>
+    );
+  }
   if (view.status === "failed") {
     return (
       <p role="alert" className="text-sm text-danger">

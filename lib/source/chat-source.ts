@@ -222,6 +222,7 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
       unread.drop(id);
       search.drop(id);
     }
+    for (const id of has) if (!had.has(id)) search.settle(id);
   });
   const search = createSearch(backend, (channelId) => openIds(clubs.store.getHome()).has(channelId));
   const presence = createPresence(backend, () => clubs.store.getHome().clubs.map(({ id }) => id));
@@ -241,10 +242,13 @@ export function createChatSource(backend: Backend, home: Home): ChatSource {
           backend,
           channelId,
           unread,
-          (rows) => clubs.meet(channelId, rows),
+          (rows) => {
+            search.settle(channelId);
+            clubs.meet(channelId, rows);
+          },
           () => {
             search.drop(channelId);
-            void clubs.refresh();
+            void clubs.refresh().then((isFresh) => isFresh && search.settle(channelId));
           },
           () => isClosedIn(clubs.store.getHome(), channelId),
         )),
@@ -802,6 +806,7 @@ function openChannelView(
       typingIn,
       settlePending,
       actionsIn,
+      askAgain,
     },
     /** For good: whatever is still on its way is ignored, and coming back starts with a new view. */
     lose() {

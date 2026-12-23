@@ -28,6 +28,8 @@ type Channel = {
   follow: (listen: (news: ChannelNews) => void) => () => void;
   toView: (row: WindowRow) => ViewMessage;
   actionsIn: (rows: () => readonly WindowRow[], threadId?: string) => MessageHandlers;
+  /** Finds out whether the viewer is still in there. */
+  askAgain: () => void;
   /** People who may be new to the club. */
   meet: (rows: WindowRow[]) => void;
 };
@@ -151,14 +153,19 @@ export function openWindow(
       failures = 0;
     } catch (error) {
       if (!isCurrent()) return;
-      if (doing === "older" || doing === "newer") failed = doing;
-      else if (!(error instanceof NoAccess)) {
+      if (error instanceof NoAccess) {
+        // Told to look again after asking, so this refusal may be out of date. Otherwise nothing in here is theirs.
+        if (!missed.some(({ type }) => type === "resync")) {
+          lose();
+          // At first it can be only this message. Later it is the whole channel, which may not have heard.
+          if (doing !== "first") channel.askAgain();
+          return;
+        }
+      } else if (doing === "older" || doing === "newer") failed = doing;
+      else {
         isStale ||= doing === "again";
         retryTimer = setTimeout(retryNow, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
       }
-      // Told to look again after asking, so this refusal may be out of date. When something is here already, the channel
-      // decides whether access is gone.
-      else if (doing === "first" && !missed.some(({ type }) => type === "resync")) status = "missing";
     }
     busy = null;
     if (status === "ready" && missed.some(isNews)) isStale = true;
@@ -184,6 +191,12 @@ export function openWindow(
     failures = 0;
   }
 
+  function lose() {
+    forget();
+    status = "missing";
+    changed();
+  }
+
   /** Whether what is shown is out of date because of this. */
   function isNews(news: ChannelNews): boolean {
     if (news.type === "resync") return true;
@@ -200,11 +213,7 @@ export function openWindow(
   }
 
   function hear(news: ChannelNews) {
-    if (news.type === "lost") {
-      forget();
-      status = "missing";
-      return changed();
-    }
+    if (news.type === "lost") return lose();
     if (news.type === "view") return changed();
     if (status === "missing") {
       // Access may have come back.

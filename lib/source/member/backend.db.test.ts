@@ -134,7 +134,12 @@ describeChatSource("member", async () => {
             throw error instanceof NotAMember ? new NoAccess() : error;
           }),
         searchMessages: (clubId, text, from) =>
-          runAs(db.app, "cat", (tx) => searchMessages(tx, "cat", { clubId, words: searchWords(text), from }), SNAPSHOT),
+          runAs(
+            db.app,
+            "cat",
+            (tx) => searchMessages(tx, "cat", { clubId, words: searchWords(text)!, from }),
+            SNAPSHOT,
+          ),
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },

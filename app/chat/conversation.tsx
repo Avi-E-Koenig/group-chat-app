@@ -180,7 +180,8 @@ export function Conversation(props: Props) {
               onDelete={opened.remove}
               onReact={opened.react}
               takesFocus={isBack}
-              isCovered={hasThread && isOver}
+              // Someone sent to one message in a thread hasn't come to read the channel next to it.
+              isCovered={hasThread && (isOver || messageId !== undefined)}
             />
           ) : (
             <p className="flex flex-1 items-end px-4 py-6 text-base text-ink-2 tablet:px-6 desktop:px-8">

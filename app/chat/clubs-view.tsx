@@ -165,6 +165,8 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
         )}
         {jumping && (
           <JumpDialog
+            // Back and Forward can lead to another club, and what was found belongs to this one.
+            key={place?.club.id}
             {...{ source, badges, recent }}
             clubId={place?.club.id}
             currentId={openId}

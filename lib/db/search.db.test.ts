@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { searchWords } from "../domain/search.ts";
+import { fits, searchWords, wantedIn } from "../domain/search.ts";
 
 vi.mock("server-only", () => ({}));
 const { createTestDb, reply, seedTestClubs } = await import("./testing.ts");
@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 
 const find = async (user: string, text: string, clubId = "run") => {
-  const search = { clubId, words: searchWords(text), from: null };
+  const search = { clubId, words: searchWords(text)!, from: null };
   const { hits } = await runAs(db.app, user, (tx) => searchMessages(tx, user, search), SNAPSHOT);
   return hits.map(({ row }) => row.body).sort();
 };
@@ -119,9 +119,37 @@ describe("access.search_messages", () => {
     const ours = text
       .replace(/<[@#]\w+>/g, "")
       .split(" ")
-      .flatMap(searchWords);
+      .flatMap((part) => searchWords(part)!);
     expect(plain).toEqual([...new Set(ours)].sort());
     expect(rows[0].words).toEqual(expect.arrayContaining(["@ann", "#open"]));
+  });
+});
+
+describe("a word", () => {
+  it.each([
+    "ΟΔΟΣ οδος οδοσ ΟΣΑ Σ ς ΌΣΟΣ",
+    "Straße STRASSE STRAẞE",
+    "İstanbul Istanbul ISPARTA ısparta i\u0307zmir",
+    "Zoe\u0308 ZOË q\u0303uit A\u030Angstro\u0308m \u1E9B\u0323",
+    "ΐ ﬁne ǅ ᾳ Ω Ω 𐐀 𝐀bc ٣٤ हिन्दी",
+    `${"Σ".repeat(70)} ${"İ".repeat(40)}`,
+  ])("is folded the same in SQL and in TypeScript: %s", async (text) => {
+    const { rows } = await db.owner.query("SELECT tsvector_to_array(access.search_words($1)) AS words", [text]);
+    // One at a time, as a search has at most ten. Longer ones are cut in a message, and refused in a search.
+    const ours = text.split(" ").flatMap((part) => searchWords(part) ?? []);
+    const theirs = rows[0].words.filter((word: string) => [...word].length < 64);
+    expect(theirs.sort()).toEqual([...new Set(ours)].sort());
+    for (const part of text.split(" ").slice(0, 10)) {
+      const words = searchWords(part);
+      if (words) expect(fits(text, wantedIn(words, [], []))).toBe(true);
+    }
+  });
+
+  it("is found while it is being typed, also when it ends in a sigma so far", async () => {
+    await say("greek", "open", "ΟΣΑ λέει ο δρόμος");
+    for (const text of ["ΟΣ", "ος", "οσ", "οσα", "ΔΡΌΜΟΣ", "δρόμοσ"]) {
+      expect(await find("cat", text), text).toEqual(["ΟΣΑ λέει ο δρόμος"]);
+    }
   });
 });
 

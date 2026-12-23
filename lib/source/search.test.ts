@@ -22,10 +22,10 @@ const page = (...hits: SearchPage["hits"]): SearchPage => ({ hits, hasMore: fals
 
 function start(channels = new Set(["open", "secret"])) {
   const searchMessages = vi.fn<SearchBackend["searchMessages"]>(async () => page(hit("a"), hit("b", "secret")));
-  const { store, drop } = createSearch({ searchMessages }, (id) => channels.has(id));
+  const { store, drop, settle } = createSearch({ searchMessages }, (id) => channels.has(id));
   const stop = store.subscribe(() => {});
   const ids = () => store.getView().hits.map(({ row }) => row.id);
-  return { searchMessages, store, drop, stop, ids, channels };
+  return { searchMessages, store, drop, settle, stop, ids, channels };
 }
 
 it("waits until they pause, and asks once", async () => {
@@ -61,6 +61,33 @@ it("drops the results of a channel they lost, also from an answer that was on it
   store.look("run", "ab");
   await vi.advanceTimersByTimeAsync(200);
   expect(ids()).toEqual(["d"]);
+});
+
+it("keeps out a channel that turned them away until it is known whether they are in it", async () => {
+  const { store, searchMessages, drop, settle, ids } = start();
+  const slow = Promise.withResolvers<SearchPage>();
+  searchMessages.mockReturnValueOnce(slow.promise);
+  store.look("run", "a");
+  await vi.advanceTimersByTimeAsync(200);
+  // The list of channels still has it.
+  drop("secret");
+  slow.resolve(page(hit("a"), hit("b", "secret")));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ids()).toEqual(["a"]);
+  settle("secret");
+  store.look("run", "ab");
+  await vi.advanceTimersByTimeAsync(200);
+  expect(ids()).toEqual(["a", "b"]);
+});
+
+it("refuses too much without asking, and shows nothing that was found before", async () => {
+  const { store, searchMessages } = start();
+  store.look("run", "a");
+  await vi.advanceTimersByTimeAsync(200);
+  store.look("run", "a b c d e f g h i j k");
+  await vi.advanceTimersByTimeAsync(200);
+  expect(store.getView()).toMatchObject({ status: "refused", hits: [], hasMore: false });
+  expect(searchMessages).toHaveBeenCalledOnce();
 });
 
 it("shows no old results as the answer when a search fails, and tries again", async () => {

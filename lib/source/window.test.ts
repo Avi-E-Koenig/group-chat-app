@@ -30,6 +30,7 @@ function start() {
   const fetchWindow = vi.fn<(id: string, thread: string | undefined, at: WindowAt) => Promise<WindowPage>>(async () =>
     page([row(9), row(10), row(11)]),
   );
+  const askAgain = vi.fn();
   const window = openWindow({ fetchWindow }, "open", undefined, "m10", {
     follow: (listen) => {
       tell = listen;
@@ -37,11 +38,12 @@ function start() {
     },
     toView: (row) => ({ ...row, key: row.id, state: "sent" }) as unknown as ViewMessage,
     actionsIn: () => ({}) as MessageHandlers,
+    askAgain,
     meet: () => {},
   });
   const stop = window.subscribe(() => {});
   const bodies = () => window.getView().messages.map(({ body }) => body);
-  return { window, fetchWindow, stop, bodies, tell: (news: ChannelNews) => tell(news) };
+  return { window, askAgain, fetchWindow, stop, bodies, tell: (news: ChannelNews) => tell(news) };
 }
 
 it("tries again when the first request fails, and says so only of a refusal", async () => {
@@ -101,13 +103,45 @@ it("can load a side again that failed", async () => {
   window.loadNewer();
   await flush();
   expect(window.getView().newer).toBe("failed");
-  fetchWindow.mockRejectedValueOnce(new NoAccess());
-  window.loadNewer();
-  await flush();
-  expect(window.getView()).toMatchObject({ status: "ready", newer: "failed" });
   fetchWindow.mockResolvedValueOnce(page([row(12)], { hasNewer: false }));
   window.loadNewer();
   await flush();
   expect(window.getView().newer).toBe("none");
   expect(bodies().at(-1)).toBe("message 12");
+});
+
+it.each(["older", "newer", "again"] as const)("clears itself when it is refused later on: %s", async (what) => {
+  const { window, fetchWindow, askAgain, tell } = start();
+  await flush();
+  fetchWindow.mockRejectedValueOnce(new NoAccess());
+  if (what === "older") window.loadOlder();
+  else if (what === "newer") window.loadNewer();
+  else tell({ type: "changed", seq: 10 } as ChannelNews);
+  await flush();
+  expect(window.getView()).toEqual({ status: "missing", messages: [], target: null, older: "none", newer: "none" });
+  expect(askAgain).toHaveBeenCalledOnce();
+});
+
+it("doesn't take a refusal for the last word when access may have come back since", async () => {
+  const { window, fetchWindow, askAgain, tell } = start();
+  await flush();
+  const slow = Promise.withResolvers<WindowPage>();
+  fetchWindow.mockReturnValueOnce(slow.promise);
+  window.loadOlder();
+  tell({ type: "resync" } as ChannelNews);
+  slow.reject(new NoAccess());
+  fetchWindow.mockResolvedValueOnce(page([row(9), row(10), row(11)], { hasNewer: false }));
+  await flush();
+  expect(window.getView()).toMatchObject({ status: "ready", older: "more" });
+  expect(askAgain).not.toHaveBeenCalled();
+});
+
+it("asks about the channel only when more than this message was refused", async () => {
+  const { window, stop, fetchWindow, askAgain } = start();
+  stop();
+  fetchWindow.mockRejectedValueOnce(new NoAccess());
+  window.subscribe(() => {});
+  await flush();
+  expect(window.getView().status).toBe("missing");
+  expect(askAgain).not.toHaveBeenCalled();
 });

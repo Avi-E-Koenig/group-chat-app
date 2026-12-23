@@ -6,7 +6,6 @@ import { Dialog } from "@/app/ui/dialog";
 import type { Badge } from "@/lib/domain/badge";
 import { REFUSALS } from "@/lib/domain/club";
 import { findTargets, jumpTargets, suggestTargets, type Target } from "@/lib/domain/jump";
-import { MAX_SEARCH } from "@/lib/domain/search";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
 import { countText } from "./count-badge";
@@ -110,7 +109,6 @@ export function JumpDialog({ source, badges, clubId, currentId, recent, onGo, on
             aria-autocomplete="list"
             aria-activedescendant={count > 0 ? `${id}-${chosen}` : undefined}
             placeholder={club ? "Name, or words in a message" : "Club, channel or person"}
-            maxLength={MAX_SEARCH}
             autoComplete="off"
             enterKeyHint="go"
             value={search}
@@ -178,7 +176,7 @@ export function JumpDialog({ source, badges, clubId, currentId, recent, onGo, on
           )}
           {club && isSearching && <SearchNote club={club} view={found} onRetry={messages.retry} />}
           <p role="status" className="sr-only">
-            {!isSearching || (club && found.status === "loading")
+            {!isSearching || (club && (found.status === "loading" || found.status === "refused"))
               ? ""
               : `${shown.length} ${shown.length === 1 ? "place" : "places"}${club ? ` and ${hits.length}${found.hasMore ? " or more" : ""} ${hits.length === 1 ? "message" : "messages"}` : ""} found`}
           </p>

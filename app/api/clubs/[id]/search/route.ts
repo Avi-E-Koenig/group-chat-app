@@ -2,7 +2,7 @@ import { getSessionOf } from "@/lib/auth";
 import { withUser } from "@/lib/db";
 import { SNAPSHOT } from "@/lib/db/messages";
 import { searchMessages } from "@/lib/db/search";
-import { MAX_SEARCH, type SearchFrom, searchWords } from "@/lib/domain/search";
+import { type SearchFrom, searchWords } from "@/lib/domain/search";
 
 /**
  * `{ text, from }`: the newest messages with all the words of `text`, or the next page of them after `from`. It is a POST
@@ -16,11 +16,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/club
   const body: unknown = await request.json().catch(() => null);
   const { text, from = null } = { ...(typeof body === "object" ? body : null) } as { text?: unknown; from?: unknown };
   const after = readFrom(from);
-  if (typeof text !== "string" || text.length > MAX_SEARCH || after === undefined) {
-    return answer({ error: "Bad search" }, 400);
-  }
+  const words = typeof text === "string" ? searchWords(text) : null;
+  if (!words || after === undefined) return answer({ error: "Bad search" }, 400);
   const { userId } = session;
-  const search = { clubId, words: searchWords(text), from: after };
+  const search = { clubId, words, from: after };
   return answer(await withUser(userId, (tx) => searchMessages(tx, userId, search), SNAPSHOT));
 }
 

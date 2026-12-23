@@ -14,7 +14,15 @@ import {
 } from "../../domain/chat.ts";
 import { wallTime } from "../../domain/meetup.ts";
 import { setReaction } from "../../domain/reactions.ts";
-import { fits, namedChannels, SEARCH_PAGE, searchWords, wantedIn, withoutOthers } from "../../domain/search.ts";
+import {
+  fits,
+  namedChannels,
+  SEARCH_PAGE,
+  type SearchFrom,
+  searchWords,
+  wantedIn,
+  withoutOthers,
+} from "../../domain/search.ts";
 import { summarizeThreads } from "../../domain/threads.ts";
 import { WINDOW_SIDE } from "../../domain/window.ts";
 import { type Backend, type BackendEvent, NoAccess, type WatchEvent } from "../chat-source.ts";
@@ -284,6 +292,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
       const { clubs, people } = await guestClubs.fetchHome();
       const club = clubs.find(({ id }) => id === clubId);
       const words = searchWords(text);
+      if (!words) throw new Error("Too much to search for");
       if (!club || words.length === 0) return { hits: [], hasMore: false };
       // Whoever has left has no name in here any more.
       const inClub = people.filter(({ id }) => id === data.viewerId || club.memberIds.includes(id));
@@ -293,17 +302,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
         .filter(guestClubs.isIn)
         .flatMap((channelId) => {
           const named = guestClubs.isClosed(channelId) ? withoutOthers(wanted, data.viewerId) : wanted;
-          return (
-            rowsOf(channelId)
-              // The last one of the page before stays, to go on from, even if it has changed since.
-              .filter((row) => row.id === from?.id || (!row.deleted && fits(row.body, named)))
-              .map((row) => ({ channelId, row }))
-          );
+          return rowsOf(channelId)
+            .filter((row) => !row.deleted && fits(row.body, named) && (!from || newestFirst(from, row) < 0))
+            .map((row) => ({ channelId, row }));
         })
-        .toSorted((a, b) => b.row.createdAt.localeCompare(a.row.createdAt) || b.row.seq - a.row.seq);
-      const start = from ? found.findIndex(({ row }) => row.id === from.id) + 1 : 0;
-      const end = start + SEARCH_PAGE;
-      return { hits: found.slice(start, end), hasMore: found.length > end };
+        .toSorted((a, b) => newestFirst(a.row, b.row));
+      return { hits: found.slice(0, SEARCH_PAGE), hasMore: found.length > SEARCH_PAGE };
     },
 
     fetchUnread: async () => [...messages.keys()].filter(guestClubs.isIn).map(unreadIn),
@@ -369,3 +373,7 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     sendTyping() {},
   };
 }
+
+/** The same order as the database's. The times are written in two ways, with and without milliseconds. */
+const newestFirst = (a: SearchFrom, b: SearchFrom) =>
+  Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
