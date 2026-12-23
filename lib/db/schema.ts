@@ -358,6 +358,8 @@ export const uploads = pgTable(
     incomingPreviewKey: text("incoming_preview_key").notNull(),
     previewKey: text("preview_key"),
     claimedAt: moment("claimed_at"),
+    /** Every check reads both files, so there are only so many. */
+    claims: integer("claims").notNull().default(0),
     createdAt: createdAt(),
   },
   (table) => [
@@ -441,7 +443,10 @@ export const storageJobs = pgTable(
   (table) => [index().on(table.dueAt)],
 );
 
-/** What each person has asked to upload on a day (UTC). Deleting a photo doesn't give anything back. */
+/**
+ * What each person has asked to upload on a day (UTC), and their part of the traffic. Deleting a photo doesn't give
+ * anything back.
+ */
 export const photoDays = pgTable(
   "photo_days",
   {
@@ -449,8 +454,9 @@ export const photoDays = pgTable(
       .notNull()
       .references(() => profiles.id, { onDelete: "cascade" }),
     day: date("day").notNull(),
-    photos: integer("photos").notNull(),
-    bytes: integer("bytes").notNull(),
+    photos: integer("photos").notNull().default(0),
+    bytes: integer("bytes").notNull().default(0),
+    traffic: integer("traffic").notNull().default(0),
   },
   (table) => [primaryKey({ columns: [table.profileId, table.day] })],
 );

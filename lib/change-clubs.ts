@@ -19,7 +19,9 @@ export type Change = { refusal: string } | { tell: string[]; [answer: string]: u
  */
 export const changeClubs = (request: Request, prepare: Prepare<Change>): Promise<Response> =>
   change(request, prepare, ({ tell, ...result }) => {
-    after(() => Promise.all([revokeWaiting(), announceClubs(tell), deleteWaitingFiles()]));
+    after(() => Promise.all([revokeWaiting(), announceClubs(tell)]));
+    // Only leaving or deleting something can take photos with it.
+    if (request.method === "DELETE") after(deleteWaitingFiles);
     return result;
   });
 

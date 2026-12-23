@@ -23,8 +23,9 @@ CREATE TABLE "attachments" (
 CREATE TABLE "photo_days" (
 	"profile_id" text NOT NULL,
 	"day" date NOT NULL,
-	"photos" integer NOT NULL,
-	"bytes" integer NOT NULL,
+	"photos" integer DEFAULT 0 NOT NULL,
+	"bytes" integer DEFAULT 0 NOT NULL,
+	"traffic" integer DEFAULT 0 NOT NULL,
 	CONSTRAINT "photo_days_profile_id_day_pk" PRIMARY KEY("profile_id","day")
 );
 --> statement-breakpoint
@@ -57,6 +58,7 @@ CREATE TABLE "uploads" (
 	"incoming_preview_key" text NOT NULL,
 	"preview_key" text,
 	"claimed_at" timestamp (3) with time zone,
+	"claims" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "full_type" CHECK ("uploads"."full_type" in ('image/jpeg', 'image/png', 'image/webp', 'image/gif')),
 	CONSTRAINT "full_bytes" CHECK ("uploads"."full_bytes" between 1 and 10485760),
@@ -143,16 +145,31 @@ CREATE FUNCTION access.stored_bytes() RETURNS bigint
     + (SELECT coalesce(sum(a.full_bytes + a.preview_bytes), 0) FROM public.attachments a)
     + (SELECT coalesce(sum(j.bytes), 0) FROM public.storage_jobs j);
 --> statement-breakpoint
--- Counts traffic before it happens, and says whether there is room for it. Neon's free plan has 5 GB a month, shared
--- with the database, and suspends the database above that. So photos stop at 3 GB. Call it last: the row is everyone's.
-CREATE FUNCTION access.take_traffic(amount bigint) RETURNS boolean
+-- Counts traffic before it happens, for the user and for everyone. Null when there is room for it, or else why not, and
+-- then nothing is counted. Neon's free plan has 5 GB a month, shared with the database, and suspends the database above
+-- that, so photos stop at 3 GB. The 200 MB a day keep one person from using that up. Call it last: the second row is
+-- everyone's.
+CREATE FUNCTION access.take_traffic(amount bigint) RETURNS text
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  today date := (now() AT TIME ZONE 'UTC')::date;
 BEGIN
+  INSERT INTO public.photo_days AS d (profile_id, day, traffic)
+    SELECT access.me(), today, amount WHERE amount <= 209715200
+    ON CONFLICT (profile_id, day) DO UPDATE SET traffic = d.traffic + excluded.traffic
+      WHERE d.traffic + excluded.traffic <= 209715200;
+  IF NOT FOUND THEN
+    RETURN 'photos-seen-today';
+  END IF;
   INSERT INTO public.storage_traffic AS t (month, bytes)
-    VALUES (date_trunc('month', now() AT TIME ZONE 'UTC')::date, amount)
+    VALUES (date_trunc('month', today)::date, amount)
     ON CONFLICT (month) DO UPDATE SET bytes = t.bytes + excluded.bytes
       WHERE t.bytes + excluded.bytes <= 3000000000;
-  RETURN FOUND;
+  IF NOT FOUND THEN
+    UPDATE public.photo_days d SET traffic = d.traffic - amount WHERE d.profile_id = access.me() AND d.day = today;
+    RETURN 'photos-paused';
+  END IF;
+  RETURN NULL;
 END $$;
 --> statement-breakpoint
 -- The first step of adding a photo: a place for both versions. Returns no row for someone who can't write there, as for
@@ -182,6 +199,11 @@ BEGIN
       SELECT FROM public.storage_traffic t
         WHERE t.month = date_trunc('month', now() AT TIME ZONE 'UTC')::date AND t.bytes + amount > 3000000000
     ) THEN 'photos-paused'
+    -- Checking it would be refused.
+    WHEN EXISTS (
+      SELECT FROM public.photo_days d
+        WHERE d.profile_id = access.me() AND d.day = (now() AT TIME ZONE 'UTC')::date AND d.traffic + amount > 209715200
+    ) THEN 'photos-seen-today'
   END;
   IF refusal IS NULL THEN
     INSERT INTO public.photo_days AS d (profile_id, day, photos, bytes)
@@ -221,8 +243,8 @@ END $$;
 --> statement-breakpoint
 -- Before the copying. For two minutes nobody else may, and then someone may try again, so a crash doesn't block the
 -- upload. Each attempt has keys of its own: a copy from an earlier one that arrives late can't replace a checked file.
--- `photo` is set when there is nothing left to do. An hour after it was asked for, an upload is over. Reading both files
--- to check them counts as traffic.
+-- `photo` is set when there is nothing left to do. An upload is over an hour after it was asked for, or after five
+-- attempts. Reading both files to check them counts as traffic.
 CREATE FUNCTION access.claim_upload(the_upload text) RETURNS TABLE (
   photo text, refusal text, incoming_full_key text, incoming_preview_key text, full_key text, preview_key text,
   full_type text, preview_type text, full_bytes integer, preview_bytes integer
@@ -242,15 +264,30 @@ BEGIN
   IF it.created_at < now() - interval '1 hour' THEN
     RETURN;
   END IF;
-  refusal := CASE
-    WHEN it.claimed_at > now() - interval '2 minutes' THEN 'being-checked'
-    WHEN NOT access.take_traffic(it.full_bytes + it.preview_bytes) THEN 'photos-paused'
-  END;
+  IF it.claimed_at > now() - interval '2 minutes' THEN
+    refusal := 'being-checked';
+    RETURN NEXT;
+    RETURN;
+  END IF;
+  IF it.claims >= 5 THEN
+    DELETE FROM public.uploads u WHERE u.id = it.id;
+    RETURN;
+  END IF;
+  IF it.full_key IS NOT NULL THEN
+    -- The earlier copies wait to be deleted, so the new ones need room of their own. As in plan_upload.
+    PERFORM pg_advisory_xact_lock(hashtext('storage'));
+    IF access.stored_bytes() + it.full_bytes + it.preview_bytes > 4000000000 THEN
+      refusal := 'photos-full';
+    END IF;
+  END IF;
+  IF refusal IS NULL THEN
+    refusal := access.take_traffic(it.full_bytes + it.preview_bytes);
+  END IF;
   IF refusal IS NULL THEN
     IF it.full_key IS NOT NULL THEN
       PERFORM access.drop_copies(it);
     END IF;
-    UPDATE public.uploads u SET claimed_at = now(),
+    UPDATE public.uploads u SET claimed_at = now(), claims = u.claims + 1,
         full_key = 'c/' || it.conversation_id || '/' || gen_random_uuid(),
         preview_key = 'c/' || it.conversation_id || '/' || gen_random_uuid()
       WHERE u.id = it.id RETURNING * INTO it;
@@ -308,13 +345,16 @@ END $$;
 --> statement-breakpoint
 -- What to sign links for, up to 50: the photos among `ids` that the user may see now, by the same rule as the policy.
 -- Others are left out, whether they exist or not. The user's own memberships stay locked until the transaction ends, so
--- a removal waits for the links that were allowed before it. `paused` instead of a key when the month's traffic is used up.
+-- a removal waits for the links that were allowed before it. Only a refusal when there is no traffic left for them.
 CREATE FUNCTION access.photo_links(ids text[], in_full boolean)
-  RETURNS TABLE (photo text, key text, type text, paused boolean)
+  RETURNS TABLE (photo text, key text, type text, refusal text)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
   places text[];
-  allowed text[];
+  photos text[];
+  keys text[];
+  types text[];
+  amount bigint;
 BEGIN
   ids := ids[1:50];
   places := ARRAY(
@@ -329,21 +369,25 @@ BEGIN
   PERFORM FROM public.conversation_members m
     WHERE m.profile_id = access.me() AND m.conversation_id = ANY(places)
     ORDER BY m.conversation_id FOR KEY SHARE;
-  allowed := ARRAY(
-    SELECT a.id FROM public.attachments a LEFT JOIN public.messages m ON m.id = a.message_id
-      WHERE a.id = ANY(ids) AND access.in_conversation(a.conversation_id)
-        AND CASE WHEN a.message_id IS NULL THEN a.uploader_id = access.me() ELSE m.deleted_at IS NULL END
-  );
-  IF cardinality(allowed) = 0 THEN
+  -- Everything in one look: a photo that is deleted a moment later is still counted and returned as it was.
+  SELECT array_agg(a.id), array_agg(v.key), array_agg(v.type), sum(v.bytes) INTO photos, keys, types, amount
+    FROM public.attachments a
+    LEFT JOIN public.messages m ON m.id = a.message_id
+    CROSS JOIN LATERAL (
+      SELECT a.full_key, a.full_type, a.full_bytes WHERE in_full
+      UNION ALL SELECT a.preview_key, a.preview_type, a.preview_bytes WHERE NOT in_full
+    ) v (key, type, bytes)
+    WHERE a.id = ANY(ids) AND access.in_conversation(a.conversation_id)
+      AND CASE WHEN a.message_id IS NULL THEN a.uploader_id = access.me() ELSE m.deleted_at IS NULL END;
+  IF photos IS NULL THEN
     RETURN;
   END IF;
-  paused := NOT access.take_traffic((
-    SELECT sum(CASE WHEN in_full THEN a.full_bytes ELSE a.preview_bytes END)
-      FROM public.attachments a WHERE a.id = ANY(allowed)
-  ));
-  RETURN QUERY SELECT a.id, CASE WHEN NOT paused THEN CASE WHEN in_full THEN a.full_key ELSE a.preview_key END END,
-      CASE WHEN in_full THEN a.full_type ELSE a.preview_type END, paused
-    FROM public.attachments a WHERE a.id = ANY(allowed);
+  refusal := access.take_traffic(amount);
+  IF refusal IS NOT NULL THEN
+    RETURN NEXT;
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT f.photo, f.key, f.type, NULL::text FROM unnest(photos, keys, types) f (photo, key, type);
 END $$;
 --> statement-breakpoint
 -- The outbox, up to `most` files at a time. Nothing stays locked while the storage is asked, so a worker has two minutes

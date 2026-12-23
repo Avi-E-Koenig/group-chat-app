@@ -13,6 +13,7 @@ export async function PATCH(request: Request, { params }: RouteContext<"/api/mes
 
 export async function DELETE(request: Request, { params }: RouteContext<"/api/messages/[id]">) {
   const { id } = await params;
-  after(deleteWaitingFiles);
-  return writeMessage(request, "changed", () => (tx) => deleteMessage(tx, id));
+  const response = await writeMessage(request, "changed", () => (tx) => deleteMessage(tx, id));
+  if (response.ok) after(deleteWaitingFiles);
+  return response;
 }

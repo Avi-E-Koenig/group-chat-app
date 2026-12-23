@@ -13,9 +13,22 @@ const segment = (marker: number, data: Uint8Array) => join([0xff, marker], be(da
 const chunk = (name: string, data: Uint8Array) => join(be(data.length, 4), name, data, be(0, 4));
 const riff = (name: string, data: Uint8Array) => join(name, le(data.length, 4), data, data.length % 2 ? [0] : []);
 
-/** An Exif block with one entry. 0x8825 points to where a photo was taken, 0x0112 is how the phone was held. */
-export const exif = (tag: number) =>
-  join("MM\0*", be(8, 4), be(1, 2), be(tag, 2), be(4, 2), be(1, 4), be(26, 4), be(0, 4));
+type Entry = [tag: number, value: number];
+/** Exif directories, one after the other from byte 8. Each is 18 bytes long with one entry, and `next` links to another. */
+export const exifOf = (...directories: { entries: Entry[]; next?: number }[]) =>
+  join(
+    "MM\0*",
+    be(8, 4),
+    ...directories.map(({ entries, next = 0 }) =>
+      join(
+        be(entries.length, 2),
+        ...entries.map(([tag, value]) => join(be(tag, 2), be(4, 2), be(1, 4), be(value, 4))),
+        be(next, 4),
+      ),
+    ),
+  );
+/** With one entry. 0x8825 points to where a photo was taken, 0x0112 is how the phone was held. */
+export const exif = (tag: number) => exifOf({ entries: [[tag, 0]] });
 export const GPS = 0x8825;
 export const ORIENTATION = 0x0112;
 
@@ -54,14 +67,41 @@ export function webp(width: number, height: number, kind: "VP8 " | "VP8L" | "VP8
 }
 export const webpChunk = (name: string, ...parts: (string | Uint8Array)[]) => riff(name, join(...parts));
 
-export const gif = (width: number, height: number, extra = "") =>
-  join("GIF89a", le(width, 2), le(height, 2), [0, 0, 0], extra, ";");
+/** With color tables, and `extra` between the header and the picture. */
+export const gif = (width: number, height: number, ...extra: Uint8Array[]) =>
+  join(
+    ...["GIF89a", le(width, 2), le(height, 2), [0x80, 0, 0], new Uint8Array(6)],
+    ...extra,
+    // How long the frame stays.
+    [0x21, 0xf9, 4, 0, 10, 0, 0, 0],
+    join([0x2c, 0, 0, 0, 0], le(width, 2), le(height, 2), [0x81], new Uint8Array(12), [2, 2, 0x4c, 1, 0]),
+    ";",
+  );
+/** Text as it is, and then an end that is found from anywhere in it. */
+export const gifXmp = (...parts: (string | Uint8Array)[]) =>
+  join(
+    [0x21, 0xff, 11],
+    "XMP DataXMP",
+    ...parts,
+    [1],
+    Uint8Array.from({ length: 256 }, (_, i) => 255 - i),
+    [0],
+  );
+
+/** The same in pieces of up to 255 bytes, each after its length. */
+export const gifXmpInPieces = (text: string) =>
+  join(
+    [0x21, 0xff, 11],
+    "XMP DataXMP",
+    ...(text.match(/[^]{1,255}/g) ?? []).flatMap((piece) => [[piece.length], piece]),
+    [0],
+  );
 
 export const image: Record<ImageType, (width: number, height: number) => Uint8Array> = {
-  "image/jpeg": jpeg,
-  "image/png": png,
-  "image/webp": webp,
-  "image/gif": gif,
+  "image/jpeg": (width, height) => jpeg(width, height),
+  "image/png": (width, height) => png(width, height),
+  "image/webp": (width, height) => webp(width, height),
+  "image/gif": (width, height) => gif(width, height),
 };
 
 export const append = join;

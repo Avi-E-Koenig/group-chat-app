@@ -1,5 +1,5 @@
 {
-  "id": "a45889ba-9238-41aa-b63a-ad2bc9c61ca7",
+  "id": "cb6ea116-bcf4-4e4a-ad77-71bb8258bcc2",
   "prevId": "c8feef96-9568-4cce-a36e-30309152a0ca",
   "version": "7",
   "dialect": "postgresql",
@@ -1467,13 +1467,22 @@
           "name": "photos",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 0
         },
         "bytes": {
           "name": "bytes",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 0
+        },
+        "traffic": {
+          "name": "traffic",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},
@@ -1904,6 +1913,13 @@
           "type": "timestamp (3) with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "claims": {
+          "name": "claims",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "created_at": {
           "name": "created_at",

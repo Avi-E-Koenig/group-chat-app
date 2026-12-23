@@ -25,6 +25,7 @@ export type Photo = { id: string; type: ImageType; width: number; height: number
 /** Why a photo can't be added or shown right now. */
 export const PHOTO_REFUSALS = {
   "photos-today": "You’ve added 40 photos or 40 MB today, which is the most anyone can add. Try again tomorrow.",
+  "photos-seen-today": "You’ve opened as many photos as anyone can in a day. Try again tomorrow.",
   "photos-full": "There’s no room for more photos right now.",
   "photos-paused": "Photos are paused until next month.",
   "not-uploaded": "The photo didn’t arrive. Try again.",

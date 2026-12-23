@@ -26,6 +26,8 @@ Avi approved the first two with the stage 5 spec. They replace what the decision
 - **No `nosniff`.** A signed S3 link can override only a fixed set of response headers, and that isn't one of them. The checked bytes and the forced image type do that job.
 - **Found while building:** every attempt to confirm copies to new keys, noted in the database first. With the same keys for all, a copy from an attempt that was given up could still arrive after a later one was checked, and replace it.
 - **Found while building:** the staged files are deleted twice, right after the confirmation and an hour after the upload was asked for, because the PUT could bring them back in between.
+- **After GPT's review:** signing links costs nothing, so one person could have used up the month's traffic for everyone. Each person has 200 MB a day, for links and for checking their uploads, and an upload can be checked five times.
+- **After GPT's review:** a JPEG, PNG or WebP with any XMP is refused, because a redrawn photo needs none and XMP can hide a place in many ways. Exif is read instead, as Safari writes some. A GIF can't be redrawn, so its XMP is searched for the names that say where.
 
 ## Consequences
 

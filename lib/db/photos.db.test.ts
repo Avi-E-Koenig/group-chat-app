@@ -250,6 +250,61 @@ describe("checking an upload", () => {
     }
   });
 
+  it("is over after five attempts, however often they fail", async () => {
+    const id = await planned("ann");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const held = await claimed("ann", id);
+      await runAs(db.app, "ann", (tx) => giveUpUpload(tx, id, held, true));
+    }
+    expect(await traffic()).toBe(5000);
+    expect([await claim("ann", id), await claim("ann", id)]).toEqual([null, null]);
+    expect(await traffic()).toBe(5000);
+    expect(await count("uploads")).toBe(0);
+    // Every copy that was ever started, and both uploaded files.
+    expect(await jobs()).toHaveLength(12);
+  });
+
+  it("needs room for the copies of another attempt", async () => {
+    const ids = [await planned("ann"), await planned("ben")];
+    for (const [i, user] of ["ann", "ben"].entries()) {
+      const held = await claimed(user, ids[i]!);
+      await runAs(db.app, user, (tx) => giveUpUpload(tx, ids[i]!, held, true));
+    }
+    // 4,000 are taken by the two uploads, so there is room for one more pair of copies.
+    await db.owner.query("INSERT INTO storage_jobs (key, bytes) SELECT 'old', 999998750 FROM generate_series(1, 4)");
+    const before = [await storedBytes(), await traffic()];
+    expect(before[0]).toBe(3_999_999_000);
+    const answers = await Promise.all([claim("ann", ids[0]!), claim("ben", ids[1]!)]);
+    expect(answers.filter((answer) => answer && "refusal" in answer)).toEqual([{ refusal: "photos-full" }]);
+    expect(await storedBytes()).toBe(4_000_000_000);
+    // The one that was refused kept its keys and cost nothing.
+    expect(await traffic()).toBe(before[1]! + 1000);
+    const claims = await db.owner.query("SELECT claims FROM uploads ORDER BY claims");
+    expect(claims.rows).toEqual([{ claims: 1 }, { claims: 2 }]);
+  });
+
+  it("doesn't deadlock with others who upload, look at photos and leave", async () => {
+    const id = await planned("ann");
+    const shown = await sent("ben");
+    await runAs(db.app, "ann", async (tx) => giveUpUpload(tx, id, await claimed("ann", id), true));
+    for (let round = 0; round < 3; round++) {
+      await db.owner.query(
+        "INSERT INTO conversation_members (conversation_id, profile_id) VALUES ('open', 'cat') ON CONFLICT DO NOTHING",
+      );
+      await Promise.all([
+        claim("ann", id),
+        plan("ann"),
+        plan("ben"),
+        plan("cat"),
+        files("ann", [shown]),
+        files("ann", [shown]),
+        files("cat", [shown]),
+        leave("cat"),
+      ]);
+      await db.owner.query("UPDATE uploads SET claimed_at = NULL");
+    }
+  });
+
   it("is over an hour after it was asked for", async () => {
     const id = await planned("ann");
     await age("uploads", "61 minutes");
@@ -332,6 +387,32 @@ describe("seeing a photo", () => {
     expect(await files("ben", [id])).toEqual([]);
   });
 
+  it("counts and returns what it saw, when the photo is deleted meanwhile", async () => {
+    const id = await sent("ann");
+    const before = await traffic();
+    const holder = await db.owner.connect();
+    try {
+      // Holds up the last step, after the photo was found.
+      await holder.query("BEGIN");
+      await holder.query("SELECT FROM storage_traffic FOR UPDATE");
+      const asked = files("cat", [id]);
+      await expect
+        .poll(async () => {
+          const blocked =
+            "SELECT FROM pg_stat_activity WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0";
+          return (await db.owner.query(blocked)).rowCount;
+        })
+        .toBe(1);
+      await db.owner.query("DELETE FROM attachments");
+      await holder.query("COMMIT");
+      expect(await asked).toEqual([{ id, key: expect.stringMatching(/^c\/open\//), type: "image/webp" }]);
+    } finally {
+      holder.release();
+    }
+    expect(await traffic()).toBe(before + 100);
+    expect(await files("cat", [id])).toEqual([]);
+  });
+
   it("keeps the keys, and the other tables, from the app", async () => {
     await sent("ann");
     for (const query of [
@@ -350,6 +431,53 @@ describe("seeing a photo", () => {
         runAs(db.app, "ann", (tx) => tx.execute(query)),
         query,
       ).rejects.toThrow();
+  });
+});
+
+describe("a person's traffic of the day", () => {
+  const LIMIT = 200 * MB;
+  const used = async (user: string) =>
+    (await db.owner.query("SELECT traffic FROM photo_days WHERE profile_id = $1", [user])).rows[0]?.traffic;
+
+  it("stops at 200 MB, for links and checks alike, and only for them", async () => {
+    const id = await sent("ann");
+    const waiting = await planned("cat");
+    await files("cat", [id]);
+    expect([await used("ann"), await used("cat")]).toEqual([1000, 100]);
+
+    await db.owner.query("UPDATE photo_days SET traffic = $1 WHERE profile_id = 'cat'", [LIMIT - 250]);
+    const before = await traffic();
+    const answers = await Promise.all([1, 2, 3, 4].map(() => files("cat", [id])));
+    expect(answers.filter((answer) => "refusal" in answer)).toEqual(Array(2).fill({ refusal: "photos-seen-today" }));
+    expect(await claim("cat", waiting)).toEqual({ refusal: "photos-seen-today" });
+    expect(await plan("cat")).toEqual({ refusal: "photos-seen-today" });
+    // What was refused doesn't use up anything of the month.
+    expect(await traffic()).toBe(before + 200);
+    expect(await files("ben", [id])).toHaveLength(1);
+    // Nor does it say that a hidden photo exists.
+    expect(await files("cat", [await sent("ann", "secret")])).toEqual([]);
+
+    await db.owner.query("UPDATE photo_days SET day = day - 1");
+    expect(await files("cat", [id])).toHaveLength(1);
+  });
+
+  it("refuses more than that at once, also as the first thing of the day", async () => {
+    await db.owner.query(`
+      INSERT INTO attachments (id, uploader_id, conversation_id, width, height, full_type, full_bytes, full_key,
+          preview_type, preview_bytes, preview_key)
+        SELECT 'p' || n, 'ann', 'open', 1, 1, 'image/gif', 10485760, 'f' || n, 'image/jpeg', 1, 'p' || n
+        FROM generate_series(1, 21) n`);
+    const ids = Array.from({ length: 21 }, (_, i) => `p${i + 1}`);
+    expect(await files("ann", ids, "full")).toEqual({ refusal: "photos-seen-today" });
+    expect(await files("ann", ids.slice(1), "full")).toHaveLength(20);
+  });
+
+  it("isn't used up while everyone's photos are paused", async () => {
+    const id = await sent("ann");
+    await files("cat", [id]);
+    await db.owner.query("UPDATE storage_traffic SET bytes = 3000000000");
+    expect(await files("cat", [id])).toEqual({ refusal: "photos-paused" });
+    expect(await used("cat")).toBe(100);
   });
 });
 

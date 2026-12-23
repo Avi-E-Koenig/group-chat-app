@@ -89,11 +89,11 @@ export async function readPhotoFiles(
   ids: string[],
   version: Version,
 ): Promise<{ id: string; key: string; type: ImageType }[] | Refused> {
-  const rows = await call<{ photo: string; key: string; type: ImageType; paused: boolean }>(
+  const rows = await call<{ photo: string; key: string; type: ImageType; refusal: PhotoRefusal | null }>(
     tx,
     sql`access.photo_links(${sql.param(ids)}::text[], ${version === "full"})`,
   );
-  if (rows[0]?.paused) return { refusal: "photos-paused" };
+  if (rows[0]?.refusal) return { refusal: rows[0].refusal };
   return rows.map(({ photo, key, type }) => ({ id: photo, key, type }));
 }
 
