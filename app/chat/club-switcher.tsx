@@ -1,5 +1,6 @@
 import { Inbox, Plus } from "lucide-react";
 import type { ReactNode } from "react";
+import { Mark } from "@/app/ui/mark";
 import { type Badge, isLit, sumBadges } from "@/lib/domain/badge";
 import { type Club, countLabel } from "@/lib/domain/chat";
 import { lookAt, nextMeetup } from "@/lib/domain/meetup";
@@ -30,6 +31,8 @@ export function ClubSwitcher({ clubs, currentId, base, badges, news, isActivity,
       aria-label="Clubs"
       className={`${className} shrink-0 overflow-auto bg-shell p-2.5 text-shell-text [--focus-color:white]`}
     >
+      {/* On phones the row has no room for it: the last tile would no longer fit. */}
+      <Mark size={34} label="Usuals" className="mx-auto mb-3 hidden tablet:block" />
       <ul className="flex gap-2.5 tablet:flex-col">
         <li data-club="neutral" className="relative shrink-0">
           {isActivity && <CurrentBar />}
