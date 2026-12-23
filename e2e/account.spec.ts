@@ -257,3 +257,29 @@ for (const path of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("says so when there are no live updates left this month, and goes on without them", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/ably/token", (route) => {
+    asked++;
+    return route.fulfill({ status: 409, json: { refusal: "live-full" } });
+  });
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill("avery@usuals.example");
+  await page.getByLabel("Password").fill("only-for-tests");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "thursday-run" })).toBeVisible();
+  await expect(page.getByText("Live updates are paused until next month.")).toBeVisible();
+  const text = `Without live updates ${crypto.randomUUID().slice(0, 8)}`;
+  await page.getByRole("textbox", { name: /^Message / }).fill(text);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("article").filter({ hasText: text })).toBeVisible();
+  await expect(page.getByText("Sending")).toHaveCount(0);
+  // It doesn't go on asking.
+  const before = asked;
+  await page.waitForTimeout(5_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect(asked).toBe(before);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${page.viewportSize()!.width}.png` });
+});

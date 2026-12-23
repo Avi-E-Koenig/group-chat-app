@@ -2,7 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createEmailVerificationToken } from "better-auth/api";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_ACCOUNTS } from "../db/demo.ts";
-import { createTestDb, type TestDb } from "../db/testing.ts";
+import { createTestDb, fillMonth, type TestDb } from "../db/testing.ts";
+import { SIGN_UP_STOP } from "../domain/live-limit.ts";
 import { takeAllowance } from "./allowance.ts";
 import { cleanUp } from "./clean-up.ts";
 import { authFor, cookieOf, linkIn, newcomer, tokenIn } from "./testing.ts";
@@ -42,6 +43,26 @@ describe("signing up", () => {
 
     expect((await choose(token)).status).toBe(200);
     expect(await signIn()).toBe(200);
+  });
+
+  it("waits for next month once this one is full, also with a link from before", async () => {
+    await fillMonth(db.owner, SIGN_UP_STOP - 1);
+    const early = await signUp();
+    expect(early).toBeTruthy();
+    await fillMonth(db.owner, SIGN_UP_STOP);
+    const late = await site.post("/start-sign-up", { name: "Ben", email: "ben@example.com" });
+    expect([late.status, (await late.json()).code]).toEqual([400, "SIGN_UP_CLOSED"]);
+    const chosen = await choose(early);
+    expect([chosen.status, (await chosen.json()).code]).toEqual([400, "SIGN_UP_CLOSED"]);
+    expect(await count(`auth."user"`)).toBe(0);
+    // Another month has room.
+    await db.owner.query("UPDATE live_users SET month = month - interval '1 month'");
+    expect((await choose(await signUp())).status).toBe(200);
+    // Whoever has an account can still get back in when it is full.
+    await fillMonth(db.owner, SIGN_UP_STOP);
+    expect((await choose(await forgot(), "another horse")).status).toBe(200);
+    expect(await signIn("another horse")).toBe(200);
+    await db.owner.query("TRUNCATE live_users");
   });
 
   it("takes no password", async () => {

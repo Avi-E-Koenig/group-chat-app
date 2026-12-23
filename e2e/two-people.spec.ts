@@ -393,6 +393,25 @@ test("changes missed while offline show up after reconnecting", async () => {
   await expect(avery.getByText("Reconnecting…")).toBeHidden({ timeout: 15_000 });
 });
 
+test("goes on by itself once there are live updates again", async () => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "needs the test server");
+  const page = await avery.context().newPage();
+  await page.route("**/api/ably/token", (route) => route.fulfill({ status: 409, json: { refusal: "live-full" } }));
+  await page.goto(avery.url());
+  const paused = page.getByText("Live updates are paused until next month.");
+  await expect(paused).toBeVisible();
+  await page.unroute("**/api/ably/token");
+  // An answer counts for ten minutes.
+  await page.clock.setFixedTime(Date.now() + 11 * 60_000);
+  await expect(paused).toBeHidden({ timeout: 40_000 });
+
+  const text = unique("Back again");
+  await messageField(billie).fill(text);
+  await messageField(billie).press("Enter");
+  await expect(message(page, text)).toBeVisible();
+  await page.close();
+});
+
 test("is accessible, and never scrolls sideways", async () => {
   for (const page of [avery, billie]) {
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

@@ -18,6 +18,8 @@ type Token = Parameters<Parameters<NonNullable<Options["authCallback"]>>[1]>[1];
 
 /** How long the connection outlives its last user, so moving around in the app doesn't reconnect. */
 const LINGER_MS = 5000;
+/** How long to take a full month for an answer. */
+const ASK_AGAIN_MS = 10 * 60 * 1000;
 
 /** The browser's side of Ably. It turns whatever happens there into the few events the chat store knows. */
 export function createLive(
@@ -26,6 +28,8 @@ export function createLive(
 ): Pick<Backend, "connect" | "sendTyping" | "watch" | "watchPresence"> {
   let client: ReturnType<typeof createClient> | undefined;
   let users = 0;
+  /** Zero unless there is no room for them this month. */
+  let fullUntil = 0;
   let closing: ReturnType<typeof setTimeout> | undefined;
 
   function getClient() {
@@ -36,16 +40,23 @@ export function createLive(
       disconnectedRetryTimeout: 2000,
       echoMessages: false,
       authCallback: (_params, done) => {
+        // Ably goes on trying every few seconds, so that its channels come back by themselves once there is room.
+        if (Date.now() < fullUntil) return done("Full", null);
         getToken().then(
-          (token) => done(null, token),
+          (token) => {
+            fullUntil = 0;
+            done(null, token);
+          },
           // 403 tells Ably to give up instead of asking again. Anything else is retried.
-          (error: unknown) =>
+          (error: unknown) => {
+            fullUntil = error instanceof LiveFull ? Date.now() + ASK_AGAIN_MS : 0;
             done(
               error instanceof SignedOut
                 ? { name: "SignedOut", message: "Signed out", code: 40300, statusCode: 403 }
                 : String(error),
               null,
-            ),
+            );
+          },
         );
       },
     });
@@ -172,6 +183,7 @@ export function createLive(
         const { state } = ably.connection;
         if (!navigator.onLine) shown = "offline";
         else if (state === "connected") shown = "connected";
+        else if (fullUntil > 0) shown = "paused";
         // Connecting for the first time is nothing to report.
         else if (["disconnected", "suspended", "failed"].includes(state) || shown !== "connected")
           shown = "reconnecting";
@@ -409,6 +421,8 @@ export function stateOf(
 }
 
 export class SignedOut extends Error {}
+/** Ably has all the people it can take this month. */
+export class LiveFull extends Error {}
 
 /** Live events are a bonus: whatever they miss, the next look at the server finds. */
 const ignore = () => {};

@@ -12,7 +12,7 @@ beforeAll(async () => {
 });
 afterAll(() => db.drop());
 beforeEach(async () => {
-  await db.owner.query(`TRUNCATE profiles, clubs, realtime_jobs, auth."user" CASCADE`);
+  await db.owner.query(`TRUNCATE profiles, clubs, realtime_jobs, live_users, auth."user" CASCADE`);
   await seedTestClubs(db.owner);
   await db.owner.query(`
     TRUNCATE realtime_jobs;
@@ -32,6 +32,80 @@ const jobs = async () =>
   (await db.owner.query("SELECT profile_id, attempts, last_error, done_at FROM realtime_jobs")).rows;
 
 describe("issueToken", () => {
+  it("counts each person once a month, and lets no new ones in when it is full", async () => {
+    const people = async () => Number((await db.owner.query("SELECT auth.live_users() AS n")).rows[0].n);
+    const most = (await people()) + 2;
+    const ask = (userId: string) => issueToken(db.app, { id: `s_${userId}`, userId }, mint, most);
+    // All at once, and there is room for two.
+    const answers = await Promise.all(["ann", "ben", "cat", "dan"].map(ask));
+    expect(answers.toSorted()).toEqual(["full", "full", "token", "token"]);
+    expect(mint).toHaveBeenCalledTimes(2);
+    expect(await people()).toBe(most);
+    const again = await Promise.all(["ann", "ben", "cat", "dan"].map(ask));
+    expect(again).toEqual(answers);
+
+    // Two tabs of one person at once take one place.
+    await db.owner.query("TRUNCATE live_users");
+    const last = (await people()) + 1;
+    const tabs = await Promise.all([1, 2, 3].map(() => issueToken(db.app, { id: "s_ann", userId: "ann" }, mint, last)));
+    expect(tabs).toEqual(["token", "token", "token"]);
+
+    // A new month starts over, and forgets who was here.
+    await db.owner.query("UPDATE live_users SET month = month - interval '1 month'");
+    expect(await ask("dan")).toBe("token");
+    expect((await db.owner.query("SELECT user_id FROM live_users")).rows).toEqual([{ user_id: "dan" }]);
+    await db.owner.query("TRUNCATE live_users");
+  });
+
+  it("gives no token that is still good in the next month", async () => {
+    const { rows } = await db.owner.query(
+      "SELECT extract(epoch FROM date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month' - now() AT TIME ZONE 'UTC') * 1000 AS ms",
+    );
+    const left = Number(rows[0].ms);
+    if (left > 60_000) {
+      await issue("ann");
+      expect(mint.mock.lastCall![0].ttl).toBeLessThan(left);
+    }
+    // Shortly before midnight.
+    const near = async (ms: number) => {
+      const app = {
+        ...db.app,
+        transaction: (run: (tx: unknown) => unknown) =>
+          db.app.transaction((tx) => {
+            const execute = tx.execute.bind(tx);
+            tx.execute = (async (query: never) => {
+              const answer = (await execute(query)) as unknown as { rows: { has_room?: boolean; ms_left: string }[] };
+              for (const row of answer.rows) if ("has_room" in row) row.ms_left = String(ms);
+              return answer;
+            }) as never;
+            return run(tx) as Promise<never>;
+          }),
+      } as unknown as TestDb["app"];
+      return issueToken(app, { id: "s_ann", userId: "ann" }, mint);
+    };
+    expect(await near(5 * 60_000)).toBe("token");
+    expect(mint.mock.lastCall![0].ttl).toBeLessThanOrEqual(5 * 60_000 - 10_000);
+    await expect(near(8_000)).rejects.toThrow("The month is about to end");
+  });
+
+  it("gives nobody a token that took too long", async () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    mint.mockImplementationOnce(async () => {
+      clock.mockReturnValue(now + 10_000);
+      return "token";
+    });
+    await expect(issue("ann").finally(() => clock.mockRestore())).rejects.toThrow("Ably took too long");
+  });
+
+  it("counts nobody whose session is over, and shows nobody the list", async () => {
+    await signOut("ann");
+    expect(await issue("ann")).toBeNull();
+    expect((await db.owner.query("SELECT FROM live_users")).rowCount).toBe(0);
+    await expect(runAs(db.app, "ann", (tx) => tx.execute("select from live_users"))).rejects.toThrow();
+    await expect(runAs(db.app, "ann", (tx) => tx.execute("select auth.live_users()"))).rejects.toThrow();
+  });
+
   it("lists the user's own conversations and nothing else", async () => {
     expect(await issue("cat")).toBe("token");
     expect(mint.mock.calls[0]![0]).toMatchObject({

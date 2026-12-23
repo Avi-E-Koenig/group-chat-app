@@ -108,3 +108,14 @@ export async function reply(db: TestDb, authorId: string, parent: string, body: 
   const message = { conversationId, clientMsgId: newClientId(), body, parentId };
   return (await runAs(db.app, authorId, (tx) => sendMessage(tx, message))).seq;
 }
+
+/** As if this many people had connected this month, with those `auth.live_users` always counts. */
+export async function fillMonth(owner: TestDb["owner"], people: number) {
+  await owner.query("TRUNCATE live_users");
+  await owner.query(
+    `INSERT INTO live_users (month, user_id)
+      SELECT date_trunc('month', now() AT TIME ZONE 'UTC')::date, 'someone-' || n
+      FROM generate_series(1, $1 - auth.live_users()) n`,
+    [people],
+  );
+}

@@ -17,3 +17,4 @@ One file per lasting decision. Each records **who decided** (Avi), who drafted o
 | [0011](0011-notifications.md)                | Notifications: three levels, an Activity list, quiet hours                 | Accepted           |
 | [0012](0012-roles-and-access.md)             | Roles: the access part of Stretch #15                                      | Accepted           |
 | [0013](0013-ui-stack.md)                     | UI: Tailwind v4 with unstyled Radix primitives                             | Accepted           |
+| [0014](0014-live-user-limit.md)              | Two stops before Ably costs money                                          | Accepted           |
