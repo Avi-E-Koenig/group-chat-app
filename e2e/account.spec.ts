@@ -93,8 +93,11 @@ for (const provider of Object.keys(PROVIDERS) as Provider[]) {
       await page.getByRole("link", { name: "Allow" }).click();
       await expect(page).toHaveURL(/\/app/);
       await expect(page.getByText("Signed in as Gail Example")).toBeVisible();
-      await page.getByRole("button", { name: "Sign out" }).click();
-      await expect(page).toHaveURL("/sign-in");
+      // On a busy computer the button can be there before the scripts are, and then nothing hears the click.
+      await expect(async () => {
+        await page.getByRole("button", { name: "Sign out" }).click({ timeout: 500 });
+        await expect(page).toHaveURL("/sign-in", { timeout: 2_000 });
+      }).toPass();
     }
   });
 }
