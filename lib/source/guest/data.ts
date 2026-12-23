@@ -6,6 +6,7 @@ import type { Club, HiddenChannel, OpenChannel, Person, Row } from "../../domain
 export type ScriptEvent =
   | { at: number; type: "presence"; userId: string; presence: string }
   | { at: number; type: "typing"; channelId: string; userId: string; seconds: number }
+  | { at: number; type: "reaction"; messageId: string; emoji: string; userId: string }
   | { at: number; type: "message"; message: { id: string; channelId: string; authorId: string; body: string } };
 
 export type GuestData = {
@@ -23,7 +24,7 @@ export type GuestData = {
   script: ScriptEvent[];
 };
 
-/** Stage 1 plays the arrival: someone comes online, types, and their message lands. */
+/** The arrival: someone comes online, types, and their message lands. After that, only the reactions play so far. */
 const SCRIPT_EVENTS = 3;
 
 /**
@@ -35,6 +36,14 @@ export function guestData(): GuestData {
   const agents = new Set(clubsFile.users.filter((user) => "isAgent" in user && user.isAgent).map(({ id }) => id));
   const people = [...clubsFile.users.filter(({ id }) => !agents.has(id)), guest];
   const mentionsAgent = (body: string) => [...agents].some((id) => body.includes(`<@${id}>`));
+
+  const reactionsOf = (message: object): Pick<Row, "reactions"> => {
+    const given = "reactions" in message ? (message.reactions as { emoji: string; userIds: string[] }[]) : [];
+    const reactions = given
+      .map(({ emoji, userIds }) => ({ emoji, by: userIds.filter((id) => !agents.has(id)) }))
+      .filter(({ by }) => by.length > 0);
+    return reactions.length > 0 ? { reactions } : {};
+  };
 
   const readable = new Set<string>();
   const clubs = clubsFile.clubs.map((club): Club => ({
@@ -84,6 +93,7 @@ export function guestData(): GuestData {
       edited: "editedAt" in message && Boolean(message.editedAt),
       deleted: false,
       rev: 0,
+      ...reactionsOf(message),
     });
   }
 
@@ -93,6 +103,9 @@ export function guestData(): GuestData {
     if (!rows || state.userId !== guest.id) continue;
     read[placeOf(state)] = rows.filter(({ createdAt }) => createdAt <= state.lastReadAt).length;
   }
+
+  const loaded = new Set(Object.values(messages).flatMap((rows) => rows.map(({ id }) => id)));
+  const events = (scriptFile.events as ScriptEvent[]).filter(({ type }, i) => i < SCRIPT_EVENTS || type === "reaction");
 
   return {
     now: clubsFile.now,
@@ -104,7 +117,7 @@ export function guestData(): GuestData {
     clubs,
     messages,
     read,
-    script: (scriptFile.events.slice(0, SCRIPT_EVENTS) as ScriptEvent[]).flatMap((event) => pickEvent(event, readable)),
+    script: events.flatMap((event) => pickEvent(event, readable, loaded)),
   };
 }
 
@@ -113,12 +126,21 @@ const placeOf = (item: { channelId?: string | null; conversationId?: string | nu
   item.channelId ?? item.conversationId ?? "";
 
 /** The script is private data too, until it's checked against the channels the guest is in. */
-export function pickEvent(event: ScriptEvent, readable: ReadonlySet<string>): ScriptEvent[] {
+export function pickEvent(
+  event: ScriptEvent,
+  readable: ReadonlySet<string>,
+  /** The messages the guest can see from the start. */
+  loaded: ReadonlySet<string>,
+): ScriptEvent[] {
   const { at, type } = event;
   if (type === "presence") return [{ at, type, userId: event.userId, presence: event.presence }];
   if (type === "typing") {
     const { channelId, userId, seconds } = event;
     return readable.has(channelId) ? [{ at, type, channelId, userId, seconds }] : [];
+  }
+  if (type === "reaction") {
+    const { messageId, emoji, userId } = event;
+    return loaded.has(messageId) ? [{ at, type, messageId, emoji, userId }] : [];
   }
   if (type === "message") {
     const { id, channelId, authorId, body } = event.message;

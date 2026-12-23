@@ -433,7 +433,13 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **The meet-up on phones.** The channel header becomes a `club` bar at least 3.5rem tall: a back button (with the number of unread messages waiting in the club), the channel name in `on-club` with a decorative `#` in `accent` (hidden from screen readers, so it isn't text), and the channel's actions. The meet-up row sits under it, full width with square corners: day, date and time on the first line with the RSVP (2.75rem tall) at the end, the title on the second, and the going count under the RSVP, wrapping at the widths in Layout. Selecting the row or the going count opens the meet-up sheet: the day and time in the display face at 1rem in `club-ink`, the title in `text-lg`, the place, measure and organizer in `ink-3`, a full-width 3rem RSVP, then everyone who's going.
 
-**Your own messages.** Edit and delete appear in a small bar at the message's top right, on hover and while the message has the focus, which on a phone means a tap. There the bar sits higher, so its bigger targets don't cover the text. Editing happens in place, in a field like the composer, with Save and Cancel below it. An edited message ends in a small `ink-2` "(edited)". A deleted one leaves "Message deleted" in italic `ink-2`, so it can't be mistaken for something a person wrote. Deleting asks first, because it can't be undone.
+**Message actions.** A small bar on `ground` with a 1px `rule-strong` ring and `elevation-sm` at the message's top right, half above it, on hover and while the keyboard is in the message: five quick reactions, the emoji picker and a menu with the rest (copy, who reacted, edit, delete). Buttons are 2rem, and one you already used is `card` with a `club-ink` ring. On a touch screen, hold the message for half a second to get the same in a sheet. The bar is one Tab stop between the message and its reactions, with the arrow keys inside.
+
+**Reactions.** Pills below the text, 0.375rem apart, in the order the first of each came. Yours has a `club-ink` border on `card`, not just another tone. Pressing one adds or takes back yours. Emoji are set in the system's emoji font, because text fonts have some of them in black and white.
+
+**The emoji picker.** A search field above a grid of 2.5rem cells in groups with `text-xs` `ink-2` titles. It opens with the focus in the search, except in a sheet, where that would bring up the phone's keyboard. Enter picks the first match.
+
+**Editing and deleting.** Editing happens in place, in a field like the composer, with Save and Cancel below it. An edited message ends in a small `ink-2` "(edited)". A deleted one leaves "Message deleted" in italic `ink-2`, so it can't be mistaken for something a person wrote. Deleting asks first, because it can't be undone.
 
 **Mentions.** People are a semibold `@name`; channels are a semibold `#name` (or the lock and name, for a private one). The `@`, `#` or lock and the weight are what set them apart from the text around them, not the color alone. Typing `@` or `#` opens up to five suggestions above the composer: a popover on `ground` with `lg` corners, `elevation-lg` and a `rule` ring, rows at least 2.75rem tall on phones, the chosen one on `card` and semibold.
 
@@ -449,7 +455,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Guest banner.** On full-stack, a full-width strip above the app, with a white button for its call to action.
 
-**Sheets (phones).** A short grab handle in `rule-strong`, and actions as full-width rows at least 2.75rem tall.
+**Sheets (phones).** `ground` with `xl` corners at the top, `elevation-sheet` and the dialogs' scrim. A short grab handle in `rule-strong`, what it is about in `text-lg` with the message in `ink-2` below, and actions as full-width rows of 3rem. A press beside it, Escape and its last row close it.
 
 **Presence.** Three shapes, so color is never the only difference: a filled dot on the corner of the avatar for online, a ring for away, and no mark for offline. The dot and ring are edged in the color behind them. On the club color and the shell they're `presence` (3:1 or more). On `ground` and `card`, `presence` is under 2:1, so draw the away ring in `ink-3` and don't rely on the dot alone: group people under "Online" (including away) and "Offline", or label the state.
 
@@ -471,7 +477,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then the account (email, Sign out) below a `rule`.
 
-**Not covered here.** Forms (creating a club or a meet-up), dialogs and confirmations, the emoji picker, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
+**Not covered here.** Forms (creating a club or a meet-up), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), thread summaries, loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 
 ## Do's and Don'ts
 

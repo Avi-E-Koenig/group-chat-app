@@ -3,7 +3,7 @@
  * the client fetches the change from Postgres, where RLS decides whether it may see it.
  */
 export type Hint = {
-  /** A new message, or an earlier one that was edited or deleted. */
+  /** A new message, or an earlier one that was edited, deleted or reacted to. */
   type: "message" | "changed";
   channelId: string;
   id: string;

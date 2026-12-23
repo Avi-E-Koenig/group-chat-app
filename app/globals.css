@@ -15,6 +15,20 @@
   }
 }
 
+/* Text fonts have some emoji too, in black and white. */
+@utility font-emoji {
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+}
+
+/* Hovered or chosen, but not by a finger: a tap leaves its hover behind until the next one. */
+@custom-variant group-active-mouse {
+  @media (hover: hover) {
+    &:is(:where(.group):is(:hover, :focus-within) *) {
+      @slot;
+    }
+  }
+}
+
 .typing-dots i {
   width: 0.25rem;
   height: 0.25rem;

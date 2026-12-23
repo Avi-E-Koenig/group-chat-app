@@ -9,6 +9,7 @@ import {
   NotAMember,
   readOlder,
   readPage,
+  reactToMessage,
   readUnread,
   sendDirect,
   sendMessage,
@@ -64,6 +65,10 @@ describeChatSource("member", async () => {
   };
 
   return {
+    async otherReacts(body, emoji) {
+      const { rows } = await db.owner.query("SELECT id FROM messages WHERE body = $1", [body]);
+      changed(await runAs(db.app, "ann", (tx) => reactToMessage(tx, rows[0].id, emoji, true)));
+    },
     source: createChatSource(
       {
         viewerId: "cat",
@@ -103,6 +108,12 @@ describeChatSource("member", async () => {
           }),
         send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
         edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
+        react: async ({ id, emoji, on }) => {
+          const row = await runAs(db.app, "cat", (tx) => reactToMessage(tx, id, emoji, on)).catch((error: unknown) => {
+            throw error instanceof NotAMember ? new NoAccess() : error;
+          });
+          return changed(row);
+        },
         remove: async ({ id }) => changed(await runAs(db.app, "cat", (tx) => deleteMessage(tx, id))),
         connect(_id, listen) {
           listeners.add(listen);

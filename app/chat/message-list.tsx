@@ -1,16 +1,21 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CircleAlert, Lock, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Lock } from "lucide-react";
 import { type KeyboardEvent, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type BodyPart, type Mentionable, parseBody } from "@/lib/domain/body";
+import { type BodyPart, bodyText, type Mentionable, parseBody } from "@/lib/domain/body";
 import { countLabel, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
+import { canReact } from "@/lib/domain/reactions";
 import { clockTime, dayLabel, placeMessages } from "@/lib/domain/timeline";
 import type { ChannelView, ViewMessage } from "@/lib/source/chat-source";
 import { Avatar } from "./avatar";
 import { Composer, LINK_BUTTON } from "./composer";
 import { DeleteDialog } from "./delete-dialog";
+import { ActionBar, ActionSheet, type MessageActions } from "./message-actions";
 import { FORMER_MEMBER } from "./people-list";
+import { ReactionPills, WhoReacted } from "./reactions";
+import { isQuick, nameOfEmoji, useEmoji } from "./use-emoji";
+import { useHold } from "./use-hold";
 
 type Props = {
   messages: ViewMessage[];
@@ -28,6 +33,7 @@ type Props = {
   onDiscard: (key: string) => void;
   onEdit: (key: string, body: string) => Promise<boolean>;
   onDelete: (key: string) => Promise<boolean>;
+  onReact: (key: string, emoji: string, on: boolean) => Promise<boolean>;
   /** The owner and admins can delete anyone's message. */
   mayDeleteAny: boolean;
   /** Someone's name or avatar was pressed. */
@@ -59,6 +65,7 @@ export function MessageList({
   onDiscard,
   onEdit,
   onDelete,
+  onReact,
   mayDeleteAny,
   onPerson,
   isClosed = false,
@@ -75,15 +82,28 @@ export function MessageList({
   const [active, setActive] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  /** Whether the focus is in the list. From outside it is one Tab stop, and what a message holds comes after that. */
+  const [isFocused, setIsFocused] = useState(false);
+  /** The message whose menu or picker is open. */
+  const [open, setOpen] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ what: "sheet" | "who"; key: string } | null>(null);
+  const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
+  const [copied, setCopied] = useState("");
+  const emoji = useEmoji(messages.some(({ reactions }) => reactions?.some(({ emoji }) => !isQuick(emoji)))).list;
+  const nameOf = (character: string) => nameOfEmoji(character, emoji);
   const placed = useMemo(() => placeMessages(messages), [messages]);
   const firstKey = messages[0]?.key;
   const last = messages.at(-1);
   const top = useRef<{ key: string; offset: number } | null>(null);
+  /** The first message on screen and where it is, so a change further up doesn't move what they're reading. */
+  const anchor = useRef<{ key: string; offset: number } | null>(null);
   const lastIsMine = last?.authorId === viewerId;
   // One Tab stop for the whole list; the arrow keys move between messages.
   const stop = messages.some(({ key }) => key === active) ? active : last?.key;
 
   function toLatest() {
+    anchor.current = null;
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }
 
@@ -95,6 +115,7 @@ export function MessageList({
     const line = list.current?.querySelector<HTMLElement>("[data-new-line]");
     if (!line) return false;
     following.current = false;
+    anchor.current = null;
     // Not scrollIntoView: that also scrolls the page around the list, and takes the header off a phone's screen.
     const view = scroller.current!;
     view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
@@ -107,6 +128,28 @@ export function MessageList({
     const newest = find(messages.findLast(({ state }) => state === "sent")?.key)?.getBoundingClientRect();
     const seen = view.height > 0 && newest !== undefined && newest.top < view.bottom - PEEK_PX;
     onLook(seen && document.visibilityState === "visible");
+  }
+
+  function dropAnchor() {
+    const view = scroller.current!.getBoundingClientRect();
+    const rows = [...list.current!.querySelectorAll<HTMLElement>("[data-message]")];
+    // They are in order, so half of the rest can be left out each time.
+    let [low, high] = [0, rows.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (rows[middle]!.getBoundingClientRect().bottom > view.top) high = middle;
+      else low = middle + 1;
+    }
+    const row = rows[low];
+    anchor.current = row ? { key: row.dataset.message!, offset: row.getBoundingClientRect().top - view.top } : null;
+  }
+
+  function holdAnchor() {
+    const at = anchor.current;
+    const row = at && !following.current ? find(at.key) : null;
+    if (!row) return;
+    const view = scroller.current!;
+    view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top - at!.offset;
   }
 
   /** Start at the first new message if there is one, or else at the newest. */
@@ -154,6 +197,9 @@ export function MessageList({
 
   const onMessages = useEffectEvent(() => {
     if (!landed.current) land();
+    else if (following.current) toLatest();
+    else holdAnchor();
+    dropAnchor();
     look();
   });
   useLayoutEffect(() => onMessages(), [messages]);
@@ -172,6 +218,8 @@ export function MessageList({
     if (!element) return;
     const observer = new ResizeObserver(() => onResize());
     observer.observe(element);
+    // A notice below the last message makes the list taller too.
+    observer.observe(list.current!);
     const onVisible = () => onVisibility();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -184,8 +232,56 @@ export function MessageList({
     const { scrollHeight, scrollTop, clientHeight } = scroller.current!;
     following.current = scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_PX;
     setAtLatest(following.current);
+    dropAnchor();
     look();
     if (scrollTop < NEAR_TOP_PX && !following.current && older === "more") onOlder();
+  }
+
+  async function react(message: ViewMessage, character: string, on: boolean) {
+    const { key, reactions = [] } = message;
+    // The pill goes away with the last one, and the focus with it.
+    if (!on && reactions.find((item) => item.emoji === character)?.by.length === 1) focusMessage(key);
+    setNotice(null);
+    if (on && !canReact(reactions, character)) {
+      return setNotice({ key, text: "There’s no room for another emoji. You can join in with one of these." });
+    }
+    if (!(await onReact(key, character, on))) {
+      setNotice({ key, text: "Your reaction didn’t get through. Try again." });
+    }
+  }
+
+  const textOf = ({ body, hiddenChannels }: ViewMessage) => bodyText(parseBody(body, people, channels, hiddenChannels));
+
+  function actionsFor(message: ViewMessage): MessageActions {
+    const { key, reactions = [] } = message;
+    const isMine = message.authorId === viewerId;
+    return {
+      reactions,
+      viewerId,
+      onReact: isClosed ? undefined : (character, on) => void react(message, character, on),
+      onCopy() {
+        setCopied("");
+        navigator.clipboard.writeText(textOf(message)).then(
+          () => setCopied("Copied"),
+          () => setNotice({ key, text: "Your browser didn’t allow copying." }),
+        );
+      },
+      onWhoReacted: reactions.length > 0 ? () => setAsked({ what: "who", key }) : undefined,
+      onEdit: isMine && !isClosed ? () => setEditing(key) : undefined,
+      onDelete: isMine || mayDeleteAny ? () => setDeleting(key) : undefined,
+    };
+  }
+
+  const isThere = (message?: ViewMessage) => message?.state === "sent" && !message.deleted;
+  const hold = useHold("[data-message]", ({ dataset }) => {
+    const key = dataset.message!;
+    if (key !== editing && isThere(messages.find((message) => message.key === key))) setAsked({ what: "sheet", key });
+  });
+  const askedAbout = asked && messages.find((message) => message.key === asked.key && isThere(message));
+
+  function closeAsked() {
+    setAsked(null);
+    focusMessage(asked?.key);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLOListElement>) {
@@ -239,15 +335,25 @@ export function MessageList({
         <ol
           ref={list}
           onKeyDown={onKeyDown}
+          onFocus={() => setIsFocused(true)}
+          onBlur={({ currentTarget, relatedTarget }) => {
+            // Leaving the window blurs too, but the focus is still here when they return.
+            if (currentTarget.contains(relatedTarget) || currentTarget.contains(document.activeElement)) return;
+            setIsFocused(false);
+          }}
+          {...hold}
           aria-label="Messages"
           className="flex min-h-full max-w-log flex-col justify-end px-1 tablet:px-3 desktop:px-5"
         >
           {placed.map(({ message, startsDay, grouped: follows }) => {
             const isFirstNew = message.key === newFrom?.key;
             const grouped = follows && !isFirstNew;
-            const isThere = message.state === "sent" && !message.deleted;
-            const isMine = isThere && message.authorId === viewerId;
-            const isEdited = isMine && !isClosed && editing === message.key;
+            const canAct = isThere(message);
+            const isEdited = canAct && !isClosed && editing === message.key;
+            const isStop = message.key === stop;
+            // Only where it can be seen: a hundred of these would be slow.
+            const hasBar =
+              canAct && !isEdited && ((isStop && isFocused) || message.key === hovered || message.key === open);
             const author = people.get(message.authorId) ?? FORMER_MEMBER;
             const isOnline = online.includes(author.id);
             return (
@@ -269,12 +375,33 @@ export function MessageList({
                 )}
                 <article
                   data-message={message.key}
-                  tabIndex={message.key === stop ? 0 : -1}
+                  tabIndex={isStop ? 0 : -1}
                   onFocus={() => setActive(message.key)}
-                  className={`group focus-ring relative flex scroll-my-4 gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
+                  onPointerEnter={({ pointerType }) => pointerType !== "touch" && setHovered(message.key)}
+                  onPointerLeave={() => setHovered((key) => (key === message.key ? null : key))}
+                  className={`group focus-ring relative flex scroll-my-4 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] gap-3 rounded-md px-3 py-1.5 -outline-offset-2 ${
                     message.state === "failed" ? "bg-danger-tint" : "hover:bg-card"
                   } ${grouped ? "" : "mt-2"}`}
                 >
+                  {hasBar && (
+                    <ActionBar
+                      {...actionsFor(message)}
+                      isOpen={message.key === open}
+                      onOpenChange={(isOpen) => setOpen(isOpen ? message.key : null)}
+                      onDone={() => focusMessage(message.key)}
+                    />
+                  )}
+                  {canAct && !isEdited && (
+                    // For screen readers, which can't hover, and don't always move the focus or hold.
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => setAsked({ what: "sheet", key: message.key })}
+                      className="sr-only"
+                    >
+                      Open message actions
+                    </button>
+                  )}
                   {grouped ? (
                     <span className="flex w-8 shrink-0 justify-center pt-1.5 font-display text-display-2xs text-ink-3 opacity-0 group-hover:opacity-100 group-focus:opacity-100 tablet:w-10">
                       <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
@@ -328,6 +455,19 @@ export function MessageList({
                         {message.state === "sending" && <span className="text-xs"> Sending…</span>}
                       </p>
                     )}
+                    {!isEdited && !message.deleted && message.reactions && message.reactions.length > 0 && (
+                      <ReactionPills
+                        {...{ viewerId, people, nameOf }}
+                        isStop={isStop && isFocused}
+                        reactions={message.reactions}
+                        onToggle={isClosed ? undefined : (character, on) => void react(message, character, on)}
+                      />
+                    )}
+                    {notice?.key === message.key && (
+                      <p role="alert" className="pt-1 text-sm text-danger">
+                        {notice.text}
+                      </p>
+                    )}
                     {message.state === "failed" && (
                       <p className="flex flex-wrap items-center gap-x-3 text-sm-strong text-danger">
                         <span className="flex items-center gap-1.5">
@@ -359,38 +499,30 @@ export function MessageList({
                       </p>
                     )}
                   </div>
-                  {(isMine || (isThere && mayDeleteAny)) && !isEdited && (
-                    // Shown on hover, and while the message has the focus: by keyboard, or after a tap. The bigger targets on
-                    // a phone sit higher, so that they don't cover the message itself.
-                    <div className="invisible absolute -top-9 right-3 flex rounded-md bg-ground p-0.5 text-ink-2 shadow-sm ring-1 ring-rule group-focus-within:visible group-hover:visible group-focus:visible tablet:-top-3">
-                      {isMine && !isClosed && (
-                        <button
-                          type="button"
-                          aria-label="Edit message"
-                          tabIndex={message.key === stop ? 0 : -1}
-                          onClick={() => setEditing(message.key)}
-                          className={ACTION}
-                        >
-                          <Pencil aria-hidden size={16} strokeWidth={1.75} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        aria-label="Delete message"
-                        tabIndex={message.key === stop ? 0 : -1}
-                        onClick={() => setDeleting(message.key)}
-                        className={ACTION}
-                      >
-                        <Trash2 aria-hidden size={16} strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  )}
                 </article>
               </li>
             );
           })}
         </ol>
       </div>
+      <p role="status" className="sr-only">
+        {copied}
+      </p>
+      {asked?.what === "sheet" && askedAbout && (
+        <ActionSheet
+          {...actionsFor(askedAbout)}
+          title={
+            askedAbout.authorId === viewerId
+              ? "Your message"
+              : `Message from ${(people.get(askedAbout.authorId) ?? FORMER_MEMBER).name}`
+          }
+          quote={textOf(askedAbout)}
+          onClose={closeAsked}
+        />
+      )}
+      {asked?.what === "who" && askedAbout && (
+        <WhoReacted {...{ viewerId, people, nameOf }} reactions={askedAbout.reactions ?? []} onClose={closeAsked} />
+      )}
       {deleting !== null && <DeleteDialog onDelete={() => onDelete(deleting)} onClose={() => finish(deleting)} />}
       {newFrom?.key === null && (
         <button
@@ -425,7 +557,6 @@ export function MessageList({
 const JUMP_BUTTON =
   "focus-ring absolute left-1/2 flex h-8.5 -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-sm-strong whitespace-nowrap shadow-md";
 const newLabel = (count: number) => `${countLabel(count)} new ${count === 1 ? "message" : "messages"}`;
-const ACTION = "focus-ring grid size-11 place-items-center rounded-sm hover:bg-card tablet:size-8";
 
 function Body({ parts }: { parts: BodyPart[] }) {
   return parts.map((part, index) => {

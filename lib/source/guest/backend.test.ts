@@ -93,6 +93,10 @@ describeChatSource("guest", async () => {
       play({ at: 0, type: "message", message: { id: crypto.randomUUID(), channelId: "open", authorId: "ann", body } });
       deaf = false;
     },
+    async otherReacts(body, emoji) {
+      const { rows } = await backend.fetchMessages("open", null);
+      play({ at: 0, type: "reaction", messageId: rows.find((row) => row.body === body)!.id, emoji, userId: "ann" });
+    },
     async readElsewhere() {
       const { latestSeq: seq } = (await backend.fetchUnread()).find(({ channelId }) => channelId === "open")!;
       await backend.markRead("open", seq);

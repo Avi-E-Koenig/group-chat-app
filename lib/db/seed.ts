@@ -58,9 +58,9 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
           [conversationId, clubId],
         );
         const messages = data.messages[channelId]!;
-        for (const { seq, authorId, body, createdAt } of messages) {
-          await client.query(
-            "INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at) VALUES ($1, $2, $3, uuidv7(), $4, $5)",
+        for (const { seq, authorId, body, createdAt, reactions = [] } of messages) {
+          const { rows } = await client.query(
+            "INSERT INTO messages (conversation_id, seq, author_id, client_msg_id, body, created_at) VALUES ($1, $2, $3, uuidv7(), $4, $5) RETURNING id",
             [
               conversationId,
               seq,
@@ -69,6 +69,15 @@ export async function seedClub(client: pg.Client | pg.PoolClient, memberIds: str
               new Date(Date.parse(createdAt) + shift),
             ],
           );
+          for (const { emoji, by } of reactions) {
+            for (const personId of by.filter((id) => ids.has(id))) {
+              await client.query("INSERT INTO message_reactions (message_id, emoji, profile_id) VALUES ($1, $2, $3)", [
+                rows[0].id,
+                emoji,
+                ids.get(personId),
+              ]);
+            }
+          }
         }
         await client.query("UPDATE conversations SET last_seq = $1 WHERE id = $2", [messages.length, conversationId]);
       }

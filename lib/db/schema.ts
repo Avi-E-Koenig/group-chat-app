@@ -175,6 +175,30 @@ export const messages = pgTable(
   ],
 );
 
+/** Someone's reaction to a message. It stays when they leave, like what they wrote. */
+export const messageReactions = pgTable(
+  "message_reactions",
+  {
+    messageId: text("message_id")
+      .notNull()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    profileId: text("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    /** As for messages: read after the lock is taken, so the order is the one they came in. */
+    createdAt: moment("created_at")
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.messageId, table.emoji, table.profileId] }),
+    index().on(table.profileId),
+    // The server knows which emoji there are. This only keeps out what can't be one.
+    check("emoji_length", sql`octet_length(${table.emoji}) between 1 and 40`),
+  ],
+);
+
 /**
  * Why someone should look at a message (ADR 0011). It points at the source and holds no text. Written only by the
  * functions that write messages. Whether it is still new follows from the read position, so there's no flag for that.
