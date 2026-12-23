@@ -487,7 +487,19 @@ Someone whose own clock says something else reads their time after the meet-up's
 
 **Account forms** (sign-in, sign-up, a new password). One narrow neutral column (22.5rem) under the wordmark: the title in `display-lg`, an optional line in `ink-2`, fields, one `button-primary`, then links in `text-sm`. "Continue with Google" and the like come above the fields, each a `button-secondary` with the provider's mark in its own colors, and a `rule` with "or" sets it apart. What went wrong sits above the fields, on `danger-tint`, and takes the focus. When a form is done, the next step replaces it and its title takes the focus.
 
-**Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then the account (email, Sign out) below a `rule`.
+**Settings.** Beside the club switcher in the neutral colors, one column of at most 30rem: the profile with its own Save, then notifications, then the account (email, Sign out), each below a `rule`. Guests have only the notifications, behind a "Settings" link at the foot of the channel list.
+
+**Notification controls.** What of a channel may interrupt you is a bell in its header, before the people: a plain bell for "Everything", an `@` for "Mentions only", a struck-through bell for "Muted". It opens a dialog with the three as radio buttons, each with a line on what still gets through, and a choice counts at once. A direct message has "Everything" and "Muted". Muting a club is a toggle beside Invite, `on-club` with the icon in `club` while it's on. While a club is muted, its channels show the struck-through bell and their own choice waits.
+
+| Level | Channel's name | Beside it |
+|---|---|---|
+| Everything | Bold when unread | Every badge |
+| Mentions only | Bold when unread | "@1", unread replies in your threads, a changed meet-up |
+| Muted | Never bold, with a struck-through bell | "@1" and a changed meet-up |
+
+The switcher, the back button on phones and the list button on tablets add up what the channels show, so they never say more than the list. A meet-up you're going to that has changed is a small calendar with a clock, and a canceled one a calendar with a cross.
+
+**Quiet hours.** On the settings page: from, until and a time zone, with an offer on `card` to switch when the device is in another one. While they last there are no counts and no dots anywhere, only the calendar with a cross. Names stay bold, so nothing gets lost. Others read "Anna is quiet until 08:00" with a moon, in their own time, above a direct message with you and on your card. They never see the schedule. Below that, the settings page lists every club, channel and conversation that isn't at "Everything", each with a Reset button.
 
 **Not covered here.** Forms (creating a club), dialogs and confirmations, link preview cards, the full-size photo viewer, search results, the connection bar ("Reconnecting…"), loading skeletons and an empty channel are yours to design. Keep them on the system: fields like the composer (a `rule-control` border that turns `club-ink` on focus), with a `text-sm-strong` label above and errors in `text-sm` `danger` below; dialogs and popovers on `ground` with `lg` corners, `elevation-lg` and a 1px `rule` ring, dialogs over a 40% `shell` scrim at every width; skeletons in `card`. Search results need a highlight for matched terms that isn't `mention`, which means "@person". When you design one of these, add it here.
 

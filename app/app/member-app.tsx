@@ -25,7 +25,7 @@ export function MemberApp({ viewer: opened, email, home }: { viewer: Person; ema
       base="/app"
       join={<PasteInvite />}
       account={<OwnRow viewer={viewer} />}
-      settings={<Settings viewer={viewer} email={email} onSave={source.clubs.editProfile} />}
+      settings={<Settings viewer={viewer} email={email} source={source} />}
     />
   );
 }

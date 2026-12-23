@@ -122,6 +122,8 @@ describeChatSource("guest", async () => {
     },
     // Nobody else plans one in the guest's own copy, so it is there from the start.
     otherPlans: null,
+    // Nor has a guest another device.
+    mutesElsewhere: null,
     async readElsewhere() {
       const { latestSeq: seq } = (await backend.fetchUnread()).find(({ channelId }) => channelId === "open")!;
       await backend.markRead("open", seq);

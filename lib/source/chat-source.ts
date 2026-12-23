@@ -49,6 +49,8 @@ export type WatchEvent =
   | { type: "clubs" }
   /** A meet-up in one of their channels was planned or changed. */
   | { type: "meetup" }
+  /** On another device they changed what may interrupt them. */
+  | { type: "settings" }
   /** They read this on another device. */
   | { type: "read"; channelId: string; seq: number }
   | { type: "thread"; channelId: string; threadId: string; seq: number };

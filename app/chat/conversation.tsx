@@ -2,15 +2,17 @@
 
 import { Lock } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
+import { litThreads, type Tally } from "@/lib/domain/badge";
 import type { Club, DirectMessage, OpenChannel, Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
+import { levelIn } from "@/lib/domain/notify";
 import type { ChatSource } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
 import { ChannelDetails } from "./channel-details";
 import { Composer, LINK_BUTTON } from "./composer";
 import { ConversationHeader } from "./conversation-header";
-import type { Tally } from "./count-badge";
 import { DirectTitle } from "./direct-title";
+import { LevelControl } from "./level-control";
 import { MeetupRow } from "./meetup-row";
 import { MessageList } from "./message-list";
 import { FORMER_MEMBER } from "./people-list";
@@ -20,6 +22,8 @@ import { UnreadThreads } from "./thread-summary";
 import { useChannel } from "./use-channel";
 import { TABLET, useMedia, WIDE } from "./use-media";
 import { usePresent } from "./use-presence";
+import { QuietUntil } from "./quiet-until";
+import { useQuiet } from "./use-quiet";
 import { useUnreadThreads } from "./use-unread";
 
 type Props = {
@@ -85,8 +89,9 @@ export function Conversation(props: Props) {
   const isOver = !useMedia(WIDE);
   const isPhone = !useMedia(TABLET);
   const width = isPhone ? "phone" : isOver ? "over" : "beside";
-  const allThreads = useUnreadThreads(source);
-  const unreadThreads = [...allThreads].filter(([id, { channelId }]) => channelId === channel?.id && id !== threadId);
+  const level = channel ? levelIn(club, channel) : (direct?.level ?? "everything");
+  const allThreads = litThreads(useUnreadThreads(source), channel?.id ?? "", { level, isQuiet: useQuiet(source) });
+  const unreadThreads = [...allThreads].filter(([id]) => id !== threadId);
   const { frame, thread, openThread } = useThreadFocus(hasThread ? threadId : undefined, width, onThread);
 
   return (
@@ -102,11 +107,14 @@ export function Conversation(props: Props) {
           unreadElsewhere={unreadElsewhere}
           {...{ onBack, onList, isListOpen }}
         >
+          {!isClosed && <LevelControl {...{ source, club, channel, direct, label }} />}
           {channel && <ChannelDetails {...{ source, club, channel, people, onGone, onPerson }} />}
         </ConversationHeader>
         {channel && <MeetupRow {...{ source, club, channel, people }} />}
 
         <UnreadThreads threads={unreadThreads} onOpen={openThread} />
+
+        {direct?.personId && <QuietUntil source={source} person={other} />}
 
         {online.length > 0 && (
           <p

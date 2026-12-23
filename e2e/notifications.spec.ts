@@ -1,0 +1,261 @@
+import AxeBuilder from "@axe-core/playwright";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { signUp } from "./mailbox";
+import { stayOffline } from "./offline";
+
+// As a guest first: the same screens as a member's, and the sample has the same unread messages every time.
+const RUN = "/guest/club_run/ch_run_thursday_run";
+const isPhone = (page: Page) => page.viewportSize()!.width < 760;
+const channel = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Lockside Runners channels" }).getByRole("link", { name });
+const club = (page: Page) =>
+  page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link", { name: /^Lockside Runners/ });
+const bell = (page: Page) => page.getByRole("main").getByRole("button", { name: /^Notifications: / });
+const toList = async (page: Page) => {
+  if (isPhone(page)) await page.getByRole("button", { name: "Back to channels" }).click();
+  await expect(channel(page, "routes")).toBeVisible();
+};
+const weightOf = (page: Page, name: string) =>
+  channel(page, name).evaluate((link) => Number(getComputedStyle(link).fontWeight));
+
+async function isSound(page: Page) {
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+async function setLevel(page: Page, level: string) {
+  await bell(page).click();
+  await page.getByRole("dialog").getByRole("radio", { name: level }).click();
+  await expect(page.getByRole("dialog").getByRole("radio", { name: level })).toBeChecked();
+  await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+}
+/** From and to so many hours from now, by the clock of this computer, which is also the browser's. */
+async function setQuiet(page: Page, from: number, to: number) {
+  const time = (hours: number) => {
+    const at = new Date(Date.now() + hours * 3_600_000);
+    return [at.getHours(), at.getMinutes()].map((part) => String(part).padStart(2, "0")).join(":");
+  };
+  await page.getByLabel("From").fill(time(from));
+  await page.getByLabel("Until").fill(time(to));
+  await page.getByRole("button", { name: /^(Turn on|Save) quiet hours$/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+  await expect(page.getByLabel("From")).toHaveValue(time(from));
+  return time(to);
+}
+
+test("a channel shows as much as its level lets through", async ({ page }) => {
+  await page.goto("/guest/club_run/ch_run_race_day");
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
+  await bell(page).click();
+  await expect(page.getByRole("dialog").getByRole("radio")).toHaveCount(3);
+  await isSound(page);
+  await page.keyboard.press("Escape");
+  await expect(bell(page)).toBeFocused();
+
+  await page.goto("/guest/club_run/ch_run_kit_swap");
+  await toList(page);
+  await expect(channel(page, "race-day")).toHaveAccessibleName(/4 unread$/);
+  await expect(club(page)).toHaveAccessibleName(/unread/);
+  await page.getByRole("button", { name: "Mute club" }).click();
+  await expect(page.getByRole("button", { name: "Mute club" })).toHaveAttribute("aria-pressed", "true");
+  await expect(channel(page, "race-day")).toHaveAccessibleName(/\(muted\)$/);
+  expect(await weightOf(page, "race-day")).toBeLessThan(600);
+  await expect(channel(page, "routes")).toHaveAccessibleName(/\(muted\) ?, 1 mentions you$/);
+  await isSound(page);
+  await page.getByRole("button", { name: "Mute club" }).click();
+  await expect(channel(page, "race-day")).toHaveAccessibleName(/4 unread$/);
+});
+
+test("the settings list what differs from the default, and take it back", async ({ page }) => {
+  await page.goto(RUN);
+  await setLevel(page, "Mentions only");
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Mentions only");
+  await toList(page);
+  await page.getByRole("button", { name: "Mute club" }).click();
+  await page.getByRole("link", { name: "Settings" }).click();
+  const list = page.getByRole("list", { name: "Not at everything" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list).toContainText("The whole club is muted");
+  await expect(list).toContainText("Mentions only · Lockside Runners");
+  await isSound(page);
+  await page.getByRole("button", { name: "Reset Lockside Runners" }).press("Enter");
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Clubs and channels" })).toBeFocused();
+  await page.getByRole("button", { name: "Reset #thursday-run" }).press("Enter");
+  await expect(page.getByText("Everything counts, everywhere.")).toBeVisible();
+  await page.goBack();
+  if (isPhone(page)) await page.goto(RUN);
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Everything");
+});
+
+test("quiet hours hide every count and leave names bold, until they end", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("/guest/settings");
+  await setQuiet(page, -1, 1);
+  await isSound(page);
+  await page.getByRole("link", { name: "Back to your clubs" }).click();
+  await toList(page);
+  await expect(channel(page, "race-day")).toHaveAccessibleName(/race-day ?, unread$/);
+  expect(await weightOf(page, "race-day")).toBeGreaterThanOrEqual(600);
+  await expect(club(page)).not.toHaveAccessibleName(/unread|mention/);
+  // By itself, with nobody touching anything.
+  await page.clock.fastForward("01:01:00");
+  await expect(channel(page, "race-day")).toHaveAccessibleName(/\d unread$/);
+  await expect(club(page)).toHaveAccessibleName(/unread/);
+});
+
+test("quiet hours say what is wrong with them, and can be turned off", async ({ page }) => {
+  await page.goto("/guest/settings");
+  await page.getByLabel("From").fill("08:00");
+  await page.getByLabel("Until").fill("08:00");
+  await page.getByRole("button", { name: "Turn on quiet hours" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("Choose an end that differs from the start.");
+  await page.getByLabel("Until").fill("09:00");
+  await page.getByLabel("Time zone").selectOption("Asia/Tokyo");
+  await page.getByRole("button", { name: "Turn on quiet hours" }).click();
+  await page.getByRole("button", { name: "Use this device’s time zone" }).click();
+  await expect(page.getByRole("button", { name: "Use this device’s time zone" })).toHaveCount(0);
+  await expect(page.getByLabel("Time zone")).toHaveValue(
+    await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+  );
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByRole("button", { name: "Turn on quiet hours" })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "Quiet hours are off." })).toBeVisible();
+});
+
+test("works with only the keyboard", async ({ page }) => {
+  test.skip(isPhone(page), "a phone has none");
+  await page.goto(RUN);
+  await bell(page).focus();
+  await page.keyboard.press("Enter");
+  const radio = (name: string) => page.getByRole("dialog").getByRole("radio", { name });
+  await expect(radio("Everything")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(radio("Mentions only")).toBeChecked();
+  await page.keyboard.press("ArrowDown");
+  await expect(radio("Muted")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(bell(page)).toBeFocused();
+  await expect(bell(page)).toHaveAccessibleName("Notifications: Muted");
+  await page.getByRole("button", { name: "Mute club" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("button", { name: "Mute club" })).toHaveAttribute("aria-pressed", "true");
+});
+
+/** An account of its own, and a page of it. Offline, so it never reaches Ably. */
+async function open({ browser, baseURL, viewport }: World, name: string) {
+  const address = `10.7.${Math.floor(Math.random() * 254)}.${Math.floor(Math.random() * 254)}`;
+  const context = await browser.newContext({ baseURL, viewport, extraHTTPHeaders: { "x-forwarded-for": address } });
+  await stayOffline(context);
+  const { id } = await signUp(context.request, name);
+  const headers = { "x-viewer": id, origin: baseURL! };
+  const send = async (method: "post" | "put" | "patch", path: string, data: object) =>
+    (await context.request[method](path, { headers, data })).status();
+  const get = async (path: string) => (await context.request.get(path, { headers })).json();
+  return { id, send, get, page: await context.newPage(), context };
+}
+type World = { browser: Browser; baseURL?: string; viewport: ReturnType<Page["viewportSize"]> };
+
+/** Two of them in a new club with one channel. */
+async function clubOfTwo(world: World) {
+  const [ann, ben] = [await open(world, "Ann Quiet"), await open(world, "Ben Awake")];
+  const details = { name: "Night Swimmers", description: "", crest: "run", colorPair: "slate" };
+  expect(await ann.send("post", "/api/clubs", details)).toBe(200);
+  const [{ id: clubId, inviteCode, channels }] = (await ann.get("/api/clubs")).clubs;
+  expect(await ben.send("post", "/api/clubs/join", { code: inviteCode })).toBe(200);
+  return { ann, ben, clubId, channelId: channels[0].id as string };
+}
+
+test("a member's settings are kept, and only a clubmate sees until when they are quiet", async ({
+  browser,
+  baseURL,
+  viewport,
+}) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "makes accounts");
+  const { ann, ben, clubId, channelId } = await clubOfTwo({ browser, baseURL, viewport });
+
+  await ann.page.goto(`/app/${clubId}/${channelId}`);
+  await setLevel(ann.page, "Muted");
+  await ann.page.reload();
+  await expect(bell(ann.page)).toHaveAccessibleName("Notifications: Muted");
+  expect(JSON.stringify(await ben.get("/api/clubs"))).not.toContain('"level"');
+
+  await ann.page.goto("/app/settings");
+  const until = await setQuiet(ann.page, -1, 2);
+  await isSound(ann.page);
+  expect(JSON.stringify(await ben.get("/api/clubs"))).not.toContain("quietHours");
+  await ben.page.goto(`/app/${clubId}/${channelId}`);
+  if (isPhone(ben.page)) await ben.page.getByRole("button", { name: "Back to channels" }).click();
+  await ben.page.getByRole("button", { name: "New message" }).click();
+  await ben.page.getByRole("button", { name: "Message Ann Quiet" }).click();
+  await expect(ben.page.getByText(`Ann is quiet until ${until}`)).toBeVisible();
+  await ben.page.getByRole("textbox", { name: "Message Ann Quiet" }).fill("Awake?");
+  await ben.page.keyboard.press("Enter");
+  await expect(bell(ben.page)).toBeVisible();
+  await expect(ben.page.getByText(`Ann is quiet until ${until}`)).toBeVisible();
+  await bell(ben.page).click();
+  await expect(ben.page.getByRole("dialog").getByRole("radio")).toHaveCount(2);
+  await isSound(ben.page);
+  await ben.page.keyboard.press("Escape");
+
+  // Their card says it as well.
+  const hello = { clientMsgId: crypto.randomUUID(), body: "Hello from Ann" };
+  expect(await ann.send("post", `/api/channels/${channelId}/messages`, hello)).toBe(200);
+  await ben.page.goto(`/app/${clubId}/${channelId}`);
+  await ben.page
+    .getByRole("article")
+    .filter({ hasText: "Hello from Ann" })
+    .getByRole("button", { name: "Ann Quiet" })
+    .first()
+    .click();
+  await expect(ben.page.getByRole("dialog")).toContainText(`Quiet until ${until}`);
+  await isSound(ben.page);
+  await ben.page.goBack();
+
+  // And nothing of it once they aren't quiet.
+  await setQuiet(ann.page, 1, 2);
+  expect(await ben.get(`/api/people/${ann.id}/quiet`)).toEqual({ until: null });
+  await ben.page.reload();
+  await expect(bell(ben.page)).toBeVisible();
+  await expect(ben.page.getByText(/quiet until/)).toHaveCount(0);
+
+  // What the form can't send is refused, and so is anyone else's channel.
+  expect(await ben.send("put", "/api/channels/nothing/level", { level: "muted" })).toBe(404);
+  expect(await ben.send("put", `/api/channels/${channelId}/level`, { level: "loud" })).toBe(400);
+  expect(await ben.send("put", `/api/clubs/${clubId}/mute`, { on: "yes" })).toBe(400);
+  expect(await ben.send("put", "/api/profile/quiet-hours", {})).toBe(400);
+  await Promise.all([ann, ben].map(({ context }) => context.close()));
+});
+
+test("a canceled meet-up gets through a muted club and quiet hours, and a changed one waits", async ({
+  browser,
+  baseURL,
+  viewport,
+}) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), "makes accounts");
+  const { ann, ben, clubId, channelId } = await clubOfTwo({ browser, baseURL, viewport });
+  const details = (days: number) => ({
+    ...{ title: "Night swim", place: "The lido", measure: "1 km", timeZone: "UTC" },
+    startsLocal: new Date(Date.now() + days * 24 * 3_600_000).toISOString().slice(0, 16),
+  });
+  expect(await ann.send("post", `/api/channels/${channelId}/meetup`, details(3))).toBe(200);
+  const [{ channels }] = (await ann.get("/api/clubs")).clubs;
+  const meetup = `/api/meetups/${channels[0].meetup.id}`;
+  expect(await ben.send("put", `${meetup}/going`, { on: true })).toBe(200);
+  expect(await ben.send("put", `/api/clubs/${clubId}/mute`, { on: true })).toBe(200);
+  const switcher = ben.page.getByRole("navigation", { name: "Clubs", exact: true }).getByRole("link").first();
+  const look = async () => {
+    await ben.page.goto("/app/settings");
+    await expect(switcher).toBeVisible();
+  };
+
+  expect(await ann.send("patch", meetup, details(4))).toBe(200);
+  await look();
+  await expect(switcher).toHaveAccessibleName(/a meet-up you’re going to has changed/);
+  await setQuiet(ben.page, -1, 2);
+  await expect(switcher).not.toHaveAccessibleName(/meet-up you/);
+  expect(await ann.send("post", `${meetup}/cancel`, { reason: "Storm" })).toBe(200);
+  await look();
+  await expect(switcher).toHaveAccessibleName(/a meet-up you’re going to is canceled/);
+  await isSound(ben.page);
+  await Promise.all([ann, ben].map(({ context }) => context.close()));
+});

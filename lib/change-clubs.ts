@@ -4,7 +4,7 @@ import { withUser } from "./db";
 import type { Tx } from "./db/client";
 import { readMemberIds } from "./db/clubs";
 import type { MeetupChange } from "./db/meetups";
-import { announceClubs, hint, revokeWaiting } from "./realtime/server";
+import { announceClubs, announceSettings, hint, revokeWaiting } from "./realtime/server";
 import { deleteWaitingFiles } from "./storage";
 
 /** `tell` is everyone whose clubs or channels look different now. It never leaves the server. */
@@ -30,6 +30,13 @@ export const changeMeetup = (request: Request, prepare: Prepare<MeetupChange>): 
   change(request, prepare, (changed) => {
     after(() => hint({ type: "meetup", ...changed }));
     return changed;
+  });
+
+/** The same for what may interrupt them, which only their own other devices hear of. */
+export const changeSettings = (request: Request, prepare: Prepare<{ owner: string }>): Promise<Response> =>
+  change(request, prepare, ({ owner }) => {
+    after(() => announceSettings(owner));
+    return {};
   });
 
 type Prepare<Result> = (body: Record<string, unknown>) => ((tx: Tx) => Promise<Result | null>) | null;

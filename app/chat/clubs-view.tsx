@@ -2,19 +2,22 @@
 
 import { Check, Lock, Search } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type Badge, badgesOf, isLit, sumBadges, threadBadge } from "@/lib/domain/badge";
 import { isOpen, type OpenChannel, type Person } from "@/lib/domain/chat";
 import type { Draft } from "@/lib/domain/draft";
+import { type Level, levelIn } from "@/lib/domain/notify";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts, ThreadCounts } from "@/lib/source/unread";
+import type { ThreadCounts } from "@/lib/source/unread";
 import { ClubActions } from "./club-actions";
 import { ClubMembers } from "./club-members";
 import { ClubSwitcher } from "./club-switcher";
 import { Conversation } from "./conversation";
-import { CountBadge, countText, isUnread, sumCounts, type Tally, threadTally } from "./count-badge";
+import { UnreadBadge } from "./count-badge";
 import { Crest } from "./crest";
 import { DirectMessages } from "./direct-messages";
 import { JumpDialog } from "./jump-dialog";
 import { sortChannels } from "./list-order";
+import { MutedMark } from "./level-control";
 import { NewChannel } from "./new-channel";
 import { NewDirect } from "./new-direct";
 import { OtherChannels } from "./other-channels";
@@ -24,6 +27,7 @@ import { StartClub } from "./start-club";
 import { useHome } from "./use-home";
 import { useListOverlay } from "./use-list-overlay";
 import { PresenceProvider } from "./use-presence";
+import { useQuiet } from "./use-quiet";
 import { useMoved, useUnread, useUnreadThreads } from "./use-unread";
 
 type Props = {
@@ -36,8 +40,8 @@ type Props = {
   join: ReactNode;
   /** Shown at the foot of the channel list. */
   account?: ReactNode;
-  /** What opens at `/settings`. Guests have none. */
-  settings?: ReactNode;
+  /** What opens at `/settings`. */
+  settings: ReactNode;
 };
 
 /** For members and guests alike. Which club and channel are open lives in the address, so Back works. */
@@ -46,7 +50,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   const segments = useSegments(base);
   const isNew = segments.length === 1 && segments[0] === NEW;
   const isStart = isNew || (clubs.length === 0 && segments.length === 0);
-  const isSettings = Boolean(settings) && segments.length === 1 && segments[0] === SETTINGS;
+  const isSettings = segments.length === 1 && segments[0] === SETTINGS;
   /** Noted when they leave a club. While they are in it, its own address stays what it was, or Back would do nothing. */
   const [last, setLast] = useState<Record<string, string>>({});
   /** The conversations they had open, the latest first. */
@@ -63,6 +67,9 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
   }
   const [jumping, setJumping] = useState(false);
   const unread = useUnread(source);
+  const isQuiet = useQuiet(source);
+  /** Everything below shows these, and never the counts themselves. */
+  const badges = useMemo(() => badgesOf(clubs, unread, isQuiet), [clubs, unread, isQuiet]);
   const moved = useMoved(source);
   /** Off again after a reload, so nobody wonders where their channels went. */
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -123,14 +130,14 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
           clubs={clubs}
           currentId={place?.club.id}
           base={base}
-          unread={unread}
+          badges={badges}
           className={place && !place.isListOnPhone ? "hidden tablet:block" : ""}
         />
         {isSettings ? (
           settings
         ) : place ? (
           <ClubView
-            {...{ source, place, people, base, account, unread, moved, unreadOnly }}
+            {...{ source, place, people, base, account, badges, isQuiet, moved, unreadOnly }}
             onUnreadOnly={setUnreadOnly}
             onJump={() => setJumping(true)}
             onLeave={leave}
@@ -149,7 +156,7 @@ export function ClubsView({ source, base, start, join, account, settings }: Prop
         )}
         {jumping && (
           <JumpDialog
-            {...{ source, unread, recent }}
+            {...{ source, badges, recent }}
             clubId={place?.club.id}
             currentId={openId}
             onGo={jump}
@@ -176,7 +183,8 @@ const NothingHere = ({ base }: { base: string }) => (
 type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
   place: Place;
   people: Person[];
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
+  isQuiet: boolean;
   moved: ReadonlyMap<string, number>;
   unreadOnly: boolean;
   onUnreadOnly: (on: boolean) => void;
@@ -188,7 +196,8 @@ type ClubViewProps = Pick<Props, "source" | "base" | "account"> & {
 const CLUB_NAME = "truncate font-display text-display-md text-on-club";
 
 function ClubView(props: ClubViewProps) {
-  const { source, place, people, base, account, unread, moved, unreadOnly, onUnreadOnly, onJump, onLeave } = props;
+  const { source, place, people, base, account, badges, isQuiet, moved, unreadOnly, onUnreadOnly, onJump, onLeave } =
+    props;
   const { club, channel, direct, threadId, isListOnPhone } = place;
   const threads = useUnreadThreads(source);
   const [card, setCard] = useState<string | null>(null);
@@ -211,11 +220,12 @@ function ClubView(props: ClubViewProps) {
   const isWritingTo = direct?.personId && (direct.personId === writingTo || unsent?.draft.text);
   const { isListOpen, openList, closeList, main, list, listHandlers } = useListOverlay();
   const channels = sortChannels(club.channels.filter(isOpen)).filter(
-    ({ id }) => !unreadOnly || unread.has(id) || id === currentId,
+    ({ id }) => !unreadOnly || badges.has(id) || id === currentId,
   );
-  const hasUnread = isUnread(sumCounts(club, unread));
+  const all = sumBadges(club, badges);
+  const hasUnread = all.isBold || isLit(all);
   const elsewhere = {
-    unreadElsewhere: sumCounts(club, unread, currentId),
+    unreadElsewhere: sumBadges(club, badges, currentId),
     onBack: () => window.history.pushState(null, "", clubHref),
     onPerson: setCard,
     onList: openList,
@@ -224,7 +234,7 @@ function ClubView(props: ClubViewProps) {
   const openChannel = (channelId: string) => window.history.pushState(null, "", `${clubHref}/${channelId}`);
 
   return (
-    <main ref={main} className="relative flex min-h-0 flex-1">
+    <main ref={main} className="relative flex min-h-0 min-w-0 flex-1">
       {isListOpen && (
         // Escape does the same by keyboard.
         <div onClick={closeList} className="absolute inset-0 z-10 hidden bg-shell/40 tablet:block desktop:hidden" />
@@ -300,8 +310,9 @@ function ClubView(props: ClubViewProps) {
                     channel={item}
                     href={`${clubHref}/${item.id}`}
                     current={item.id === channel?.id}
-                    unread={unread.get(item.id)}
-                    threads={threads}
+                    badge={badges.get(item.id)}
+                    level={levelIn(club, item)}
+                    {...{ threads, isQuiet }}
                   />
                 </li>
               ))}
@@ -309,7 +320,7 @@ function ClubView(props: ClubViewProps) {
           </div>
           <DirectMessages
             key={`${club.id}-direct`}
-            {...{ club, clubHref, currentId, unread, moved, unreadOnly }}
+            {...{ club, clubHref, currentId, badges, moved, unreadOnly }}
             viewerId={source.viewerId}
             people={byId}
             onMessage={openPerson}
@@ -352,6 +363,8 @@ function ClubView(props: ClubViewProps) {
       </div>
       {shown && (
         <PersonCard
+          key={shown.id}
+          source={source}
           person={shown}
           club={club}
           isViewer={shown.id === source.viewerId}
@@ -363,9 +376,9 @@ function ClubView(props: ClubViewProps) {
   );
 }
 
-function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkProps) {
+function ChannelLink({ channel, href, current, badge, level, threads, isQuiet }: ChannelLinkProps) {
   // From tablets up, the open channel is on screen next to this and says for itself what's new. Its threads may be far up.
-  const inThreads = current ? threadTally(channel.id, threads) : undefined;
+  const inThreads = current ? threadBadge(threads, channel.id, { level, isQuiet }) : undefined;
   return (
     <a
       {...linkTo(href)}
@@ -373,7 +386,7 @@ function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkPro
       className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2.5 tablet:min-h-8 ${
         current
           ? "bg-club-active text-sm-strong text-on-club"
-          : unread
+          : badge?.isBold
             ? "text-sm-strong text-on-club hover:bg-club-deep"
             : "text-sm hover:bg-club-deep"
       }`}
@@ -386,25 +399,19 @@ function ChannelLink({ channel, href, current, unread, threads }: ChannelLinkPro
         </span>
       )}
       <span className="truncate">{channel.name}</span>
-      {unread && <Unread tally={unread} className={current ? "tablet:hidden" : ""} />}
-      {inThreads && <Unread tally={inThreads} className="hidden tablet:block" />}
+      {level === "muted" && <MutedMark />}
+      {badge && <UnreadBadge badge={badge} className={current ? "tablet:hidden" : ""} />}
+      {inThreads && <UnreadBadge badge={inThreads} className="hidden tablet:block" />}
     </a>
   );
 }
-
-const Unread = ({ tally, className }: { tally: Tally; className: string }) => (
-  <span className={`ml-auto ${className}`}>
-    <span aria-hidden>
-      <CountBadge {...tally} />
-    </span>
-    <span className="sr-only">, {countText(tally)}</span>
-  </span>
-);
 
 type ChannelLinkProps = {
   channel: OpenChannel;
   href: string;
   current: boolean;
-  unread: Counts | undefined;
+  badge: Badge | undefined;
+  level: Level;
   threads: ReadonlyMap<string, ThreadCounts>;
+  isQuiet: boolean;
 };

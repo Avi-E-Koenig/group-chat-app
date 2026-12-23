@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, UserPlus } from "lucide-react";
+import { BellOff, Pencil, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Button } from "@/app/ui/button";
@@ -10,12 +10,14 @@ import type { Club } from "@/lib/domain/chat";
 import type { ClubsStore } from "@/lib/source/clubs";
 import { ClubForm } from "./club-form";
 
-/** Under the club's name: inviting people, and for the owner, editing the club. */
+/** Under the club's name: inviting people, muting it for oneself, and for the owner, editing the club. */
 export function ClubActions({ club, clubs }: { club: Club; clubs: ClubsStore }) {
   const [open, setOpen] = useState<"invite" | "edit" | null>(null);
+  const [failed, setFailed] = useState(false);
   const close = () => setOpen(null);
+  const isMuted = club.isMuted ?? false;
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       <button type="button" onClick={() => setOpen("invite")} className={ACTION}>
         <UserPlus aria-hidden size={16} strokeWidth={1.75} />
         Invite
@@ -25,6 +27,27 @@ export function ClubActions({ club, clubs }: { club: Club; clubs: ClubsStore }) 
           <Pencil aria-hidden size={16} strokeWidth={1.75} />
           Edit club
         </button>
+      )}
+      {/* The same words either way: a screen reader says whether it's pressed. */}
+      <button
+        type="button"
+        aria-pressed={isMuted}
+        aria-label="Mute club"
+        title={isMuted ? "The club is muted" : "Mute club"}
+        onClick={async () => {
+          setFailed(false);
+          setFailed(!(await clubs.setClubMuted(club.id, !isMuted)));
+        }}
+        className={`focus-ring grid min-h-11 min-w-11 place-items-center rounded-sm tablet:min-h-8 tablet:min-w-8 ${
+          isMuted ? "bg-on-club text-club" : "bg-club-active text-on-club"
+        }`}
+      >
+        <BellOff aria-hidden size={16} strokeWidth={1.75} />
+      </button>
+      {failed && (
+        <p role="alert" className="w-full text-sm text-on-club">
+          That didn’t get through. Try again.
+        </p>
       )}
       {open === "invite" && <InviteDialog club={club} clubs={clubs} onClose={close} />}
       {open === "edit" && (

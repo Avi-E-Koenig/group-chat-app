@@ -63,13 +63,25 @@ export async function readMeetups(tx: Tx): Promise<Map<string, Meetup>> {
         where ${notifications.conversationId} = ${meetups.conversationId}
           and ${notifications.meetupId} is not null and ${notifications.seenAt} is null
       )`.mapWith(notifications.createdAt) as SQL<Date | null>,
+      wasCanceled: sql<boolean>`exists (
+        select from ${notifications}
+        where ${notifications.conversationId} = ${meetups.conversationId}
+          and ${notifications.kind} = 'meetup_canceled' and ${notifications.seenAt} is null
+      )`,
     })
     .from(meetups)
     .where(eq(meetups.isCurrent, true));
   return new Map(
-    rows.map(({ channelId, startsAt, newsAt, ...meetup }) => [
+    rows.map(({ channelId, startsAt, newsAt, wasCanceled, ...meetup }) => [
       channelId,
-      { ...meetup, startsAt: startsAt.toISOString(), ...(newsAt && { newsAt: newsAt.toISOString() }) },
+      {
+        ...meetup,
+        startsAt: startsAt.toISOString(),
+        ...(newsAt && {
+          newsAt: newsAt.toISOString(),
+          news: wasCanceled ? ("canceled" as const) : ("changed" as const),
+        }),
+      },
     ]),
   );
 }

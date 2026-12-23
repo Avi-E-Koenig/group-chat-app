@@ -35,8 +35,8 @@ export default function PrivacyPage() {
               the number they know you by. We don’t keep your picture, and we can’t get into your account with them.
             </li>
             <li>
-              <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), and how far
-              you’ve read.
+              <strong>What you do here:</strong> your clubs and channels, your messages (direct ones too), how far
+              you’ve read, what you’ve muted and your quiet hours.
             </li>
             <li>
               <strong>Where you’re signed in:</strong> the IP address and browser of each session. A session ends, and
@@ -58,7 +58,7 @@ export default function PrivacyPage() {
           <p>
             Your clubs see your name, your picture and what you write in channels they’re in. A private channel is only
             for its members, and a direct message only for the two of you. Nobody in your clubs sees your email address
-            or how far you’ve read.
+            how far you’ve read or what you’ve muted. During your quiet hours they see when those end.
           </p>
           <p>Messages aren’t end-to-end encrypted: whoever runs Usuals could read them in the database.</p>
         </Section>

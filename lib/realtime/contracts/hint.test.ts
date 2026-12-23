@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHint, parseReadNotice, parseThreadTyping } from "./hint";
+import { parseHint, parseReadNotice, parseSettingsNotice, parseThreadTyping } from "./hint";
 
 const hint = { type: "message", channelId: "ch_1", id: "m_1", seq: 1 };
 
@@ -47,6 +47,12 @@ describe("parseReadNotice", () => {
       expect(parseReadNotice(payload)).toBeNull();
     },
   );
+});
+
+it("reads news of a setting, and drops what it was", () => {
+  expect(parseSettingsNotice({ type: "settings", level: "muted" })).toEqual({ type: "settings" });
+  for (const payload of [null, undefined, "settings", {}, { type: "read" }])
+    expect(parseSettingsNotice(payload)).toBeNull();
 });
 
 describe("parseThreadTyping", () => {

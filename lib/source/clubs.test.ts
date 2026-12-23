@@ -33,6 +33,10 @@ function start(home = homeOf("ann")) {
     setGoing: vi.fn<ClubsBackend["setGoing"]>(async () => ({ channelId: "open" })),
     seeMeetups: vi.fn<ClubsBackend["seeMeetups"]>(async () => {}),
     editProfile: vi.fn<ClubsBackend["editProfile"]>(async () => {}),
+    setLevel: vi.fn<ClubsBackend["setLevel"]>(async () => {}),
+    setClubMuted: vi.fn<ClubsBackend["setClubMuted"]>(async () => {}),
+    setQuietHours: vi.fn<ClubsBackend["setQuietHours"]>(async () => {}),
+    fetchQuietUntil: vi.fn<ClubsBackend["fetchQuietUntil"]>(async () => null),
   };
   const onChange = vi.fn();
   return { backend, onChange, ...createClubs("ann", backend, home, onChange) };
@@ -215,5 +219,44 @@ describe("saying whether you're going", () => {
     t.backend.setGoing.mockRejectedValue(new Error("offline"));
     t.backend.fetchHome.mockImplementation(async () => withMeetup(["ben", "ann"]));
     expect(await t.store.setGoing("m", true)).toEqual({ channelId: "open" });
+  });
+});
+
+describe("a setting", () => {
+  const hours = { starts: "22:00", ends: "08:00", timeZone: "Europe/London" };
+
+  it("shows at once, and goes back when it couldn't be saved", async () => {
+    const t = start();
+    t.backend.setQuietHours.mockRejectedValueOnce(new Error("offline"));
+    const saving = t.store.setQuietHours(hours);
+    expect(t.store.getHome().quietHours).toEqual(hours);
+    await flush();
+    expect(await saving).toBe(false);
+    expect(t.store.getHome().quietHours).toBeUndefined();
+  });
+
+  it("stays when it was saved and only looking again failed", async () => {
+    const t = start();
+    t.backend.fetchHome.mockRejectedValueOnce(new Error("offline"));
+    const saving = t.store.setQuietHours(hours);
+    await flush();
+    expect(await saving).toBe(true);
+    expect(t.store.getHome().quietHours).toEqual(hours);
+  });
+
+  it("is saved one request at a time, so the last of several choices wins", async () => {
+    const t = start();
+    let answer!: () => void;
+    t.backend.setLevel.mockImplementationOnce(() => new Promise<void>((resolve) => (answer = resolve)));
+    const all = (["mentions", "muted", "everything"] as const).map((level) => t.store.setLevel("open", level));
+    await flush();
+    expect(t.backend.setLevel).toHaveBeenCalledTimes(1);
+    answer();
+    await flush();
+    expect(await Promise.all(all)).toEqual([true, true, true]);
+    expect(t.backend.setLevel.mock.calls).toEqual([
+      ["open", "mentions"],
+      ["open", "everything"],
+    ]);
   });
 });

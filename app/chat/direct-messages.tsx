@@ -5,10 +5,11 @@ import { useState } from "react";
 import { Button } from "@/app/ui/button";
 import { Dialog } from "@/app/ui/dialog";
 import { Field } from "@/app/ui/field";
+import type { Badge } from "@/lib/domain/badge";
 import type { Club, Person } from "@/lib/domain/chat";
-import type { Counts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
-import { CountBadge, countText, directTally } from "./count-badge";
+import { UnreadBadge } from "./count-badge";
+import { MutedMark } from "./level-control";
 import { sortDirect } from "./list-order";
 import { FORMER_MEMBER, PeopleList, PersonRow, ROW_BUTTON, sortPeople } from "./people-list";
 import { linkTo } from "./place";
@@ -21,7 +22,7 @@ type Props = {
   viewerId: string;
   people: ReadonlyMap<string, Person>;
   currentId: string | undefined;
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
   moved: ReadonlyMap<string, number>;
   /** Leaves out what they have read, except where they are. */
   unreadOnly: boolean;
@@ -37,7 +38,7 @@ export function DirectMessages({
   viewerId,
   people,
   currentId,
-  unread,
+  badges,
   moved,
   unreadOnly,
   onMessage,
@@ -47,7 +48,7 @@ export function DirectMessages({
   const { order, handlers } = useHeldOrder(sortDirect(club.directMessages, moved).map(({ id }) => id));
   const shown = order.flatMap((id) => {
     const direct = club.directMessages.find((item) => item.id === id);
-    return direct && (!unreadOnly || unread.has(id) || id === currentId) ? [direct] : [];
+    return direct && (!unreadOnly || badges.has(id) || id === currentId) ? [direct] : [];
   });
   return (
     <div>
@@ -64,11 +65,11 @@ export function DirectMessages({
         </button>
       </div>
       <ul {...handlers} className="flex flex-col gap-1 tablet:gap-0.5">
-        {shown.map(({ id, personId }) => {
+        {shown.map(({ id, personId, level }) => {
           const person = (personId && people.get(personId)) || FORMER_MEMBER;
           const state = present.get(person.id);
           const word = person.id && presenceWord(present, person.id);
-          const counts = unread.get(id);
+          const badge = badges.get(id);
           const current = id === currentId;
           return (
             <li key={id}>
@@ -78,7 +79,7 @@ export function DirectMessages({
                 className={`focus-ring flex min-h-11 items-center gap-2 rounded-sm px-2 [--away:var(--presence)] tablet:min-h-9 ${
                   current
                     ? "bg-club-active text-sm-strong text-on-club [--edge:var(--club-active)]"
-                    : counts
+                    : badge?.isBold
                       ? `text-sm-strong text-on-club ${BESIDE}`
                       : `text-sm ${BESIDE}`
                 }`}
@@ -86,14 +87,8 @@ export function DirectMessages({
                 <Avatar person={person} state={state} className="size-6" />
                 <span className="truncate">{person.name}</span>
                 {word && <span className="sr-only">, {word.toLowerCase()}</span>}
-                {counts && (
-                  <span className={`ml-auto ${current ? "tablet:hidden" : ""}`}>
-                    <span aria-hidden>
-                      <CountBadge {...directTally(counts)} />
-                    </span>
-                    <span className="sr-only">, {countText(directTally(counts))}</span>
-                  </span>
-                )}
+                {level === "muted" && <MutedMark />}
+                {badge && <UnreadBadge badge={badge} className={current ? "tablet:hidden" : ""} />}
               </a>
             </li>
           );

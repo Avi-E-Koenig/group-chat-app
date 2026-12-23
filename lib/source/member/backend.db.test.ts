@@ -18,6 +18,7 @@ import {
   SNAPSHOT,
 } from "../../db/messages.ts";
 import { cancelMeetup, editMeetup, planMeetup, seeMeetups, setGoing } from "../../db/meetups.ts";
+import { readQuietUntil, setClubMuted, setLevel, setQuietHours } from "../../db/notify.ts";
 import { editProfile } from "../../db/profiles.ts";
 import { seedClub } from "../../db/seed.ts";
 import { createTestDb, newClientId, reply, seedTestClubs, type TestDb } from "../../db/testing.ts";
@@ -109,6 +110,10 @@ describeChatSource("member", async () => {
           setGoing: (id, on) => change((tx) => setGoing(tx, id, on)),
           seeMeetups: (id, upTo) => runAs(db.app, "cat", (tx) => seeMeetups(tx, id, upTo)),
           editProfile: (details) => change((tx) => editProfile(tx, details)),
+          setLevel: (id, level) => change((tx) => setLevel(tx, id, level)),
+          setClubMuted: (clubId, on) => change((tx) => setClubMuted(tx, clubId, on)),
+          setQuietHours: (hours) => change((tx) => setQuietHours(tx, hours)),
+          fetchQuietUntil: (personId) => runAs(db.app, "cat", (tx) => readQuietUntil(tx, personId)),
         },
         fetchMessages: (id, after) =>
           runAs(db.app, "cat", (tx) => readPage(tx, id, after), SNAPSHOT).catch((error: unknown) => {
@@ -173,6 +178,10 @@ describeChatSource("member", async () => {
       const { rows } = await db.owner.query("SELECT id FROM messages WHERE body = $1", [parent]);
       const moved = await runAs(db.app, "cat", (tx) => markThreadRead(tx, rows[0].id, 1e6));
       if (moved) tellWatchers({ type: "thread", threadId: rows[0].id, ...moved });
+    },
+    async mutesElsewhere() {
+      await runAs(db.app, "cat", (tx) => setLevel(tx, "open", "muted"));
+      tellWatchers({ type: "settings" });
     },
     async readElsewhere() {
       const seq = await runAs(db.app, "cat", (tx) => markRead(tx, "open", 1e6));

@@ -64,6 +64,10 @@ export function createMemberBackend({ viewerId, onSignedOut }: Options): Backend
       setGoing: (meetupId, on) => write("PUT", `/api/meetups/${encodeURIComponent(meetupId)}/going`, { on }),
       seeMeetups: (channelId, upTo) => write("POST", `${pathOf(channelId)}/meetup/seen`, { upTo }),
       editProfile: (details) => write("PATCH", "/api/profile", details),
+      setLevel: (channelId, level) => write("PUT", `${pathOf(channelId)}/level`, { level }),
+      setClubMuted: (clubId, on) => write("PUT", `/api/clubs/${encodeURIComponent(clubId)}/mute`, { on }),
+      setQuietHours: (hours) => write("PUT", "/api/profile/quiet-hours", { hours }),
+      fetchQuietUntil: async (personId) => (await get(`/api/people/${encodeURIComponent(personId)}/quiet`)).until,
     },
     fetchMessages: (channelId, after) => get(`${pathOf(channelId)}/messages${after === null ? "" : `?after=${after}`}`),
     fetchOlder: (channelId, before, from) =>

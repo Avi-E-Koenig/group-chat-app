@@ -1,6 +1,7 @@
 import { type GivenRole, type Home, isOpen, type Row } from "../domain/chat.ts";
 import type { ChannelDetails, ChannelEntry, ClubDetails, Entry } from "../domain/club.ts";
 import { type MeetupDetails, type MeetupEntry, withAnswer } from "../domain/meetup.ts";
+import { type Level, type QuietHours, withLevel, withMute, withQuietHours } from "../domain/notify.ts";
 import type { ProfileDetails } from "../domain/profile.ts";
 
 export type ClubsBackend = {
@@ -31,6 +32,13 @@ export type ClubsBackend = {
   seeMeetups: (channelId: string, newsAt: string) => Promise<unknown>;
   /** The viewer's own. */
   editProfile: (details: ProfileDetails) => Promise<unknown>;
+  /** The viewer's own, for a channel or a direct message they are in. Safe to repeat, like the two below. */
+  setLevel: (channelId: string, level: Level) => Promise<unknown>;
+  setClubMuted: (clubId: string, on: boolean) => Promise<unknown>;
+  /** Null for none. */
+  setQuietHours: (hours: QuietHours | null) => Promise<unknown>;
+  /** Until when someone is quiet, as ISO 8601. Null when they aren't now, whatever the reason. */
+  fetchQuietUntil: (personId: string) => Promise<string | null>;
   /** To someone in the club, which starts a conversation if they have none there. Stores a `clientMsgId` once. */
   sendDirect: (clubId: string, message: DirectDraft) => Promise<ChannelEntry>;
 };
@@ -59,8 +67,16 @@ export type ClubsStore = {
   setGoing: (meetupId: string, on: boolean) => Promise<MeetupEntry | null>;
   seeMeetups: (channelId: string, newsAt: string) => Promise<boolean>;
   editProfile: (details: ProfileDetails) => Promise<boolean>;
+  /** These show at once, and go back if it didn't work. Only the last of several quick changes counts. */
+  setLevel: (channelId: string, level: Level) => Promise<boolean>;
+  setClubMuted: (clubId: string, on: boolean) => Promise<boolean>;
+  setQuietHours: (hours: QuietHours | null) => Promise<boolean>;
+  fetchQuietUntil: ClubsBackend["fetchQuietUntil"];
   sendDirect: (...args: Parameters<ClubsBackend["sendDirect"]>) => Promise<ChannelEntry | null>;
 };
+
+/** A setting on its way: what it makes of `home`, and how to save it. */
+type Wish = { apply: (home: Home) => Home; save: () => Promise<unknown>; done?: Promise<boolean> };
 
 const RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
 
@@ -71,7 +87,9 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
   const looked = new Map<string, number>();
   /** Answers on their way, by meet-up: whether the viewer wants to be going. */
   const answers = new Map<string, { on: boolean; done?: Promise<MeetupEntry | null> }>();
-  /** `home` with those answers in it. */
+  /** Settings on their way, by what they are of. */
+  const wishes = new Map<string, Wish>();
+  /** `home` with all of those in it. */
   let shown = home;
   let running: Promise<boolean> | null = null;
   let next: Promise<boolean> | null = null;
@@ -80,6 +98,7 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
 
   function publish() {
     shown = [...answers].reduce((all, [meetupId, { on }]) => answered(all, meetupId, viewerId, on), home);
+    for (const { apply } of wishes.values()) shown = apply(shown);
     for (const listener of listeners) listener();
   }
 
@@ -101,6 +120,32 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
       // The reply got lost, but not the answer.
       const channel = isFresh && !entry ? findMeetup(home, meetupId) : undefined;
       return channel?.meetup?.goingIds.includes(viewerId) === on ? { channelId: channel.id } : entry;
+    }
+  }
+
+  function wish(key: string, { apply, save }: Pick<Wish, "apply" | "save">): Promise<boolean> {
+    const current: Wish = wishes.get(key) ?? { apply, save };
+    Object.assign(current, { apply, save });
+    wishes.set(key, current);
+    publish();
+    return (current.done ??= sendWish(key, current));
+  }
+
+  /** One request at a time for each setting, for the same reason. */
+  async function sendWish(key: string, current: Wish): Promise<boolean> {
+    for (;;) {
+      const { save, apply } = current;
+      const isSaved = await save().then(
+        () => true,
+        () => false,
+      );
+      if (current.save !== save) continue;
+      const isFresh = await refresh();
+      if (current.save !== save) continue;
+      if (isSaved && !isFresh) home = apply(home);
+      wishes.delete(key);
+      publish();
+      return isSaved;
     }
   }
 
@@ -169,6 +214,22 @@ export function createClubs(viewerId: string, backend: ClubsBackend, home: Home,
     },
     seeMeetups: (...args) => change(() => backend.seeMeetups(...args).then(() => true), false),
     editProfile: (details) => change(() => backend.editProfile(details).then(() => true), false),
+    setLevel: (channelId, level) =>
+      wish(`level ${channelId}`, {
+        apply: (home) => withLevel(home, channelId, level),
+        save: () => backend.setLevel(channelId, level),
+      }),
+    setClubMuted: (clubId, on) =>
+      wish(`mute ${clubId}`, {
+        apply: (home) => withMute(home, clubId, on),
+        save: () => backend.setClubMuted(clubId, on),
+      }),
+    setQuietHours: (hours) =>
+      wish("quiet hours", {
+        apply: (home) => withQuietHours(home, hours),
+        save: () => backend.setQuietHours(hours),
+      }),
+    fetchQuietUntil: (personId) => backend.fetchQuietUntil(personId),
     sendDirect: (...args) => change<ChannelEntry | null>(() => backend.sendDirect(...args), null),
   };
 

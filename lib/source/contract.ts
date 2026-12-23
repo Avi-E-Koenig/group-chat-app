@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COUNT_LIMIT, MAX_BODY, MAX_NEW_LOADED, MAX_PAGE, PAGE_SIZE } from "../domain/chat.ts";
-import { isOpen } from "../domain/chat.ts";
+import { type Club, isOpen } from "../domain/chat.ts";
 import { type MeetupDetails, momentOf, wallTime } from "../domain/meetup.ts";
 import type { ChannelView, ChatSource } from "./chat-source.ts";
 
@@ -20,6 +20,8 @@ export type ContractSetup = {
   otherReacts: (body: string, emoji: string) => Promise<void>;
   /** Someone else, whose id is "ann", plans a meet-up. Null where nobody else can. */
   otherPlans: ((details: MeetupDetails) => Promise<void>) | null;
+  /** The viewer mutes the channel on another device. Null where there is no other. */
+  mutesElsewhere: (() => Promise<void>) | null;
   /** The viewer reads everything in the channel on another device. */
   readElsewhere: () => Promise<void>;
   /** The connection comes back, or the tab is looked at again. */
@@ -635,6 +637,72 @@ export function describeChatSource(name: string, setUp: () => Promise<ContractSe
       expect(await clubs.editMeetup(planned()[0]!.id, inDays(4))).toBeNull();
       expect(await clubs.cancelMeetup(planned()[0]!.id, "No")).toBeNull();
       expect(planned()[0]).toMatchObject({ canceledReason: null, rev: 0 });
+    });
+
+    /** As the page has them now. */
+    const settingsOf = ({ source, channelId }: ContractSetup) => {
+      const { clubs, quietHours } = source.clubs.getHome();
+      const club = clubs.find(({ channels }) => channels.some(({ id }) => id === channelId))!;
+      return { clubId: club.id, level: levelOf(club, channelId), isMuted: club.isMuted ?? false, quietHours };
+    };
+    const levelOf = ({ channels }: Club, channelId: string) =>
+      channels.filter(isOpen).find(({ id }) => id === channelId)!.level ?? "everything";
+
+    it("changes a channel's level at once, and the last of several quick changes counts", async () => {
+      const setup = await setUp();
+      const { clubs } = setup.source;
+      const changing = clubs.setLevel(setup.channelId, "mentions");
+      expect(settingsOf(setup).level).toBe("mentions");
+      const last = clubs.setLevel(setup.channelId, "muted");
+      expect(settingsOf(setup).level).toBe("muted");
+      expect(await Promise.all([changing, last])).toEqual([true, true]);
+      expect(settingsOf(setup).level).toBe("muted");
+      expect(await clubs.setLevel(setup.channelId, "everything")).toBe(true);
+      expect(settingsOf(setup).level).toBe("everything");
+    });
+
+    it("starts at everything again in a channel they come back to", async () => {
+      const setup = await setUp();
+      const { clubs, viewerId } = setup.source;
+      await clubs.setLevel(setup.channelId, "muted");
+      await clubs.removeFromChannel(setup.channelId, viewerId);
+      await clubs.addToChannel(setup.channelId, viewerId);
+      expect(settingsOf(setup).level).toBe("everything");
+    });
+
+    it("mutes a club and not its channels one by one, and sets quiet hours", async () => {
+      const setup = await setUp();
+      const { clubs } = setup.source;
+      const muting = clubs.setClubMuted(settingsOf(setup).clubId, true);
+      expect(settingsOf(setup)).toMatchObject({ isMuted: true, level: "everything" });
+      expect(await muting).toBe(true);
+      expect(settingsOf(setup)).toMatchObject({ isMuted: true, level: "everything" });
+      await clubs.setClubMuted(settingsOf(setup).clubId, false);
+      expect(settingsOf(setup).isMuted).toBe(false);
+
+      const hours = { starts: "22:00", ends: "08:30", timeZone: "Asia/Tokyo" };
+      expect(await clubs.setQuietHours(hours)).toBe(true);
+      expect(settingsOf(setup).quietHours).toEqual(hours);
+      expect(await clubs.setQuietHours(null)).toBe(true);
+      expect(settingsOf(setup).quietHours).toBeUndefined();
+    });
+
+    it("changes nothing where they aren't, and knows of nobody's quiet hours", async () => {
+      const setup = await setUp();
+      const { clubs } = setup.source;
+      const before = clubs.getHome().clubs;
+      expect(await clubs.setLevel(setup.forbiddenId, "muted")).toBe(false);
+      expect(await clubs.setClubMuted("no-such-club", true)).toBe(false);
+      expect(clubs.getHome().clubs).toEqual(before);
+      expect(await clubs.fetchQuietUntil("ann")).toBeNull();
+    });
+
+    it("follows a change made on another device", async () => {
+      const setup = await setUp();
+      if (!setup.mutesElsewhere) return;
+      onTestFinished(setup.source.unread.subscribe(() => {}));
+      await setup.mutesElsewhere();
+      await expect.poll(() => settingsOf(setup).level).toBe("muted");
     });
 
     it("forgets a channel once they have left it", async () => {

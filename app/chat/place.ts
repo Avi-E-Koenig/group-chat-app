@@ -5,7 +5,7 @@ import { sortChannels } from "./list-order";
 
 /** Where a club starts: `/app/new`. No club has this id. */
 export const NEW = "new";
-/** And their own name and avatar: `/app/settings`. */
+/** And what is theirs in all of them: `/app/settings`. */
 export const SETTINGS = "settings";
 
 export type Place = {

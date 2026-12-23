@@ -1,8 +1,8 @@
 import { Plus } from "lucide-react";
+import { type Badge, isLit, sumBadges } from "@/lib/domain/badge";
 import type { Club } from "@/lib/domain/chat";
 import { lookAt, nextMeetup } from "@/lib/domain/meetup";
-import type { Counts } from "@/lib/source/unread";
-import { countText, isUnread, loudLabel, sumCounts } from "./count-badge";
+import { countText, loudLabel } from "./count-badge";
 import { Crest } from "./crest";
 import { linkTo, NEW } from "./place";
 import { useNow, viewerZone } from "./use-now";
@@ -11,12 +11,12 @@ type Props = {
   clubs: Club[];
   currentId: string | undefined;
   base: string;
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
   className: string;
 };
 
 /** A column of crests, and on phones a row above the channel list. */
-export function ClubSwitcher({ clubs, currentId, base, unread, className }: Props) {
+export function ClubSwitcher({ clubs, currentId, base, badges, className }: Props) {
   const now = useNow((now) => {
     const looks = clubs.flatMap((club) => nextMeetup(club, now) ?? []).map((next) => lookAt(next, now, viewerZone()));
     return Math.min(...looks.map(({ lookAgainAt }) => lookAgainAt ?? Infinity));
@@ -28,7 +28,7 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
     >
       <ul className="flex gap-2.5 tablet:flex-col">
         {clubs.map((club) => {
-          const counts = sumCounts(club, unread);
+          const badge = sumBadges(club, badges);
           const current = club.id === currentId;
           const meetup = now === null ? undefined : nextMeetup(club, now);
           const look = meetup && lookAt(meetup, now!, viewerZone());
@@ -51,7 +51,7 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                 <Crest name={club.crest} size={22} />
                 <span className="sr-only">
                   {club.name}
-                  {isUnread(counts) && `, ${countText(counts)}`}
+                  {isLit(badge) && `, ${countText(badge)}`}
                   {look && `. Next meet-up: ${look.day} ${look.state === "today" ? "" : look.date} ${look.time}`}
                 </span>
               </a>
@@ -64,15 +64,15 @@ export function ClubSwitcher({ clubs, currentId, base, unread, className }: Prop
                   {look.state === "today" || look.day === "Tomorrow" ? look.time : look.date}
                 </span>
               )}
-              {loudLabel(counts) ? (
+              {loudLabel(badge) ? (
                 <span
                   aria-hidden
                   className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-6 place-items-center rounded-full bg-accent px-1 text-xs-strong text-on-accent ring-2 ring-shell"
                 >
-                  {loudLabel(counts)}
+                  {loudLabel(badge)}
                 </span>
               ) : (
-                isUnread(counts) && (
+                isLit(badge) && (
                   <span
                     aria-hidden
                     className="pointer-events-none absolute -top-1 -right-1 size-3 rounded-full bg-white ring-2 ring-shell"

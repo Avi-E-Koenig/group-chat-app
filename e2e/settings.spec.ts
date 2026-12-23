@@ -100,10 +100,10 @@ test("a new name and avatar show in every open tab of yours, and for others once
   await Promise.all([desk, phone, avery].map((page) => page.context().close()));
 });
 
-test("guests have no settings, and strangers sign in first", async ({ page }) => {
+test("guests have only notifications in their settings, and strangers sign in first", async ({ page }) => {
   await page.goto("/guest/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "There’s nothing here for you" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Settings/ })).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { level: 2 })).toHaveText(["Notifications"]);
   await page.goto("/app/settings");
   await expect(page).toHaveURL("/sign-in");
 });

@@ -54,6 +54,14 @@ export async function announceThreadRead(userId: string, notice: ThreadReadNotic
   }
 }
 
+export async function announceSettings(userId: string): Promise<void> {
+  try {
+    await getAbly().publishSettings(userId, { type: "settings" });
+  } catch (error) {
+    console.error("Settings notice not published", error);
+  }
+}
+
 /** Tells everyone's open tabs to look at their clubs again. */
 export async function announceClubs(userIds: string[]): Promise<void> {
   try {

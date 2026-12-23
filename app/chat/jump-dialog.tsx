@@ -3,18 +3,18 @@
 import { Lock } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/app/ui/dialog";
+import type { Badge } from "@/lib/domain/badge";
 import { REFUSALS } from "@/lib/domain/club";
 import { findTargets, jumpTargets, suggestTargets, type Target } from "@/lib/domain/jump";
 import type { ChatSource } from "@/lib/source/chat-source";
-import type { Counts } from "@/lib/source/unread";
 import { Avatar } from "./avatar";
-import { countText, directTally } from "./count-badge";
+import { countText } from "./count-badge";
 import { Crest } from "./crest";
 import { useHome } from "./use-home";
 
 type Props = {
   source: ChatSource;
-  unread: ReadonlyMap<string, Counts>;
+  badges: ReadonlyMap<string, Badge>;
   clubId: string | undefined;
   currentId: string | undefined;
   /** The conversations they had open, the latest first. */
@@ -24,7 +24,7 @@ type Props = {
 };
 
 /** Finds any club, channel or person by name. It looks only through what the page already has. */
-export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, onClose }: Props) {
+export function JumpDialog({ source, badges, clubId, currentId, recent, onGo, onClose }: Props) {
   const { clubs, people } = useHome(source);
   const [search, setSearch] = useState("");
   const [active, setActive] = useState(0);
@@ -38,7 +38,7 @@ export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, on
     [clubs, people, source.viewerId, clubId],
   );
   const isSearching = search.trim() !== "";
-  const shown = isSearching ? findTargets(targets, search) : suggestTargets(targets, unread, recent, currentId);
+  const shown = isSearching ? findTargets(targets, search) : suggestTargets(targets, badges, recent, currentId);
   const chosen = Math.min(active, shown.length - 1);
   useEffect(() => {
     list.current?.children[chosen]?.scrollIntoView({ block: "nearest" });
@@ -126,7 +126,7 @@ export function JumpDialog({ source, unread, clubId, currentId, recent, onGo, on
                     </span>
                   )}
                 </span>
-                <Aside target={target} unread={unread} joining={joining && index === chosen} />
+                <Aside target={target} badges={badges} joining={joining && index === chosen} />
               </li>
             ))}
           </ul>
@@ -168,14 +168,9 @@ function TargetIcon({ target: { kind, club, person, isPrivate } }: { target: Tar
   );
 }
 
-function Aside({ target, unread, joining }: { target: Target; unread: Props["unread"]; joining: boolean }) {
-  const counts = target.id === undefined ? undefined : unread.get(target.id);
-  const text =
-    target.kind === "join"
-      ? joining
-        ? "Joining…"
-        : "Join"
-      : counts && countText(target.kind === "direct" ? directTally(counts) : counts);
+function Aside({ target, badges, joining }: { target: Target; badges: Props["badges"]; joining: boolean }) {
+  const badge = target.id === undefined ? undefined : badges.get(target.id);
+  const text = target.kind === "join" ? (joining ? "Joining…" : "Join") : badge && countText(badge);
   return text ? (
     <span className="shrink-0 text-xs-strong text-ink-2">
       <span className="sr-only">, </span>

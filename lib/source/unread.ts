@@ -35,7 +35,7 @@ type Listeners = {
   onRead: (channelId: string, seq: number) => void;
   /** The same for a thread. */
   onThreadRead: (channelId: string, threadId: string, seq: number) => void;
-  /** Their clubs or channels may have changed, or a meet-up in them. */
+  /** Their clubs or channels may have changed, or a meet-up in them, or what may interrupt them. */
   onClubs: () => void;
   /** Nothing new can come into this one. */
   isClosed: (channelId: string) => boolean;
@@ -245,7 +245,7 @@ export function createUnread(backend: Watched, { onRead, onThreadRead, onClubs, 
             if (known && known.latestSeq > seq) void load();
             return;
           }
-          if (event.type === "meetup") return onClubs();
+          if (event.type === "meetup" || event.type === "settings") return onClubs();
           if (event.type === "clubs") onClubs();
           for (const channelId of read.keys()) void save(channelId);
           void load();
