@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestDb, type TestDb } from "../db/testing.ts";
 import { authFor, cookieOf, newcomer, tokenIn } from "./testing.ts";
 
@@ -45,10 +45,14 @@ describe("signing up", () => {
     const { askForLink, post } = build();
     const token = tokenIn(await askForLink("/start-sign-up", ann));
     await db.owner.query("ALTER TABLE profiles ADD CONSTRAINT broken CHECK (display_name <> 'Ann')");
+    const lines = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       expect((await post("/choose-password", { token, password: ann.password })).ok).toBe(false);
       expect(await count(`auth."user"`)).toBe(0);
+      // The log says what went wrong, but not for whom.
+      expect(lines.mock.calls).toEqual([["Better Auth:", "Failed at /api/auth/choose-password", "23514"]]);
     } finally {
+      lines.mockRestore();
       await db.owner.query("ALTER TABLE profiles DROP CONSTRAINT broken");
     }
     expect((await post("/choose-password", { token, password: ann.password })).status).toBe(200);

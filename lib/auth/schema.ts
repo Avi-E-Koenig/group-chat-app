@@ -54,7 +54,7 @@ export const account = auth.table(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  // One Google account is one person here, also when two sign-ins arrive at the same time.
+  // One account at a provider is one person here, also when two sign-ins arrive at the same time.
   (table) => [index().on(table.userId), uniqueIndex().on(table.providerId, table.accountId)],
 );
 

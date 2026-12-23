@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { backFromGoogle, type GoogleClaims } from "../lib/auth/google-fake";
+import { backFrom, claimsFor } from "../lib/auth/providers-fake";
+import { type Provider, PROVIDERS } from "../lib/auth/rules";
 import { linkFrom, newEmail, PASSWORD, signUp } from "./mailbox";
 import { stayOffline } from "./offline";
 
@@ -56,9 +57,13 @@ test("signs up, out and in again with only the keyboard", async ({ page }) => {
   await expect(page.getByText("Signed in as Ann Example")).toBeVisible();
 });
 
-/** Google's page, with the two things someone can do there. The app under test has a fake Google to ask as well. */
-async function pretendToBeGoogle(page: Page, claims: GoogleClaims) {
-  await page.route("https://accounts.google.com/**", (route) => {
+/** As long as theirs. Discord's are always numbers. */
+const newNumber = () => String(crypto.getRandomValues(new BigUint64Array(1))[0]);
+
+/** Their page, with the two things someone can do there. The app under test has a stand-in for them to ask as well. */
+async function pretendToBe(page: Page, provider: Provider, person: Parameters<typeof claimsFor>[1]) {
+  const theirs = { google: "https://accounts.google.com/**", discord: "https://discord.com/**" }[provider];
+  await page.route(theirs, (route) => {
     const asked = route.request().url();
     const { searchParams } = new URL(asked);
     const cancel = new URLSearchParams({ error: "access_denied", state: searchParams.get("state")! });
@@ -66,44 +71,34 @@ async function pretendToBeGoogle(page: Page, claims: GoogleClaims) {
     return route.fulfill({
       contentType: "text/html",
       body:
-        link(backFromGoogle(asked, claims), "Allow") + link(`${searchParams.get("redirect_uri")}?${cancel}`, "Cancel"),
+        link(backFrom(asked, claimsFor(provider, person)), "Allow") +
+        link(`${searchParams.get("redirect_uri")}?${cancel}`, "Cancel"),
     });
   });
 }
 
-test("continues with Google, signs out, and finds the account again", async ({ page }) => {
-  const claims = {
-    sub: crypto.randomUUID(),
-    email: newEmail(),
-    hd: "example.com",
-    email_verified: true,
-    name: "Gail Example",
-  };
-  await pretendToBeGoogle(page, claims);
-  await page.goto("/sign-up");
-  for (let i = 0; i < 2; i++) {
-    const button = page.getByRole("button", { name: "Continue with Google" });
-    await expect(button).toBeVisible();
-    await button.focus();
-    await page.keyboard.press("Enter");
-    await page.getByRole("link", { name: "Allow" }).click();
-    await expect(page).toHaveURL(/\/app/);
-    await expect(page.getByText("Signed in as Gail Example")).toBeVisible();
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(page).toHaveURL("/sign-in");
-  }
-});
+for (const provider of Object.keys(PROVIDERS) as Provider[]) {
+  test(`continues with ${provider}, signs out, and finds the account again`, async ({ page }) => {
+    await pretendToBe(page, provider, { id: newNumber(), email: newEmail(), name: "Gail Example" });
+    await page.goto("/sign-up");
+    for (let i = 0; i < 2; i++) {
+      const button = page.getByRole("button", { name: `Continue with ${PROVIDERS[provider]}` });
+      await expect(button).toBeVisible();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("link", { name: "Allow" }).click();
+      await expect(page).toHaveURL(/\/app/);
+      await expect(page.getByText("Signed in as Gail Example")).toBeVisible();
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page).toHaveURL("/sign-in");
+    }
+  });
+}
 
 test("comes back from Google with the reason and the invite when it doesn't work", async ({ page, context }) => {
   const { email } = await signUp(context.request, "Ann Example");
   await context.clearCookies();
-  await pretendToBeGoogle(page, {
-    sub: crypto.randomUUID(),
-    email,
-    hd: "example.com",
-    email_verified: true,
-    name: "Ann",
-  });
+  await pretendToBe(page, "google", { id: newNumber(), email, name: "Ann" });
   const invite = `/join/${"0".repeat(32)}`;
   const button = page.getByRole("button", { name: "Continue with Google" });
   await page.goto(`/sign-in?${new URLSearchParams({ next: invite })}`);
@@ -118,8 +113,11 @@ test("comes back from Google with the reason and the invite when it doesn't work
 });
 
 test("never shows words from the address, or a bare error", async ({ page }) => {
-  await page.goto("/sign-in?error=Call+this+number&error_description=Call+this+number");
+  await page.goto("/sign-in?from=google&error=Call+this+number&error_description=Call+this+number");
   await expect(page.getByText("Signing in with Google didn’t work.")).toBeFocused();
+  await expect(page.getByText("Call this number")).toHaveCount(0);
+  await page.goto("/sign-in?from=Call+this+number&error=x");
+  await expect(page.getByText("Signing in didn’t work.")).toBeFocused();
   await expect(page.getByText("Call this number")).toHaveCount(0);
   for (let i = 0; i < 11; i++) await page.goto("/api/auth/callback/google?state=x");
   await expect(page).toHaveURL("/sign-in?error=too_many_attempts");
@@ -240,7 +238,7 @@ test("explains a failed sign-in, keeps the email and moves focus to the message"
 
 for (const path of [
   "/sign-in",
-  "/sign-in?error=account_not_linked",
+  "/sign-in?from=discord&error=email_not_found",
   "/sign-up",
   "/forgot-password",
   "/choose-password#token=a",
@@ -249,7 +247,7 @@ for (const path of [
 ]) {
   test(`${path} is accessible and never scrolls sideways`, async ({ page }) => {
     await page.goto(path);
-    // These two know about Google only once they are asked for, so the form follows the title.
+    // These two know about Google and Discord only once they are asked for, so the form follows the title.
     if (path.startsWith("/sign-")) await expect(page.getByLabel("Email")).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
