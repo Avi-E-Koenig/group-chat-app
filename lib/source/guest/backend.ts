@@ -112,10 +112,22 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     return row;
   }
 
-  function send({ channelId, clientMsgId, body }: { channelId: string; clientMsgId: string; body: string }): Row {
-    const earlier = rowsOf(channelId).find((row) => row.clientMsgId === clientMsgId);
+  function send({ channelId, clientMsgId, body, parentId }: Parameters<Backend["send"]>[0]): Row {
+    const rows = rowsOf(channelId);
     if (guestClubs.isClosed(channelId)) throw new NoAccess();
-    return earlier ?? store(channelId, { id: clientMsgId, authorId: data.viewerId, body, clientMsgId });
+    const earlier = rows.find((row) => row.clientMsgId === clientMsgId);
+    if (earlier && earlier.parentId !== parentId) throw new NoAccess();
+    if (parentId !== undefined) findThread(channelId, parentId);
+    const message = { id: clientMsgId, authorId: data.viewerId, body, clientMsgId };
+    return earlier ?? store(channelId, parentId === undefined ? message : { ...message, parentId });
+  }
+
+  function findThread(channelId: string, threadId: string) {
+    const rows = rowsOf(channelId);
+    const parent = rows.find(({ id, parentId }) => id === threadId && !parentId);
+    const replies = rows.filter(({ parentId }) => parentId === threadId);
+    if (!parent || guestClubs.isDirect(channelId) || (parent.deleted && replies.length === 0)) throw new NoAccess();
+    return { parent, replies };
   }
 
   /** A new object each time, so a copy that was read earlier stays as it was. */
@@ -176,8 +188,10 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
         if (event.presence !== "offline") present = new Map([[event.userId, event.presence], ...present]);
         for (const report of presenceWatchers) report();
         return;
-      case "typing":
-        return tell({ type: "typing", userId: event.userId, seconds: event.seconds }, event.channelId);
+      case "typing": {
+        const { userId, seconds, parentId } = event;
+        return tell({ type: "typing", userId, seconds, ...(parentId && { parentId }) }, event.channelId);
+      }
       case "message": {
         const { channelId, ...message } = event.message;
         if (!messages.has(channelId)) return;
@@ -222,15 +236,12 @@ export function createGuestBackend(data: GuestData, visibility: Visibility, watc
     },
 
     async fetchThread(channelId, threadId) {
-      const rows = rowsOf(channelId);
-      const parent = rows.find(({ id, parentId }) => id === threadId && !parentId);
-      const replies = rows.filter(({ parentId }) => parentId === threadId);
-      if (!parent || guestClubs.isDirect(channelId) || (parent.deleted && replies.length === 0)) throw new NoAccess();
+      const { parent, replies } = findThread(channelId, threadId);
       return {
         parent,
         replies: replies.slice(-MAX_PAGE),
         hasEarlier: replies.length > MAX_PAGE,
-        latestSeq: rows.length,
+        latestSeq: rowsOf(channelId).length,
         readSeq: threadRead.get(threadId) ?? null,
       };
     },

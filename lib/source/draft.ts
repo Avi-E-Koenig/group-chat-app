@@ -17,7 +17,7 @@ export type Draft = {
   discard: (key: string) => void;
 };
 
-export const newMessage = (authorId: string, body: string): ViewMessage => ({
+export const newMessage = (authorId: string, body: string, parentId?: string): ViewMessage => ({
   key: crypto.randomUUID(),
   authorId,
   body,
@@ -25,6 +25,7 @@ export const newMessage = (authorId: string, body: string): ViewMessage => ({
   state: "sending",
   edited: false,
   deleted: false,
+  ...(parentId !== undefined && { parentId }),
 });
 
 /** Kept outside the page, so a message that couldn't be sent is still there after looking elsewhere. */

@@ -36,12 +36,15 @@ export async function GET(request: Request, { params }: RouteContext<"/api/chann
   }
 }
 
-/** `{ clientMsgId, body }`. Sending the same `clientMsgId` again stores nothing new and gives the same answer. */
+/** `{ clientMsgId, body }`, and for a reply the `parentId` it answers. Sending the same `clientMsgId` again stores nothing new and gives the same answer. */
 export async function POST(request: Request, { params }: RouteContext<"/api/channels/[id]/messages">) {
   const { id } = await params;
-  return writeMessage(request, "message", ({ clientMsgId, body }) =>
-    typeof clientMsgId === "string" && UUID.test(clientMsgId) && typeof body === "string"
-      ? (tx) => sendMessage(tx, { conversationId: id, clientMsgId, body })
+  return writeMessage(request, "message", ({ clientMsgId, body, parentId = null }) =>
+    typeof clientMsgId === "string" &&
+    UUID.test(clientMsgId) &&
+    typeof body === "string" &&
+    (parentId === null || typeof parentId === "string")
+      ? (tx) => sendMessage(tx, { conversationId: id, clientMsgId, body, parentId })
       : null,
   );
 }

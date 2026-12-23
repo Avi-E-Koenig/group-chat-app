@@ -33,6 +33,16 @@ export function parseHint(payload: unknown): Hint | null {
   return { type, channelId, id, seq };
 }
 
+/**
+ * Someone is typing in the thread of this message. Members send it, not the server. It has a name of its own, because
+ * tabs from before there were threads take every "typing" for the channel.
+ */
+export const THREAD_TYPING = "typing-in-thread";
+export function parseThreadTyping(payload: unknown): { parentId: string } | null {
+  const parentId = typeof payload === "object" && payload !== null && "parentId" in payload ? payload.parentId : null;
+  return isId(parentId) ? { parentId } : null;
+}
+
 /** Sent to one person's own channel when they have read something, so their other devices clear it too. */
 export type ReadNotice = { type: "read"; channelId: string; seq: number };
 

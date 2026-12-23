@@ -7,6 +7,7 @@ import { MAX_PAGE, type Person } from "@/lib/domain/chat";
 import type { SuggestFrom } from "@/lib/domain/draft";
 import type { ChatSource, ViewMessage } from "@/lib/source/chat-source";
 import { Announcer } from "./announcer";
+import { Composer } from "./composer";
 import { MessageList } from "./message-list";
 import { StatusLine } from "./status-line";
 import { repliesLabel } from "./thread-summary";
@@ -25,16 +26,18 @@ type Props = {
   /** It lies over the conversation instead of next to it. */
   isOver: boolean;
   frame: RefObject<HTMLElement | null>;
+  /** The owner and admins can delete anyone's message. */
+  mayDeleteAny: boolean;
   onClose: () => void;
   onPerson: (id: string) => void;
 };
 
 const nothing = () => {};
-const never = async () => false;
 
-/** A message and its replies: a column of its own, a panel over the conversation, or on phones the whole screen. */
+/** A message and its replies, with a field to write another: a column of its own, a panel over the conversation, or on phones the whole screen. */
 export function ThreadPanel(props: Props) {
   const { source, channelId, threadId, label, people, channels, suggestFrom, isOver, frame, onClose, onPerson } = props;
+  const nameOf = (id: string) => people.get(id)?.name.split(" ")[0] ?? "Someone";
   const thread = source.thread(channelId, threadId);
   const view = useSyncExternalStore(thread.subscribe, thread.getView, thread.getView);
   const parent = view.messages[0] ?? (view.status === "loading" ? props.parent : undefined);
@@ -45,8 +48,11 @@ export function ThreadPanel(props: Props) {
       ref={frame}
       aria-label={quote ? `Thread: replies to ${shorten(quote)}` : "Thread"}
       onKeyDown={(event) => {
-        // Escape in a menu or a dialog closes only that.
-        if (event.key !== "Escape" || event.defaultPrevented || (event.target as Element).closest("dialog")) return;
+        // Escape in a menu or a dialog closes only that, and what they have written doesn't go because of one key.
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        const { target } = event;
+        if ((target as Element).closest("dialog, form") && !(target instanceof HTMLTextAreaElement && !target.value))
+          return;
         onClose();
       }}
       className="absolute inset-0 z-20 flex min-h-0 flex-col bg-ground text-ink tablet:left-auto tablet:w-thread tablet:shadow-lg wide:static wide:z-auto wide:shrink-0 wide:border-l wide:border-rule wide:shadow-none"
@@ -88,21 +94,21 @@ export function ThreadPanel(props: Props) {
           newFrom={view.newFrom}
           onLoadNew={nothing}
           onLook={thread.looked}
-          onRetry={nothing}
-          onDiscard={nothing}
-          onEdit={never}
-          onReact={never}
-          mayDeleteAny={false}
+          onRetry={thread.retry}
+          onDiscard={thread.discard}
+          onEdit={thread.edit}
+          onDelete={thread.remove}
+          onReact={thread.react}
+          mayDeleteAny={props.mayDeleteAny}
           onPerson={onPerson}
-          // Replying, and changing what was replied, come next.
-          isClosed
           suggestFrom={suggestFrom}
           repliesLabel={
             view.hasEarlier
               ? `The latest ${MAX_PAGE} replies`
               : view.count > 0
                 ? repliesLabel(view.count)
-                : "No replies"
+                : // Theirs is on its way.
+                  "Replies"
           }
         />
       ) : (
@@ -112,9 +118,17 @@ export function ThreadPanel(props: Props) {
             : "There’s nothing here for you. The message may be gone, or it’s not yours to see."}
         </p>
       )}
-      {/* The conversation says the same, unless this lies over it. */}
-      {isOver && <StatusLine connection={view.connection} />}
+      {/* About the connection the conversation says the same, unless this lies over it. */}
+      <StatusLine connection={isOver ? view.connection : "connected"} typing={view.typing.map(nameOf)} />
       <Announcer view={view} viewerId={source.viewerId} people={people} channels={channels} />
+      {view.status !== "no-access" && (
+        <Composer
+          suggestFrom={suggestFrom}
+          onSend={thread.send}
+          onTyped={thread.typed}
+          isWaiting={view.status === "loading"}
+        />
+      )}
     </section>
   );
 }

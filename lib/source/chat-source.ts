@@ -1,5 +1,14 @@
 import { hasReacted, type Reaction, setReaction } from "../domain/reactions.ts";
-import { type Home, isOpen, NEW_CONTEXT, type Page, type Row, type ThreadPage, type Unread } from "../domain/chat.ts";
+import {
+  type Home,
+  isOpen,
+  NEW_CONTEXT,
+  type Page,
+  type Row,
+  stubOf,
+  type ThreadPage,
+  type Unread,
+} from "../domain/chat.ts";
 import { summarizeThreads, type ThreadSummary } from "../domain/threads.ts";
 import {
   type ChannelEvent,
@@ -30,7 +39,7 @@ export type BackendEvent =
   /** Something may have been missed: just attached, reconnected, or back in view. */
   | { type: "resync" }
   | { type: "connection"; state: Connection }
-  | { type: "typing"; userId: string; seconds?: number };
+  | { type: "typing"; userId: string; parentId?: string; seconds?: number };
 
 /** What happens in any of their channels, open or not. */
 export type WatchEvent =
@@ -59,14 +68,15 @@ export type Backend = PresenceBackend & {
   /** A message with all of its replies. Throws `NoAccess` when there is no such thread, or not for them. */
   fetchThread: (channelId: string, threadId: string) => Promise<ThreadPage>;
   /** Must store a `clientMsgId` once, however often it is sent. */
-  send: (message: { channelId: string; clientMsgId: string; body: string }) => Promise<Row>;
+  send: (message: { channelId: string; clientMsgId: string; body: string; parentId?: string }) => Promise<Row>;
   /** Both change the viewer's own message, and are safe to repeat. */
   edit: (message: { channelId: string; id: string; body: string }) => Promise<Row>;
   remove: (message: { channelId: string; id: string }) => Promise<Row>;
   /** Puts the viewer's reaction on, or takes it off. Safe to repeat. */
   react: (reaction: { channelId: string; id: string; emoji: string; on: boolean }) => Promise<Row>;
   connect: (channelId: string, listen: (event: BackendEvent) => void) => () => void;
-  sendTyping: (channelId: string) => void;
+  /** In the thread of this message, or else in the channel. */
+  sendTyping: (channelId: string, parentId?: string) => void;
   /** Every channel they are in. */
   fetchUnread: () => Promise<Unread[]>;
   /** Moves the read position forward, never back. */
@@ -93,6 +103,8 @@ export type ViewMessage = {
   reactions?: Reaction[];
   /** Left out while nobody has replied. */
   thread?: ThreadSummary;
+  /** What it answers, for a reply that is still on its way. */
+  parentId?: string;
 };
 
 export type ChannelView = {
@@ -109,15 +121,8 @@ export type ChannelView = {
   typing: string[];
 };
 
-export type OpenedChannel = {
-  getView: () => ChannelView;
-  /** Connects with the first listener and disconnects after the last. */
-  subscribe: (listener: () => void) => () => void;
-  loadOlder: () => void;
-  /** Loads back to the "New" line. */
-  loadNew: () => void;
-  /** Call when the list changes or moves, with whether the newest message is on screen in a visible tab. */
-  looked: (newestOnScreen: boolean) => void;
+/** For the messages of a channel, or of a thread. */
+export type MessageHandlers = {
   send: (body: string) => void;
   retry: (key: string) => void;
   discard: (key: string) => void;
@@ -128,6 +133,17 @@ export type OpenedChannel = {
   react: (key: string, emoji: string, on: boolean) => Promise<boolean>;
   /** Call on every keystroke; it tells the others at most every two seconds. */
   typed: () => void;
+};
+
+export type OpenedChannel = MessageHandlers & {
+  getView: () => ChannelView;
+  /** Connects with the first listener and disconnects after the last. */
+  subscribe: (listener: () => void) => () => void;
+  loadOlder: () => void;
+  /** Loads back to the "New" line. */
+  loadNew: () => void;
+  /** Call when the list changes or moves, with whether the newest message is on screen in a visible tab. */
+  looked: (newestOnScreen: boolean) => void;
 };
 
 type Wish = { id: string; emoji: string; on: boolean; done: Promise<boolean> };
@@ -284,10 +300,12 @@ function openChannelView(
   let failures = 0;
   /** Changes when the channel closes, so an answer from an earlier visit is ignored. */
   let visit = 0;
-  let lastTyped = -Infinity;
+  /** When the others last heard that they are typing, by thread. The channel itself is "". */
+  const lastTyped = new Map<string, number>();
   let disconnect: (() => void) | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  const typing = new Map<string, ReturnType<typeof setTimeout>>();
+  /** By thread and person, because someone can go from one to the other. */
+  const typing = new Map<string, { userId: string; parentId?: string; timer: ReturnType<typeof setTimeout> }>();
   const listeners = new Set<() => void>();
   const followers = new Set<(news: ChannelNews) => void>();
   let view = buildView();
@@ -338,26 +356,51 @@ function openChannelView(
         ...state.messages
           .filter(({ parentId }) => !parentId)
           .map((row) => ({ ...toView(row), thread: summaries.get(row.id) })),
-        ...pending,
+        ...pendingIn(undefined),
       ],
       older: !hasOlder(state) ? "none" : older === "idle" ? "more" : older,
       unread: readSeq === null ? 0 : newAfter(readSeq).length,
       newFrom: findLine(),
       connection,
-      typing: [...typing.keys()],
+      typing: typingIn(undefined),
     };
+  }
+
+  /** In a thread, or else in the channel itself. */
+  function pendingIn(threadId: string | undefined) {
+    return pending.filter(({ parentId }) => parentId === threadId);
+  }
+  function typingIn(threadId: string | undefined) {
+    return [...typing.values()].filter(({ parentId }) => parentId === threadId).map(({ userId }) => userId);
   }
 
   function changed() {
     view = buildView();
     for (const listener of listeners) listener();
+    // They show some of the same things: what is on its way, reactions, typing and the connection.
+    tellThreads({ type: "view" });
+  }
+
+  /** The hint can bring your message back before the send has answered, or without it ever answering. */
+  function settlePending(rows: readonly Row[]) {
+    const stored = new Set(rows.map(mine));
+    pending = pending.filter(({ key }) => !stored.has(key));
+  }
+
+  /** The server's answer to a change. Whole, so threads get it first, and of a reply the channel only keeps the stub. */
+  function settle(row: Row, type: "sent" | "refreshed") {
+    tellThreads({ type: "own", row });
+    const kept = row.parentId ? stubOf(row) : row;
+    if (type === "sent") return apply({ type, row: kept });
+    // An open thread can go back further than what the channel has loaded.
+    if (state.messages.some(({ id }) => id === row.id)) apply({ type, rows: [kept], ends: false });
+    else changed();
   }
 
   function apply(event: ChannelEvent<Row>) {
     state = reduceChannel(state, event);
-    // The hint can bring your message back before the send has answered, or without it ever answering.
-    const stored = new Set(state.messages.map(mine));
-    pending = pending.filter(({ key }) => !stored.has(key));
+    // Not for replies: until their thread has the text, this is the only copy of it.
+    settlePending(state.messages.filter(isOwn));
     lookAgain();
     changed();
     if ("rows" in event) tellThreads({ type: "rows", rows: event.rows });
@@ -377,7 +420,7 @@ function openChannelView(
       const page = await backend.fetchMessages(channelId, wanted.after);
       if (asked !== visit) return;
       failures = 0;
-      for (const { authorId, parentId } of page.rows) if (!parentId) stopTyping(authorId);
+      for (const { authorId, parentId } of page.rows) stopTyping(authorId, parentId);
       if (page.unread) {
         readSeq = Math.max(page.unread.readSeq, reads.readUpTo(channelId));
         const { count } = page.unread;
@@ -470,7 +513,7 @@ function openChannelView(
     reads.drop(channelId);
     pending = [];
     wishes.clear();
-    for (const userId of [...typing.keys()]) stopTyping(userId);
+    stopAllTyping();
     changed();
     tellThreads({ type: "lost" });
   }
@@ -481,9 +524,14 @@ function openChannelView(
     lookAgain();
   }
 
-  function stopTyping(userId: string) {
-    clearTimeout(typing.get(userId));
-    typing.delete(userId);
+  const typingKey = (userId: string, parentId = "") => `${parentId} ${userId}`;
+  function stopTyping(userId: string, parentId?: string) {
+    const key = typingKey(userId, parentId);
+    clearTimeout(typing.get(key)?.timer);
+    typing.delete(key);
+  }
+  function stopAllTyping() {
+    for (const { userId, parentId } of [...typing.values()]) stopTyping(userId, parentId);
   }
 
   function hear(event: BackendEvent) {
@@ -504,22 +552,18 @@ function openChannelView(
         return tellThreads({ type: "resync" });
       case "connection":
         connection = event.state;
-        changed();
-        return tellThreads({ type: "connection" });
-      case "typing":
-        if (event.userId === backend.viewerId) return;
-        clearTimeout(typing.get(event.userId));
-        typing.set(
-          event.userId,
-          setTimeout(
-            () => {
-              typing.delete(event.userId);
-              changed();
-            },
-            (event.seconds ?? TYPING_SECONDS) * 1000,
-          ),
-        );
         return changed();
+      case "typing": {
+        const { userId, parentId, seconds = TYPING_SECONDS } = event;
+        if (userId === backend.viewerId) return;
+        stopTyping(userId, parentId);
+        const timer = setTimeout(() => {
+          stopTyping(userId, parentId);
+          changed();
+        }, seconds * 1000);
+        typing.set(typingKey(userId, parentId), { userId, parentId, timer });
+        return changed();
+      }
     }
   }
 
@@ -531,16 +575,21 @@ function openChannelView(
     update("sending");
     const sentDuring = visit;
     try {
-      const row = await backend.send({ channelId, clientMsgId: message.key, body: message.body });
+      const { key: clientMsgId, body, parentId } = message;
+      const row = await backend.send({ channelId, clientMsgId, body, ...(parentId !== undefined && { parentId }) });
       // Gone from the list if access was lost meanwhile. Then the answer mustn't bring it back.
       if (!pending.some(({ key }) => key === message.key)) return;
       pending = pending.filter(({ key }) => key !== message.key);
-      // After closing, the next visit loads it with everything else, once access is confirmed.
-      if (sentDuring !== visit || !disconnect) return changed();
-      apply({ type: "sent", row: { ...row, clientMsgId: message.key } });
+      // After closing, the next visit loads it with everything else, once access is confirmed. One that is open already
+      // may have loaded before this was stored.
+      if (sentDuring !== visit || !disconnect) {
+        changed();
+        return askAgain();
+      }
+      settle({ ...row, clientMsgId: message.key }, "sent");
     } catch (error) {
       update("failed");
-      if (error instanceof NoAccess && sentDuring === visit) lookAfterRefusal();
+      if (error instanceof NoAccess && sentDuring === visit) askAgain();
     }
   }
 
@@ -549,11 +598,10 @@ function openChannelView(
     const asked = visit;
     try {
       const changedRow = await request(row.id);
-      if (asked === visit && !noAccess)
-        apply({ type: "refreshed", rows: [{ ...changedRow, clientMsgId: row.clientMsgId }], ends: false });
+      if (asked === visit && !noAccess) settle({ ...changedRow, clientMsgId: row.clientMsgId }, "refreshed");
       return true;
     } catch (error) {
-      if (error instanceof NoAccess && asked === visit) lookAfterRefusal();
+      if (error instanceof NoAccess && asked === visit) askAgain();
       return false;
     }
   }
@@ -577,18 +625,73 @@ function openChannelView(
       // Also after a failure, which may have reached the server.
       if (wish.on !== on && !refused) continue;
       wishes.delete(wishKey);
-      if (row && state.cursor !== null) apply({ type: "refreshed", rows: [row], ends: false });
+      if (row && state.cursor !== null) settle(row, "refreshed");
       else changed();
-      if (refused) lookAfterRefusal();
+      if (refused) askAgain();
       // Someone else may have taken the last place.
       return row !== null && (!on || hasReacted(row.reactions ?? [], wish.emoji, backend.viewerId));
     }
   }
 
-  /** Perhaps they are no longer in here and the notice got lost. The ordinary fetch decides. */
-  function lookAfterRefusal() {
+  /** Perhaps something in here has changed and the notice got lost. The ordinary fetch decides. */
+  function askAgain() {
     if (disconnect && !noAccess) hear({ type: "resync" });
   }
+
+  /** What can be done with messages, in the channel or in one of its threads. `rows` is what is loaded there. */
+  const actionsIn = (rows: () => readonly Row[], threadId?: string): MessageHandlers => ({
+    send(text) {
+      const body = text.trim();
+      if (!body) return;
+      const message = newMessage(backend.viewerId, body, threadId);
+      pending = [...pending, message];
+      lastTyped.delete(threadId ?? "");
+      void deliver(message);
+    },
+
+    retry(key) {
+      const message = pending.find((item) => item.key === key);
+      if (message?.state === "failed") void deliver(message);
+    },
+
+    discard(key) {
+      pending = pending.filter((item) => item.key !== key || item.state !== "failed");
+      changed();
+    },
+
+    edit(key, text) {
+      const own = rows().find((row) => mine(row) === key);
+      return change(own, (id) => backend.edit({ channelId, id, body: text.trim() }));
+    },
+    remove(key) {
+      // The owner and admins may delete anyone's.
+      const any = rows().find((row) => (mine(row) ?? row.id) === key);
+      return change(any, (id) => backend.remove({ channelId, id }));
+    },
+
+    react(key, emoji, on) {
+      const row = rows().find((item) => (mine(item) ?? item.id) === key);
+      if (!row || row.deleted) return Promise.resolve(false);
+      const wishKey = `${row.id} ${emoji}`;
+      const current = wishes.get(wishKey);
+      if (current) {
+        current.on = on;
+        changed();
+        return current.done;
+      }
+      const wish: Wish = { id: row.id, emoji, on, done: Promise.resolve(false) };
+      wishes.set(wishKey, wish);
+      changed();
+      return (wish.done = sendReaction(wish, wishKey));
+    },
+
+    typed() {
+      const place = threadId ?? "";
+      if (Date.now() - (lastTyped.get(place) ?? -Infinity) < TYPING_EVERY_MS) return;
+      lastTyped.set(place, Date.now());
+      backend.sendTyping(channelId, threadId);
+    },
+  });
 
   const opened: OpenedChannel = {
     getView: () => view,
@@ -609,7 +712,7 @@ function openChannelView(
         disconnect = null;
         clearTimeout(retryTimer);
         retryTimer = undefined;
-        for (const userId of [...typing.keys()]) stopTyping(userId);
+        stopAllTyping();
         // Start fresh next time: access may be gone by then, and old messages would show until we knew.
         visit++;
         forget();
@@ -641,56 +744,7 @@ function openChannelView(
       }
     },
 
-    send(text) {
-      const body = text.trim();
-      if (!body) return;
-      const message = newMessage(backend.viewerId, body);
-      pending = [...pending, message];
-      lastTyped = -Infinity;
-      void deliver(message);
-    },
-
-    retry(key) {
-      const message = pending.find((item) => item.key === key);
-      if (message?.state === "failed") void deliver(message);
-    },
-
-    discard(key) {
-      pending = pending.filter((item) => item.key !== key || item.state !== "failed");
-      changed();
-    },
-
-    edit(key, text) {
-      const own = state.messages.find((row) => mine(row) === key);
-      return change(own, (id) => backend.edit({ channelId, id, body: text.trim() }));
-    },
-    remove(key) {
-      // The owner and admins may delete anyone's.
-      const any = state.messages.find((row) => (mine(row) ?? row.id) === key);
-      return change(any, (id) => backend.remove({ channelId, id }));
-    },
-
-    react(key, emoji, on) {
-      const row = state.messages.find((item) => (mine(item) ?? item.id) === key);
-      if (!row || row.deleted) return Promise.resolve(false);
-      const wishKey = `${row.id} ${emoji}`;
-      const current = wishes.get(wishKey);
-      if (current) {
-        current.on = on;
-        changed();
-        return current.done;
-      }
-      const wish: Wish = { id: row.id, emoji, on, done: Promise.resolve(false) };
-      wishes.set(wishKey, wish);
-      changed();
-      return (wish.done = sendReaction(wish, wishKey));
-    },
-
-    typed() {
-      if (Date.now() - lastTyped < TYPING_EVERY_MS) return;
-      lastTyped = Date.now();
-      backend.sendTyping(channelId);
-    },
+    ...actionsIn(() => state.messages.filter(isOwn)),
   };
 
   return {
@@ -706,6 +760,10 @@ function openChannelView(
       },
       getConnection: () => connection,
       toView,
+      pendingIn,
+      typingIn,
+      settlePending,
+      actionsIn,
     },
     /** For good: whatever is still on its way is ignored, and coming back starts with a new view. */
     lose() {
@@ -718,7 +776,7 @@ function openChannelView(
       disconnect();
       disconnect = () => {};
       connection = "connected";
-      for (const userId of [...typing.keys()]) stopTyping(userId);
+      stopAllTyping();
       hear({ type: "resync" });
     },
     /**

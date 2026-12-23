@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, type Browser, expect, type Page, test } from "@playwright/test";
-import { choose, chooseByKeyboard, openMenu, planMeetup } from "./actions";
+import { choose, chooseByKeyboard, openMenu, planMeetup, replyTo } from "./actions";
 import { signUp } from "./mailbox";
 
 // Against a deployed site, set E2E_PASSWORD to the demo accounts' password.
@@ -296,8 +296,15 @@ test("a reaction shows for the other person at once, and both ways", async () =>
   const text = unique("who is bringing cake");
   await messageField(avery).fill(text);
   await avery.keyboard.press("Enter");
-  await message(billie, text).hover();
-  await message(billie, text).getByRole("button", { name: "React with fire" }).click();
+  // Billie's window is narrow, so the bar has the picker only.
+  const pick = async (emoji: string) => {
+    await message(billie, text).hover();
+    await message(billie, text).getByRole("button", { name: "Choose an emoji" }).click();
+    const picker = billie.getByRole("dialog", { name: "Choose an emoji" });
+    await picker.getByRole("textbox", { name: "Search emoji by name" }).fill(emoji);
+    await picker.getByRole("button", { name: emoji, exact: true }).click();
+  };
+  await pick("fire");
   const fire = (page: Page, count: number) =>
     message(page, text).getByRole("button", { name: `${count} fire ${count === 1 ? "reaction" : "reactions"}` });
   await expect(fire(billie, 1)).toHaveAttribute("aria-pressed", "true");
@@ -313,11 +320,46 @@ test("a reaction shows for the other person at once, and both ways", async () =>
 
   // Taken back when it doesn't get through, and it says so.
   await billie.route("**/reactions", (route) => route.abort());
-  await message(billie, text).hover();
-  await message(billie, text).getByRole("button", { name: "React with red heart" }).click();
+  await pick("red heart");
   await expect(message(billie, text).getByRole("alert")).toContainText("didn’t get through");
   await expect(message(billie, text).getByRole("button", { name: /red heart reaction/ })).toHaveCount(0);
   await billie.unroute("**/reactions");
+});
+
+test("a reply and typing go to the other person's thread, and reading it clears it everywhere", async ({ browser }) => {
+  const thread = (page: Page) => page.getByRole("region", { name: /^Thread/ });
+  const field = (page: Page) => thread(page).getByRole("textbox", { name: "Reply in this thread" });
+  const [question, answer, thanks] = [unique("Anyone driving"), unique("I have two seats"), unique("One for me")];
+  await messageField(avery).fill(question);
+  await avery.keyboard.press("Enter");
+  await replyTo(message(billie, question));
+  await field(billie).fill(answer);
+  await billie.keyboard.press("Enter");
+
+  // The channel shows that there is a reply, and Avery is in the thread because it's their message.
+  await expect(message(avery, question).getByRole("button", { name: /^1 reply/ })).toBeVisible();
+  await expect(message(avery, answer)).toHaveCount(0);
+  const second = await signIn(browser, "avery", { width: 1280, height: 800 });
+  const waiting = (page: Page) => page.getByText("1 new reply in a thread");
+  for (const page of [avery, second]) await expect(waiting(page)).toBeVisible();
+  await message(avery, question)
+    .getByRole("button", { name: /^1 reply/ })
+    .click();
+  await expect(thread(avery)).toContainText(answer);
+  for (const page of [avery, second]) await expect(waiting(page)).toHaveCount(0);
+
+  await field(avery).pressSequentially(thanks, { delay: 20 });
+  await expect(thread(billie).getByText("Avery is typing…")).toBeVisible();
+  // In the thread only. The channel is open next to it.
+  await expect(second.getByText("Avery is typing…")).toHaveCount(0);
+  await avery.keyboard.press("Enter");
+  await expect(thread(billie)).toContainText(thanks);
+  await expect(thread(billie).getByText("Avery is typing…")).toBeHidden();
+  await second.context().close();
+  await avery.keyboard.press("Escape");
+  await expect(thread(avery)).toHaveCount(0);
+  await billie.getByRole("button", { name: "Back to #" }).click();
+  await expect(thread(billie)).toHaveCount(0);
 });
 
 test("changes missed while offline show up after reconnecting", async () => {

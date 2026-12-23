@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, Ellipsis, type LucideIcon, MessagesSquare, Pencil, SmilePlus, Trash2, Users } from "lucide-react";
+import { Copy, Ellipsis, type LucideIcon, Pencil, Reply, SmilePlus, Trash2, Users } from "lucide-react";
 import { DropdownMenu, Popover, Toolbar } from "radix-ui";
 import { useRef, useState } from "react";
 import { Dialog } from "@/app/ui/dialog";
@@ -12,7 +12,8 @@ export type MessageActions = {
   reactions: readonly Reaction[];
   viewerId: string;
   onReact?: (emoji: string, on: boolean) => void;
-  onThread?: () => void;
+  /** Opens its thread, to read or to write in. */
+  onReply?: () => void;
   onCopy: () => void;
   onWhoReacted?: () => void;
   onEdit?: () => void;
@@ -21,8 +22,7 @@ export type MessageActions = {
 
 type Item = { label: string; Icon: LucideIcon; run: () => void; isDanger?: boolean };
 
-const itemsOf = ({ onThread, onCopy, onWhoReacted, onEdit, onDelete }: MessageActions): Item[] => [
-  ...(onThread ? [{ label: "Open thread", Icon: MessagesSquare, run: onThread }] : []),
+const itemsOf = ({ onCopy, onWhoReacted, onEdit, onDelete }: MessageActions): Item[] => [
   { label: "Copy text", Icon: Copy, run: onCopy },
   ...(onWhoReacted ? [{ label: "Who reacted", Icon: Users, run: onWhoReacted }] : []),
   ...(onEdit ? [{ label: "Edit message", Icon: Pencil, run: onEdit }] : []),
@@ -46,7 +46,7 @@ export function ActionBar({ isOpen, onOpenChange, onDone, ...actions }: BarProps
   const [open, setOpen] = useState<"picker" | "menu" | null>(null);
   /** What was chosen says where the focus goes. After Escape it goes back to the button. */
   const chose = useRef(false);
-  const { reactions, viewerId, onReact } = actions;
+  const { reactions, viewerId, onReact, onReply } = actions;
 
   const change = (what: "picker" | "menu") => (next: boolean) => {
     if (next) chose.current = false;
@@ -80,13 +80,14 @@ export function ActionBar({ isOpen, onOpenChange, onDone, ...actions }: BarProps
               QUICK_REACTIONS.map(({ emoji, name }) => {
                 const isMine = hasReacted(reactions, emoji, viewerId);
                 return (
+                  // Not in a narrow window, where the bar would cover the name. The next button has them all.
                   <Toolbar.Button
                     key={emoji}
                     aria-label={`React with ${name}`}
                     aria-pressed={isMine}
                     title={name}
                     onClick={() => onReact(emoji, !isMine)}
-                    className={`${BAR_BUTTON} text-base leading-none ${isMine ? "bg-card ring-1 ring-club-ink ring-inset" : ""}`}
+                    className={`${BAR_BUTTON} text-base leading-none max-tablet:hidden ${isMine ? "bg-card ring-1 ring-club-ink ring-inset" : ""}`}
                   >
                     <span aria-hidden className="font-emoji">
                       {emoji}
@@ -100,6 +101,16 @@ export function ActionBar({ isOpen, onOpenChange, onDone, ...actions }: BarProps
                   <SmilePlus aria-hidden size={18} strokeWidth={1.75} />
                 </Toolbar.Button>
               </Popover.Trigger>
+            )}
+            {onReply && (
+              <Toolbar.Button
+                aria-label="Reply in thread"
+                title="Reply in thread"
+                onClick={onReply}
+                className={BAR_BUTTON}
+              >
+                <Reply aria-hidden size={18} strokeWidth={1.75} />
+              </Toolbar.Button>
             )}
             <DropdownMenu.Trigger asChild>
               <Toolbar.Button aria-label="More actions" title="More actions" className={BAR_BUTTON}>
@@ -151,7 +162,11 @@ type SheetProps = MessageActions & { title: string; quote: string; onClose: () =
 export function ActionSheet({ title, quote, onClose, ...actions }: SheetProps) {
   const [isPicking, setIsPicking] = useState(false);
   const [wasPicking, setWasPicking] = useState(false);
-  const { reactions, viewerId, onReact } = actions;
+  const { reactions, viewerId, onReact, onReply } = actions;
+  const items = [
+    ...(onReply ? [{ label: "Reply in thread", Icon: Reply, run: onReply, isDanger: false }] : []),
+    ...itemsOf(actions),
+  ];
   return (
     <Dialog
       isSheet
@@ -212,7 +227,7 @@ export function ActionSheet({ title, quote, onClose, ...actions }: SheetProps) {
               </div>
             )}
             <div className="flex flex-col pt-2">
-              {itemsOf(actions).map(({ label, Icon, run, isDanger }) => (
+              {items.map(({ label, Icon, run, isDanger }) => (
                 <button
                   key={label}
                   type="button"

@@ -640,7 +640,7 @@ describe("an open thread", () => {
     await flush();
     t.backend.fetchThread.mockResolvedValue(page([2], 2));
     const thread = t.source.thread("open", "m1");
-    thread.subscribe(() => {});
+    const leave = thread.subscribe(() => {});
     await flush();
     const arrives = async (...rows: Row[]) => {
       t.backend.fetchMessages.mockResolvedValueOnce({ rows, latestSeq: rows.at(-1)!.seq });
@@ -648,7 +648,7 @@ describe("an open thread", () => {
       await flush();
     };
     const seqs = () => thread.getView().messages.map(({ id }) => id);
-    return { ...t, thread, arrives, seqs };
+    return { ...t, thread, leave, arrives, seqs };
   }
 
   it("asks once more when a reply arrives during a request, and not when the answer has it", async () => {
@@ -679,6 +679,97 @@ describe("an open thread", () => {
     await t.arrives(stub(2), row(3));
     await t.arrives(row(4, { parentId: "m3", body: "" }));
     expect(t.backend.fetchThread).not.toHaveBeenCalled();
+  });
+
+  it("shows a reply that failed in its thread only, and sends the same one on retry", async () => {
+    const t = await openThread();
+    vi.mocked(t.backend.send).mockRejectedValueOnce(new Error("offline"));
+    t.thread.send("hello");
+    await flush();
+    const failed = t.thread.getView().messages.at(-1)!;
+    expect(failed).toMatchObject({ body: "hello", state: "failed" });
+    expect(t.channel.getView().messages.map(({ body }) => body)).not.toContain("hello");
+    vi.mocked(t.backend.send).mockImplementationOnce(async (m) =>
+      row(3, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId, parentId: m.parentId }),
+    );
+    t.backend.fetchThread.mockClear();
+    t.thread.retry(failed.key);
+    await flush();
+    expect(t.backend.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ clientMsgId: failed.key, parentId: "m1" }),
+    );
+    expect(t.thread.getView().messages.at(-1)).toMatchObject({ key: failed.key, state: "sent", body: "hello" });
+    // It is there already, so there is nothing to load.
+    expect(t.backend.fetchThread).not.toHaveBeenCalled();
+  });
+
+  it("loads the thread again when a reply is confirmed before its first answer", async () => {
+    const t = await openThread();
+    const sending = deferred<Row>();
+    vi.mocked(t.backend.send).mockImplementationOnce(() => sending.promise);
+    t.thread.send("hello");
+    const { key } = t.thread.getView().messages.at(-1)!;
+    t.leave();
+    let answer!: (page: Awaited<ReturnType<Backend["fetchThread"]>>) => void;
+    t.backend.fetchThread.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.thread.subscribe(() => {});
+    const sent = row(3, { authorId: "ann", body: "hello", clientMsgId: key, parentId: "m1" });
+    sending.resolve(sent);
+    await flush();
+    const now = page([2], 3);
+    t.backend.fetchThread.mockResolvedValue({ ...now, replies: [...now.replies, sent] });
+    answer(page([2], 2));
+    await flush();
+    expect(t.thread.getView().messages.at(-1)).toMatchObject({ body: "hello", state: "sent" });
+  });
+
+  it("asks again when a send is confirmed after the channel was closed and opened", async () => {
+    const t = open();
+    await flush();
+    const sending = deferred<Row>();
+    vi.mocked(t.backend.send).mockImplementationOnce(() => sending.promise);
+    t.channel.send("slow");
+    t.stop();
+    t.channel.subscribe(() => {});
+    await flush();
+    t.backend.fetchMessages.mockClear();
+    sending.resolve(row(2, { authorId: "ann", body: "slow" }));
+    await flush();
+    expect(t.backend.fetchMessages).toHaveBeenCalled();
+  });
+
+  it("keeps a sent reply when an older answer arrives after it", async () => {
+    const t = await openThread();
+    let answer!: (page: Awaited<ReturnType<Backend["fetchThread"]>>) => void;
+    t.backend.fetchThread.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    t.hear({ type: "resync" });
+    vi.mocked(t.backend.send).mockImplementationOnce(async (m) =>
+      row(3, { authorId: "ann", body: m.body, clientMsgId: m.clientMsgId, parentId: m.parentId }),
+    );
+    t.thread.send("hello");
+    await flush();
+    answer(page([2], 2));
+    await flush();
+    expect(t.seqs()).toEqual(["m1", "m2", "m3"]);
+    expect(t.thread.getView().messages.at(-1)).toMatchObject({ body: "hello", state: "sent" });
+  });
+
+  it("shows typing where it happens, and tells the others where", async () => {
+    const t = await openThread();
+    t.hear({ type: "typing", userId: "ben", parentId: "m1" });
+    t.hear({ type: "typing", userId: "cat" });
+    t.hear({ type: "typing", userId: "dan", parentId: "m9" });
+    expect(t.thread.getView().typing).toEqual(["ben"]);
+    expect(t.channel.getView().typing).toEqual(["cat"]);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.thread.getView().typing).toEqual([]);
+    t.thread.typed();
+    t.thread.typed();
+    t.channel.typed();
+    expect(t.backend.sendTyping.mock.calls).toEqual([
+      ["open", "m1"],
+      ["open", undefined],
+    ]);
   });
 
   it("doesn't miss a reply that arrives while access comes back", async () => {

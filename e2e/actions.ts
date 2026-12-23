@@ -19,6 +19,14 @@ export async function choose(message: Locator, action: string) {
   await page.getByRole("dialog").getByRole("button", { name: action }).tap();
 }
 
+/** Opens the message's thread. With the mouse there is a button for it on the message. */
+export async function replyTo(message: Locator) {
+  const canHover = await message.page().evaluate(() => matchMedia("(hover: hover)").matches);
+  if (!canHover) return choose(message, "Reply in thread");
+  await message.hover();
+  await message.getByRole("button", { name: "Reply in thread" }).click();
+}
+
 /** The same with only the keyboard, from the message itself. */
 export async function chooseByKeyboard(message: Locator, action: string) {
   const page = message.page();

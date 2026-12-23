@@ -197,6 +197,7 @@ export function Conversation(props: Props) {
             parent={view.messages.find(({ id }) => id === threadId)}
             channels={mentionable}
             frame={thread}
+            mayDeleteAny={club.role !== "member"}
             onClose={() => onThread(null)}
           />
         </>
@@ -218,7 +219,10 @@ function useThreadFocus(threadId: string | undefined, width: string, onThread: (
     if (threadId !== undefined) {
       if (!isAsked.current) return;
       isAsked.current = false;
-      focusClose(thread.current);
+      // On a touch screen, the field would bring up the keyboard over what they came to read.
+      const field = window.matchMedia("(hover: hover)").matches && thread.current?.querySelector("textarea");
+      if (field) field.focus();
+      else focusClose(thread.current);
       return;
     }
     if (closed === undefined || !isFocusLost()) return;

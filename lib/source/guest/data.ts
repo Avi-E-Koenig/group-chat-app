@@ -7,7 +7,7 @@ import type { PresenceState } from "../presence.ts";
 
 export type ScriptEvent =
   | { at: number; type: "presence"; userId: string; presence: PresenceState | "offline" }
-  | { at: number; type: "typing"; channelId: string; userId: string; seconds: number }
+  | { at: number; type: "typing"; channelId: string; userId: string; seconds: number; parentId?: string }
   | { at: number; type: "reaction"; messageId: string; emoji: string; userId: string }
   | { at: number; type: "rsvp"; meetupId: string; userId: string; going: boolean }
   | {
@@ -138,8 +138,7 @@ export function guestData(): GuestData {
         mentionsAgent(event.message.body)
       );
     }
-    // Typing in a thread comes with replying.
-    return !("parentId" in event) && !("userId" in event && agents.has(event.userId));
+    return !("userId" in event && agents.has(event.userId));
   });
   // People react to what the script itself brings, too.
   for (const event of events)
@@ -175,8 +174,9 @@ export function pickEvent(
   const { at, type } = event;
   if (type === "presence") return [{ at, type, userId: event.userId, presence: event.presence }];
   if (type === "typing") {
-    const { channelId, userId, seconds } = event;
-    return readable.has(channelId) ? [{ at, type, channelId, userId, seconds }] : [];
+    const { channelId, userId, seconds, parentId } = event;
+    if (!readable.has(channelId) || (parentId && !loaded.has(parentId))) return [];
+    return [{ at, type, channelId, userId, seconds, ...(parentId && { parentId }) }];
   }
   if (type === "reaction") {
     const { messageId, emoji, userId } = event;

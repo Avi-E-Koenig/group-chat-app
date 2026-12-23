@@ -53,8 +53,8 @@ describeChatSource("member", async () => {
   const watchers = new Set<(event: WatchEvent) => void>();
   const tellWatchers = (event: WatchEvent) => watchers.forEach((listen) => listen(event));
   const tell = (event: BackendEvent) => listeners.forEach((listen) => listen(event));
-  const send = (userId: string, conversationId: string, clientMsgId: string, body: string) =>
-    runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body }));
+  const send = (userId: string, conversationId: string, clientMsgId: string, body: string, parentId?: string) =>
+    runAs(db.app, userId, (tx) => sendMessage(tx, { conversationId, clientMsgId, body, parentId }));
 
   const change = async <Change>(work: (tx: Tx) => Promise<Change | null>) => {
     const done = await runAs(db.app, "cat", work);
@@ -125,7 +125,7 @@ describeChatSource("member", async () => {
         async markThreadRead(_id, threadId, seq) {
           await runAs(db.app, "cat", (tx) => markThreadRead(tx, threadId, seq));
         },
-        send: ({ channelId, clientMsgId, body }) => send("cat", channelId, clientMsgId, body),
+        send: ({ channelId, clientMsgId, body, parentId }) => send("cat", channelId, clientMsgId, body, parentId),
         edit: async ({ id, body }) => changed(await runAs(db.app, "cat", (tx) => editMessage(tx, id, body))),
         react: async ({ id, emoji, on }) => {
           const row = await runAs(db.app, "cat", (tx) => reactToMessage(tx, id, emoji, on)).catch((error: unknown) => {

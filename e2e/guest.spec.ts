@@ -145,7 +145,7 @@ test("moves through messages with the arrow keys, as one Tab stop", async ({ pag
   await expect(chosen).toBeFocused();
   // Its actions are one stop more, then its reactions, and then it's on to the composer.
   await page.keyboard.press("Tab");
-  await expect(chosen.getByRole("button", { name: "React with thumbs up" })).toBeFocused();
+  await expect(chosen.getByRole("toolbar").getByRole("button").first()).toBeFocused();
   for (const pill of await chosen.getByRole("list", { name: "Reactions" }).getByRole("button").all()) {
     await page.keyboard.press("Tab");
     await expect(pill).toBeFocused();
