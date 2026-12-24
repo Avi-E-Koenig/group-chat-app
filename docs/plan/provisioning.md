@@ -1,12 +1,12 @@
 # Provisioning for the proving spike (2026-12-20)
 
-What was created, how each piece was checked, and why storage changed from Backblaze B2 to Neon Object Storage. No secrets here: values live in a private env file outside the repo (`~/.config/usuals/.env`, mode 0600). Variable names will go in `.env.example` when the app is scaffolded.
+What was created, how each piece was checked, and why storage changed from Backblaze B2 to Neon Object Storage. No secrets here: values live in a private env file outside the repo. Variable names will go in `.env.example` when the app is scaffolded.
 
 Avi signed up for Neon, Ably and Backblaze in Claude's own browser session. Claude created the resources, saved the keys, checked each one with a live call, and closed the browser after each step (Avi: "open and close browser as you need info but don't keep it open when not used").
 
 ## Neon (database)
 
-- **Constraint found:** Avi's Neon organization is managed by Vercel (his Vercel team is Pro), so the Neon console's "New project" button is disabled. Projects are created through Vercel → Storage → Neon.
+- **Constraint found:** the Neon organization is managed by Vercel, so the Neon console's "New project" button is disabled. Projects are created through Vercel → Storage → Neon.
 - **Created:** `usuals-db`, Frankfurt (`aws-eu-central-1`), Free plan, Postgres 18. Vercel's managed Better Auth and Neon Realtime toggles left **off** (we run Better Auth ourselves; Neon Realtime isn't chosen).
 - **Variables:** `DATABASE_URL` (pooled), `DATABASE_URL_UNPOOLED` (direct).
 - **Check:** `select version(), current_user` over both URLs → PASS, Postgres 18.

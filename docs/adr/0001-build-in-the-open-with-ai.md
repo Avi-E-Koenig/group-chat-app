@@ -6,9 +6,9 @@
 
 ## Context
 
-This is a portfolio project. Its code is written mostly by Claude Code, and its plans and PRs are reviewed by GPT. A reviewer or interviewer should be able to see what Avi decided and what the AI did, not guess.
+This is a portfolio project. Its code is written mostly by Claude Code, and its plans and PRs are reviewed by GPT. A reader should be able to see what Avi decided and what the AI did, not guess.
 
-Avi's request (voice-dictated, transcription lightly corrected):
+Avi's request (lightly corrected):
 
 > "I want the repo to reflect our thought process, my decision making. I want full transparency that I'm using you and I'm using GPT. The goal of this repo is not only to make a good quality product, but also to reflect how I use AI to achieve that goal."
 

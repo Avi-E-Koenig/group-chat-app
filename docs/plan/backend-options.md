@@ -4,7 +4,7 @@
 
 ## Why we're looking
 
-Supabase's free plan allows 2 active projects per owner, and both are in use. Avi: "Even if I upgrade to the next tier, I don't really get the value for money … The purpose of this project is a demo project to show off my skill and hopefully land a contract or a job." So: **Neon for Postgres, plus free-tier services for what Supabase bundled**, each chosen on merit.
+Supabase's free plan allows 2 active projects per owner, and both are in use. Avi chose not to add a paid tier for a demo project. So: **Neon for Postgres, plus free-tier services for what Supabase bundled**, each chosen on merit.
 
 ## What Supabase gave us, and the replacements
 

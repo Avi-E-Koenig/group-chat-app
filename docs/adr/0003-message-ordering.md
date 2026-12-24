@@ -15,7 +15,7 @@ The spec suggests a (timestamp, id) cursor, catching up from "a little before" i
 
 ## Why
 
-A seq allocated at commit under the lock has no late-commit window, so catch-up is exact rather than a guessed overlap. That correctness is the interview signal this project is built around.
+A seq allocated at commit under the lock has no late-commit window, so catch-up is exact rather than a guessed overlap. That correctness is what this project is built around.
 
 ## Consequences
 
