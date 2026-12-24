@@ -8,10 +8,32 @@
 
 /* DESIGN.md, Focus: a 2px ring, offset 2px, in a color that shows on the surface behind it. */
 @utility focus-ring {
-  outline: 2px solid transparent;
   outline-offset: 2px;
   &:focus-visible {
-    outline-color: var(--focus-color, var(--club-ink));
+    outline: 2px solid var(--focus-color, var(--club-ink));
+  }
+}
+
+/* For the frame around a text field, which shows the focus in its border and shadow. Forced colors (Windows' contrast
+   themes) take both away, and paint this outline, which is invisible otherwise. Only while the field has the focus: there
+   it always shows. */
+@utility focus-frame {
+  &:has(:is(input, textarea):focus) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
+
+/* Forced colors also take away the fills that mark what is current, pressed or chosen. */
+@media (forced-colors: active) {
+  :is([aria-current]:not(article), [aria-pressed="true"], [aria-selected="true"], [data-highlighted]) {
+    &,
+    & * {
+      /* Or the browser puts a plate in the page's color behind the words, and they can't be read. */
+      forced-color-adjust: none;
+      background-color: SelectedItem;
+      color: SelectedItemText;
+    }
   }
 }
 
