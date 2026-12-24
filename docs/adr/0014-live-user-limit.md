@@ -21,3 +21,17 @@ A token never outlives the month, so whoever is still there in the next one is c
 
 - The count says who was given a token, which can be a few more than Ably counts, never fewer. Someone who asked while Ably was down keeps their place.
 - `live_users` holds who connected this month. Rows of earlier months are deleted.
+
+## Amended (2026-12-24)
+
+Avi moved Ably back to its free plan from 1 January 2027, and agreed to these numbers. They change by themselves with the month, in `lib/domain/live-limit.ts`:
+
+| People in a month           | Until the end of 2026 | From 2027 |
+| --------------------------- | --------------------- | --------- |
+| Ably's plan                 | 1,000                 | 500       |
+| The owner gets an email     | 700                   | 300       |
+| Nobody can make an account  | 900                   | 400       |
+| Newcomers get no live token | 980                   | 480       |
+
+- **The email** is new. The job that runs every 30 minutes sends it at most once a month, and tries again after a failure. The address is a setting (`ALERT_EMAIL`), so it isn't in the repo.
+- **Going over** the free plan costs nothing. Ably then lowers other limits for a while, such as how many can be connected at once. So the stops now protect the live updates of everyone who is already in.

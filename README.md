@@ -228,7 +228,7 @@ With 500 messages in the channel and the processor slowed four times, a sent mes
 - No push notifications, and no installing the app or using it offline.
 - No dark mode.
 - A removed member's link to a photo works for up to 60 more seconds.
-- The live service is paid by monthly users, so the app stops taking new accounts at 900 and connecting new people at 980. Beyond that, messages show up after coming back to the tab. ([ADR 0014](docs/adr/0014-live-user-limit.md))
+- The live service counts people by month, and its free plan has 500 from January 2027. So the app stops taking new accounts at 400 and connecting new people at 480 (900 and 980 before then). Beyond that, messages show up after coming back to the tab. ([ADR 0014](docs/adr/0014-live-user-limit.md))
 - An account belongs to the way it was made. The same address can't also sign in with another provider.
 - No handing over ownership of a club, no archiving of channels, no group conversations outside channels.
 

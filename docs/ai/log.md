@@ -182,3 +182,4 @@ Newest last. Quotes are Avi's words, lightly corrected.
 - **Claude** looked into a test that failed once during a release, and found a real mistake: a password typed before the page's scripts had started was wiped, and "Save password" then did nothing. Fixed, with a test that types early.
 - **Claude** searched the repo's whole history for the project's keys before it goes public, and found none.
 - **Avi** asked to take personal remarks and account details out of the docs before the repo goes public. **Claude** reworded them. The decisions and the reasons for them stay.
+- **Avi** made the repo public, submitted the challenge and moved Ably back to its free plan from January. **Claude** made the two stops follow the plan by themselves, with new numbers Avi agreed to, and added an email to the owner before them ([ADR 0014](../adr/0014-live-user-limit.md)).

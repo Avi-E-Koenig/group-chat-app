@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../../db/client.ts";
 import { runAs } from "../../db/with-user.ts";
-import { LIVE_STOP } from "../../domain/live-limit.ts";
+import { limitsAt } from "../../domain/live-limit.ts";
 import { capabilityFor } from "../contracts/channels.ts";
 
 /** Ably's longest lifetime for a token that can be revoked. */
@@ -25,7 +25,7 @@ export async function issueToken<Token>(
   db: Database,
   session: { id: string; userId: string },
   mint: Mint<Token>,
-  most = LIVE_STOP,
+  most = limitsAt(new Date()).live,
 ): Promise<Token | "full" | null> {
   const asked = Date.now();
   const { rows: claims } = (await runAs(db, session.userId, (tx) =>
