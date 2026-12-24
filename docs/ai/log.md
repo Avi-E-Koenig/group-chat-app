@@ -187,3 +187,5 @@ Newest last. Quotes are Avi's words, lightly corrected.
 - **Avi** agreed to one more idea from that review: Escape on a message goes back to the message field. **Claude** added it. In a thread, Escape still closes the thread.
 - **Claude** found why the previews' own databases had stopped: GitHub blocks `pull_request_target` on public repos unless a policy allows it. **Avi** agreed to drop them and not to open that up. All previews share one database with made-up data now, so a pull request with a migration can't be tried in its preview.
 - **Avi** called the project done.
+- **Avi** asked whether link previews here hold up against the attacks that the other review praised. **Claude** posted six links to private addresses on the live site, and the server refused them all, also behind a redirect and behind public names. A harmless redirect from the same site went through. DNS rebinding is only covered by the automated tests.
+- **Avi**'s solution is public now, so the README links to it.

@@ -6,7 +6,7 @@ A real-time messaging app for clubs of friends, with channels, threads, reaction
 - **Live site:** [usuals.avi-koenig.dev](https://usuals.avi-koenig.dev)
 - **Challenge:** [Group chat app on Frontend Mentor](https://www.frontendmentor.io/challenges/group-chat-app) (Guru, product challenge)
 - **Path:** full-stack
-- **My solutions:** [Frontend Mentor profile](https://www.frontendmentor.io/profile/Avi-E-Koenig?tab=solutions)
+- **My solution:** [Usuals on Frontend Mentor](https://www.frontendmentor.io/solutions/usuals-real-time-group-chat-with-nextjs-postgres-rls-and-ably-u7ZQ_wxmVQ)
 
 ![A club in Usuals: its channels, the next meet-up and a conversation](./screenshot.png)
 
