@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { SIGN_UP_STOP } from "../lib/domain/live-limit";
+import { limitsAt } from "../lib/domain/live-limit";
 import { createTestDb, fillMonth } from "../lib/db/testing";
 
 const DATA = "**/api/guest";
@@ -209,10 +209,10 @@ test.describe("sign-up", () => {
     const db = await createTestDb();
     const { url, stop } = await start({ AUTH_DATABASE_URL: db.urls.auth, SIGN_UP_OPEN: "true" });
     try {
-      await fillMonth(db.owner, SIGN_UP_STOP - 1);
+      await fillMonth(db.owner, limitsAt(new Date()).signUps - 1);
       await page.goto(`${url}/sign-up?next=${INVITE}`);
       await expect(page.getByLabel("Your name")).toBeVisible();
-      await fillMonth(db.owner, SIGN_UP_STOP);
+      await fillMonth(db.owner, limitsAt(new Date()).signUps);
       await page.reload();
       await expectClosed(page);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);

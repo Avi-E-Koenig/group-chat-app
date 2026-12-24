@@ -323,3 +323,29 @@ const READABLE: [string, string, number][] = [
   ["club-ink", "ground", 4.5],
   ["rule-control", "ground", 3],
 ];
+
+test("opens someone's card from their avatar, which is part of their name's button", async ({ page }) => {
+  await page.goto("/guest");
+  const message = page
+    .getByRole("article")
+    .filter({ has: page.getByRole("button", { name: "Gareth" }) })
+    .last();
+  const avatar = message.locator("img[src^='/avatars/']").first();
+  await avatar.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await avatar.boundingBox())!;
+  // Every corner of it, just inside.
+  for (const [across, down] of [
+    [2, 2],
+    [width - 2, 2],
+    [2, height - 2],
+    [width - 2, height - 2],
+  ] as const) {
+    const pressed = await page.evaluate(
+      ([left, top]) => document.elementFromPoint(left!, top!)?.closest("button")?.textContent,
+      [x + across, y + down],
+    );
+    expect(pressed).toBe("Gareth Pryce");
+  }
+  await page.mouse.click(x + width / 2, y + height / 2);
+  await expect(page.getByRole("dialog")).toContainText("Gareth");
+});

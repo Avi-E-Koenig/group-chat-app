@@ -648,7 +648,7 @@ export const realtimeJobs = pgTable(
 );
 
 /**
- * Who got live events in a month (UTC). Ably counts the same people, and more than 1,000 cost money. Written only by
+ * Who got live events in a month (UTC). Ably counts the same people, and our plan has a limit. Written only by
  * `access.claim_live`, and the app can't read it.
  */
 export const liveUsers = pgTable(

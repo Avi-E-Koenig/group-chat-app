@@ -110,8 +110,10 @@ it("lets you discard a failed message", async () => {
   await flush();
   channel.send("never mind");
   await flush();
-  channel.discard(channel.getView().messages.at(-1)!.key);
-  expect(channel.getView().messages).toHaveLength(1);
+  const [stored, failed] = channel.getView().messages;
+  expect(failed).toMatchObject({ body: "never mind", state: "failed" });
+  channel.discard(failed!.key);
+  expect(channel.getView().messages).toEqual([stored]);
 });
 
 it("backs off while the server is down, and never polls once it has answered", async () => {

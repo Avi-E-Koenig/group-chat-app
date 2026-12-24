@@ -31,6 +31,7 @@ export function readAuthSettings(env: Env) {
     baseURL,
     trustedOrigins: VERCEL_BRANCH_URL ? [`https://${VERCEL_BRANCH_URL}`] : [],
     sender,
+    alertEmail: env.ALERT_EMAIL || null,
     providers: readProviderKeys(env),
     // Without the emailed link nobody could finish signing up.
     signUpOpen: env.SIGN_UP_OPEN === "true" && sender !== null,

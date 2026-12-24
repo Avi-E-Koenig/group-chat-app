@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, pgSchema, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, index, integer, pgSchema, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** Better Auth's own tables, and the email log. The field names are its; only the `usuals_auth` role may touch them. */
 export const auth = pgSchema("auth");
@@ -77,6 +77,12 @@ export const rateLimit = auth.table("rate_limit", {
   key: text("key").notNull().unique(),
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
+
+/** Ours too: the months (UTC) in which the owner was told that Ably's limit is near. It says nothing about anyone. */
+export const limitWarning = auth.table("limit_warning", {
+  month: date("month").primaryKey(),
+  sentAt: moment("sent_at").notNull().defaultNow(),
 });
 
 /** Ours, not Better Auth's: the emails of the last day, for the limits. */

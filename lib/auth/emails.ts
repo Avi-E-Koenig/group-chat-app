@@ -1,3 +1,4 @@
+import type { LiveLimits } from "../domain/live-limit.ts";
 import { type Provider, PROVIDERS } from "./rules.ts";
 
 export type Email = { to: string; subject: string; text: string; html: string };
@@ -50,4 +51,11 @@ export const alreadySignedUp = (to: string, urls: { signIn: string; forgot: stri
     { label: "Sign in", url: urls.signIn },
     { label: "Forgot your password? Choose a new one", url: urls.forgot },
     "If this wasn’t you, there is nothing you need to do.",
+  ]);
+
+export const limitIsNear = (to: string, people: number, { signUps, live }: LiveLimits) =>
+  write(to, `Usuals: ${people} people this month`, [
+    `${people} people have connected to Usuals this month, and Ably counts every one of them.`,
+    `From ${signUps}, nobody can sign up until next month. From ${live}, newcomers get no live updates.`,
+    "This email comes once a month at most.",
   ]);
