@@ -30,6 +30,26 @@ Guests get the whole app with four sample clubs, where a script plays the other 
 | Styling        | Tailwind CSS 4 on the challenge's design tokens, Radix primitives    |
 | Tests          | Vitest, fast-check, Playwright, axe                                  |
 
+### What it covers
+
+| Asked for                  | In Usuals                                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Accounts and profiles      | Email with a confirmed address, Google, GitHub or Discord; a name and an avatar                                               |
+| Clubs                      | Start one, share an invite link, switch between several                                                                       |
+| Channels                   | Public and private; a private one leaves no trace for anyone outside it                                                       |
+| Real-time messaging        | Sends at once, retries, and catches up after a dropped connection                                                             |
+| Unread messages            | Counts, mentions and a "New" line, the same on every device                                                                   |
+| Next meet-up               | Date, place, countdown and who is going                                                                                       |
+| Direct messages            | Between two people in the same club                                                                                           |
+| Reactions                  | Any emoji, live for everyone                                                                                                  |
+| Presence and typing        | Online, away or offline; up to three names typing                                                                             |
+| Search                     | Messages, channels and people, from one dialog; only what you may see                                                         |
+| Photos                     | Up to four in a message, with progress ([ADR 0009](docs/adr/0009-photo-storage.md))                                           |
+| Link previews              | A card for a message's first link ([ADR 0005](docs/adr/0005-preview-images-copied.md))                                        |
+| Landing page and guests    | [The page](https://usuals.avi-koenig.dev) and [four sample clubs](https://usuals.avi-koenig.dev/guest) that run by themselves |
+| Three to design yourself   | [Threads](#threads), [navigation](#moving-between-clubs-and-channels), [notifications](#notifications)                        |
+| Extra: roles, edit, delete | Owner, admin and member ([ADR 0012](docs/adr/0012-roles-and-access.md)); your own messages can be changed or deleted          |
+
 ## How this was built
 
 I built this with two AI models, and the repo records who did what:
@@ -231,6 +251,16 @@ With 500 messages in the channel and the processor slowed four times, a sent mes
 - The live service counts people by month, and its free plan has 500 from January 2027. So the app stops taking new accounts at 400 and connecting new people at 480 (900 and 980 before then). Beyond that, messages show up after coming back to the tab. ([ADR 0014](docs/adr/0014-live-user-limit.md))
 - An account belongs to the way it was made. The same address can't also sign in with another provider.
 - No handing over ownership of a club, no archiving of channels, no group conversations outside channels.
+
+## Continued development
+
+What would come next, in this order:
+
+1. **Try it for real:** on phones, with a screen reader, and with a club that uses it for a month.
+2. **Following a single thread,** and leaving one.
+3. **Dark mode.** The tokens for it exist.
+4. **Visual regression tests,** so a change in one place can't quietly move another.
+5. **Splitting `createChatSource`,** which coordinates drafts, presence, unread counts and photos in one place.
 
 ## Running locally
 
