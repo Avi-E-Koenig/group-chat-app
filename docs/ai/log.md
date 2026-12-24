@@ -185,3 +185,5 @@ Newest last. Quotes are Avi's words, lightly corrected.
 - **Avi** made the repo public, submitted the challenge and moved Ably back to its free plan from January. **Claude** made the two stops follow the plan by themselves, with new numbers Avi agreed to, and added an email to the owner before them ([ADR 0014](../adr/0014-live-user-limit.md)).
 - **Avi** asked what a review of another solution could teach this app. It was about focus in Windows' contrast themes. **Claude** checked ours, and it was worse: there every button and link looked focused all the time, and nothing showed the current channel. Fixed, with a browser test.
 - **Avi** agreed to one more idea from that review: Escape on a message goes back to the message field. **Claude** added it. In a thread, Escape still closes the thread.
+- **Claude** found why the previews' own databases had stopped: GitHub blocks `pull_request_target` on public repos unless a policy allows it. **Avi** agreed to drop them and not to open that up. All previews share one database with made-up data now, so a pull request with a migration can't be tried in its preview.
+- **Avi** called the project done.

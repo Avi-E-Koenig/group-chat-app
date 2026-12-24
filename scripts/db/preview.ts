@@ -1,4 +1,4 @@
-// Prepares the database that previews are copied from: its own Neon branch with made-up data, nothing from production.
+// Prepares the database that all previews share: its own Neon branch with made-up data, nothing from production.
 // Safe to repeat: it creates what's missing, then applies new migrations and seeds. CI runs it after each merge.
 // Usage: NEON_API_KEY=… NEON_PROJECT_ID=… APP_DB_PASSWORD=… AUTH_DB_PASSWORD=… DEMO_PASSWORD=… pnpm db:preview
 import pg from "pg";
