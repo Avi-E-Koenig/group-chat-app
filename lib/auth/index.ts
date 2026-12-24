@@ -9,6 +9,7 @@ import { type Auth, createAuth } from "./create.ts";
 import { isFull } from "./room.ts";
 import { createSender } from "./sender.ts";
 import { readAuthSettings } from "./settings.ts";
+import { warnOwner } from "./warning.ts";
 
 let built: { auth: Auth; db: Database; signUpOpen: boolean } | undefined;
 
@@ -46,6 +47,18 @@ export async function forgetExpired(): Promise<boolean> {
     return true;
   } catch (error) {
     console.error("Expired sign-in data not deleted", error);
+    return false;
+  }
+}
+
+/** For the scheduled job: tells the owner when Ably's limit is near. Doesn't throw: the next run tries again. */
+export async function warnAboutLimit(): Promise<boolean> {
+  try {
+    const { databaseUrl, sender, alertEmail } = readAuthSettings(process.env);
+    if (sender && alertEmail) await warnOwner(connect(databaseUrl).db, createSender(sender), alertEmail);
+    return true;
+  } catch (error) {
+    console.error("The owner wasn't told about the limit", error);
     return false;
   }
 }

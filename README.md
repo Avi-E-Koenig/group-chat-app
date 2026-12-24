@@ -278,6 +278,7 @@ Only the first four are needed. The rest switch things on; [`.env.example`](.env
 | `BETTER_AUTH_URL`                                                                      | The site's own address              |
 | `ABLY_API_KEY`                                                                         | Live updates                        |
 | `SIGN_UP_OPEN`, `SMTP_*`, `EMAIL_FROM`                                                 | New accounts and new passwords      |
+| `ALERT_EMAIL`                                                                          | A warning before the monthly limit  |
 | `GOOGLE_*`, `GITHUB_*`, `DISCORD_*`                                                    | Signing in with each                |
 | `PHOTOS_ON`, `LINK_PREVIEWS_ON`, `STORAGE_*`                                           | Photos and link previews            |
 | `CRON_SECRET`                                                                          | Scheduled clean-up                  |
