@@ -383,6 +383,14 @@ export function MessageList({
       if (authorId && people.has(authorId)) onPerson(authorId);
       return;
     }
+    if (event.key === "Escape" && repliesLabel === undefined) {
+      // In a thread it closes that. Not every conversation has a field: nobody can write to someone who has left.
+      const field = event.currentTarget.closest("section")?.querySelector<HTMLElement>(":scope > form textarea");
+      if (!field) return;
+      event.preventDefault();
+      field.focus();
+      return;
+    }
     const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();

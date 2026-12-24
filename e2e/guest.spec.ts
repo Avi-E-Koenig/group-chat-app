@@ -127,6 +127,26 @@ test("marks a channel where someone mentioned the guest", async ({ page, viewpor
   await expect(page.getByRole("link", { name: "race-day" })).toHaveAccessibleName(/4 unread$/);
 });
 
+test("Escape goes from a message to the field, and Shift+Tab back to that message", async ({ page }) => {
+  await page.goto("/guest");
+  const messages = page.getByRole("article");
+  await expect(messages.last()).toBeVisible();
+  const field = page.getByRole("textbox", { name: "Message #thursday-run" });
+  await field.fill("Half a thought");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Home");
+  const first = page.locator("[data-message]:focus");
+  const chosen = page.locator(`[data-message="${await first.getAttribute("data-message")}"]`);
+  await page.keyboard.press("Escape");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Half a thought");
+  // This far up, the way back down is a stop of its own.
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: /Jump to latest|new messages?$/ })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(chosen).toBeFocused();
+});
+
 test("moves through messages with the arrow keys, as one Tab stop", async ({ page }) => {
   await page.goto("/guest");
   const messages = page.getByRole("article");
