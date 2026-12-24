@@ -16,7 +16,7 @@ Photos in a private channel are private content. The spec wants uploads with pro
 - **Confirm:** the server rechecks membership, reads the staged object's first bytes and checks the real type (magic bytes). Then it **copies** the object to a server-only key `c/{channelId}/{uuid}` and deletes the staging object. Only the copy is ever referenced. Replaying the presigned PUT can then only overwrite the dead staging key, never a validated photo. (Server-side copy was checked on Neon storage.)
 - **Read:** photos resolve through an authorized attachment row. The server signs a GET valid **60 seconds** after a membership check, with `Content-Type` forced to the stored type, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`. The client asks again when the link expires.
 - **Preview images** (ADR 0005) go through the same confirm step.
-- **Branches:** PR preview branches are created from a **seed branch with synthetic data**, never from production. Copy-on-write would otherwise hand production's private photos, and database rows, to every preview.
+- **Branches:** previews use a **branch with synthetic data**, never one copied from production. Until 2026-12-24 each pull request had its own copy of it. Copy-on-write would otherwise hand production's private photos, and database rows, to every preview.
 
 ## Amended (2026-12-23)
 

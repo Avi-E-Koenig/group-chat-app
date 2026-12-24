@@ -34,11 +34,6 @@ export async function createBranch(name: string, parentId: string, { schemaOnly 
   return branch;
 }
 
-export async function deleteBranch(branch: Branch): Promise<void> {
-  if (branch.default || !/^pr-\d+$/.test(branch.name)) throw new Error(`Refusing to delete "${branch.name}"`);
-  await neon(`/branches/${branch.id}`, "DELETE");
-}
-
 /** Where to reach a preview branch. The owner connects directly, the app through the pooler. */
 export async function addresses(branch: Branch, passwords: { app: string; auth: string }) {
   const address = async (pooled: boolean) => {
