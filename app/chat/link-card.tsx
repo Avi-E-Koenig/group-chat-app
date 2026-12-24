@@ -35,7 +35,7 @@ export function LinkCard({ card, url, isStop, loadImage }: Props) {
         <a
           {...linkOut(url)}
           tabIndex={isStop ? 0 : -1}
-          className="line-clamp-2 text-base-strong wrap-anywhere text-club-ink outline-none after:absolute after:inset-0 after:rounded-md after:outline-2 after:outline-offset-2 after:outline-transparent focus-visible:after:outline-(--focus-color,var(--club-ink))"
+          className="line-clamp-2 text-base-strong wrap-anywhere text-club-ink outline-none after:absolute after:inset-0 after:rounded-md after:outline-offset-2 after:outline-(--focus-color,var(--club-ink)) focus-visible:after:outline-2"
         >
           {title}
         </a>

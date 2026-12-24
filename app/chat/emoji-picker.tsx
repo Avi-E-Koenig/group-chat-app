@@ -47,7 +47,7 @@ export function EmojiPicker({ onPick, autoFocus = false }: Props) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div className="flex min-h-0 flex-col gap-2">
-      <label className="flex shrink-0 items-center gap-2 rounded-md border border-rule-control px-2.5 text-ink-2 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink">
+      <label className="focus-frame flex shrink-0 items-center gap-2 rounded-md border border-rule-control px-2.5 text-ink-2 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink">
         <Search aria-hidden size={16} strokeWidth={1.75} />
         <span className="sr-only">Search emoji by name</span>
         <input

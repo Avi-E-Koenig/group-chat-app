@@ -422,7 +422,7 @@ Rounded rectangles throughout. Avatars are rounded squares (`md`), never circles
 
 **Buttons.** 0.875rem side padding; on phones, the main touch controls (send, back, the RSVP) are at least 2.75rem in both directions. Destructive actions use `button-danger` with a 1px `danger` border, never white on `danger`, which fails in dark mode.
 
-**Focus.** A 2px `club-ink` outline, offset 2px. On the club color it's `accent`, and on the shell it's white. Keep the ring outside the element, so it sits on `club` rather than `club-active` (where `accent` can fall under 3:1); in a scrolling list, give the list enough padding that the ring isn't clipped.
+**Focus.** A 2px `club-ink` outline, offset 2px. On the club color it's `accent`, and on the shell it's white. Keep the ring outside the element, so it sits on `club` rather than `club-active` (where `accent` can fall under 3:1); in a scrolling list, give the list enough padding that the ring isn't clipped. In forced colors (Windows' contrast themes), where shadows and fills go away, only what has the focus gets an outline, and what is current, pressed or chosen gets the system's own selected colors.
 
 **The meet-up row.** A strip of cells separated by dotted `rule-strong` lines: day, date, time, measure, the title in `text-sm-strong`, up to three faces with the going count, then the RSVP. The RSVP is a `button-primary` toggle with a tick when you're going and a `button-secondary` when you're not. The place follows the title in `ink-2` on one-line rows (headers wider than 820px), and always appears in the going list and the meet-up sheet. The row's states change cells in place, so it never gets longer:
 

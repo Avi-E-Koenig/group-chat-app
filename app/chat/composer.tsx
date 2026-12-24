@@ -236,7 +236,7 @@ export function Composer({
           : ""}
       </p>
       <div
-        className={`rounded-lg border bg-ground p-1.5 pl-3.5 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink ${
+        className={`focus-frame rounded-lg border bg-ground p-1.5 pl-3.5 focus-within:border-club-ink focus-within:ring-1 focus-within:ring-club-ink ${
           photos.isOver ? "border-dashed border-club-ink" : "border-rule-control"
         }`}
       >

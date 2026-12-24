@@ -183,3 +183,4 @@ Newest last. Quotes are Avi's words, lightly corrected.
 - **Claude** searched the repo's whole history for the project's keys before it goes public, and found none.
 - **Avi** asked to take personal remarks and account details out of the docs before the repo goes public. **Claude** reworded them. The decisions and the reasons for them stay.
 - **Avi** made the repo public, submitted the challenge and moved Ably back to its free plan from January. **Claude** made the two stops follow the plan by themselves, with new numbers Avi agreed to, and added an email to the owner before them ([ADR 0014](../adr/0014-live-user-limit.md)).
+- **Avi** asked what a review of another solution could teach this app. It was about focus in Windows' contrast themes. **Claude** checked ours, and it was worse: there every button and link looked focused all the time, and nothing showed the current channel. Fixed, with a browser test.

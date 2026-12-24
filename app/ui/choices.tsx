@@ -28,7 +28,7 @@ export function Choices({ legend, name, options, value, onChange, children }: Ch
               aria-label={label}
               className="peer sr-only"
             />
-            <span className="block rounded-lg border-2 border-transparent p-0.5 outline-offset-2 outline-club-ink peer-checked:border-ink peer-focus-visible:outline-2">
+            <span className="block rounded-lg border-2 border-transparent p-0.5 outline-offset-2 outline-club-ink peer-checked:border-ink forced-colors:border-[Canvas] forced-colors:peer-checked:border-[CanvasText] *:forced-color-adjust-none peer-focus-visible:outline-2">
               {children(option)}
             </span>
           </label>
