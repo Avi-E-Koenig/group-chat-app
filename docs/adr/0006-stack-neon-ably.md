@@ -6,7 +6,7 @@
 
 ## Context
 
-ADR 0002 chose Supabase. The Supabase free plan allows two active projects, and both are taken by the previous build. Avi won't pay for a demo: "this is not some application that I intend to make any profit from … The strongest candidate is Neon … explore complementing it with other technologies."
+ADR 0002 chose Supabase. The Supabase free plan allows two active projects, and both are in use. This is a demo, so it should run on free plans. Avi: "The strongest candidate is Neon … explore complementing it with other technologies."
 
 Supabase bundled four things, each now replaced separately: database, auth, realtime and storage. The options and their free tiers are in [backend options](../plan/backend-options.md).
 

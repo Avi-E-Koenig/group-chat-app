@@ -22,7 +22,7 @@ This project is built by one developer (Avi) working with two AI models. The rep
 ## Where to look
 
 - [`log.md`](log.md): a dated log of requests, decisions and what each party did.
-- [`reviews/`](reviews/): every GPT review, verbatim, with what was done about it.
+- [`reviews/`](reviews/): every GPT review, verbatim, with what was done about it. Square brackets mark a few words about personal goals that were changed on 2026-12-24, before the repo went public.
 - [`../adr/`](../adr/): architecture decision records.
 - [`../plan/`](../plan/): the living plan. Its revision list links to the reviews that changed it.
 - **Commits** carry a `Co-Authored-By: Claude` trailer when Claude wrote them. PR descriptions say who reviewed (GPT round, Avi's approval).

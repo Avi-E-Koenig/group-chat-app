@@ -5,7 +5,7 @@
 
 ## Run 1: Neon vs staying on Supabase (verbatim)
 
-GPT was asked before Avi ruled out paying; it recommended staying on Supabase and pausing the other app.
+GPT was asked before Avi ruled out a paid tier; it recommended staying on Supabase and pausing the other app.
 
 **Verdict — (a) Stay on Supabase and pause the other app**, assuming it can tolerate downtime.
 
@@ -49,7 +49,7 @@ Confidence labels reflect the supplied brief and engineering judgment. No extern
 - Run isolated live Ably integration tests using unique channel prefixes and two authenticated browser contexts.
 - Explicitly test revoked subscribers retaining valid tokens, missed events and publisher crashes.
 
-**5. Hiring signal and build cost**
+**5. [What it shows] and build cost**
 
 - Supabase demonstrates pragmatic delivery, SQL, RLS and concurrency correctness.
 - Neon demonstrates distributed systems, authorization boundaries and failure recovery if implemented rigorously.

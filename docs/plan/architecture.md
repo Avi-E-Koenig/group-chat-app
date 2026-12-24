@@ -16,7 +16,7 @@
 ## Goal
 
 - Guru product challenge, full-stack portfolio demo: a reviewer sees live chat working within 60 s (guest URL with the live script; two member accounts for cross-window).
-- Interview signal this time: getting real-time right (ordering, missed messages, reconnects, no duplicate sends, live revocation), not just CRUD.
+- What it should show: getting real-time right (ordering, missed messages, reconnects, no duplicate sends, live revocation), not just CRUD.
 
 ## System ([ADR 0006](../adr/0006-stack-neon-ably.md))
 
