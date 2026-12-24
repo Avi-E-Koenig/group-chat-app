@@ -237,7 +237,7 @@ With 500 messages in the channel and the processor slowed four times, a sent mes
 
 ## Accessibility
 
-- **Keyboard only:** every feature, with visible focus. The message list is one Tab stop with arrow keys inside.
+- **Keyboard only:** every feature, with visible focus. The message list is one Tab stop with arrow keys inside, and Escape goes back to the message field.
 - **Automated:** axe runs in the browser tests, at phone and desktop sizes.
 - **320px wide:** nothing scrolls sideways.
 - **Announcements:** new messages are read out from a separate live region.
