@@ -134,19 +134,17 @@ export const MessageRow = memo(function MessageRow(props: Props) {
             <time dateTime={message.createdAt}>{clockTime(message.createdAt)}</time>
           </span>
         ) : (
-          // The same as the name next to it. By keyboard it's Enter on the message, which keeps the list one Tab stop.
-          <span onClick={() => author.id && on.person(author.id)} className={author.id && "cursor-pointer"}>
-            <Avatar person={author} state={state} />
-          </span>
+          <Avatar person={author} state={state} />
         )}
         <div className="min-w-0 flex-1">
           <h2 className={grouped ? "sr-only" : "flex items-baseline gap-2 text-base-strong"}>
             {author.id && !grouped ? (
+              // It covers the avatar too. By keyboard it's Enter on the message, which keeps the list one Tab stop.
               <button
                 type="button"
                 tabIndex={-1}
                 onClick={() => on.person(author.id)}
-                className="focus-ring min-w-0 rounded-xs text-left break-words hover:underline"
+                className="focus-ring min-w-0 rounded-xs text-left break-words before:absolute before:top-1.5 before:left-3 before:size-8 hover:underline tablet:before:size-10"
               >
                 {author.name}
               </button>
